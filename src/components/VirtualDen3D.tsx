@@ -15,6 +15,8 @@ import {
   Maximize2,
   Minimize2,
   Moon,
+  Music,
+  Music2,
   PenTool,
   RefreshCw,
   Rotate3d,
@@ -32,9 +34,11 @@ import {
   detectSoftwareWebGL,
 } from '../three/buildPenMesh';
 import { buildInteractiveBookMesh, type Book3DAssembly } from '../three/buildBookMesh';
+import { buildGrandPianoMesh } from '../three/buildPianoMesh';
+import { buildViolinStatueMesh } from '../three/buildStatueMesh';
 import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
 
-type DenTarget = 'overview' | 'table' | 'bookshelf' | 'desk' | 'gramophone';
+type DenTarget = 'overview' | 'table' | 'bookshelf' | 'desk' | 'gramophone' | 'piano' | 'statue';
 type TimePreset = 'auto' | 'day' | 'evening' | 'night';
 type ResolvedAtmosphere = 'day' | 'evening' | 'night';
 
@@ -43,12 +47,16 @@ interface VirtualDen3DProps {
   books: LibraryBook[];
   lowPowerMode: boolean;
   isMusicPlaying: boolean;
+  isPianoPlaying?: boolean;
+  isStatuePlaying?: boolean;
   isModalOpen?: boolean;
   onSelectPenForInspector: (pen: PenModel) => void;
   onAddToCart: (pen: PenModel) => void;
   onOpenBookshelf: (bookId?: string) => void;
   onOpenDrawingDesk: () => void;
   onOpenGramophone: () => void;
+  onOpenPiano?: () => void;
+  onOpenStatue?: () => void;
   denPosterSrc: string;
 }
 
@@ -61,6 +69,8 @@ const CAMERA_PRESETS: Record<
   bookshelf: { pos: [0, 2.02, -2.35], look: [0, 2.02, -4.65] },
   desk: { pos: [1.65, 1.82, 1.85], look: [3.55, 0.88, 0.55] },
   gramophone: { pos: [-1.55, 1.95, -1.35], look: [-3.7, 1.18, -3.5] },
+  piano: { pos: [-1.75, 1.82, 1.25], look: [-3.45, 0.98, 2.45] },
+  statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
 };
 
 const OBSTACLES_XZ = [
@@ -72,6 +82,10 @@ const OBSTACLES_XZ = [
   { minX: 3.0, maxX: 4.72, minZ: -3.48, maxZ: -0.75, maxY: 1.55 },
   // Gramophone corner table (back-left)
   { minX: -4.62, maxX: -2.75, minZ: -4.42, maxZ: -2.6, maxY: 1.85 },
+  // Grand Piano (front-left opposite Gramophone, near window)
+  { minX: -4.65, maxX: -2.35, minZ: 1.45, maxZ: 3.55, maxY: 1.75 },
+  // Roman Violin Statue + Pedestal (next to Bookshelf)
+  { minX: 2.55, maxX: 3.82, minZ: -4.98, maxZ: -3.78, maxY: 2.65 },
 ];
 
 interface AtmospherePalette {
@@ -432,12 +446,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   books,
   lowPowerMode,
   isMusicPlaying,
+  isPianoPlaying = false,
+  isStatuePlaying = false,
   isModalOpen = false,
   onSelectPenForInspector,
   onAddToCart,
   onOpenBookshelf,
   onOpenDrawingDesk,
   onOpenGramophone,
+  onOpenPiano,
+  onOpenStatue,
   denPosterSrc,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -469,6 +487,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const isMusicPlayingRef = useRef(isMusicPlaying);
   isMusicPlayingRef.current = isMusicPlaying;
 
+  const isPianoPlayingRef = useRef(isPianoPlaying);
+  isPianoPlayingRef.current = isPianoPlaying;
+
+  const isStatuePlayingRef = useRef(isStatuePlaying);
+  isStatuePlayingRef.current = isStatuePlaying;
+
   const isModalOpenRef = useRef(isModalOpen);
   isModalOpenRef.current = isModalOpen;
 
@@ -482,8 +506,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenBookshelf,
     onOpenDrawingDesk,
     onOpenGramophone,
+    onOpenPiano,
+    onOpenStatue,
   });
-  callbacksRef.current = { onOpenBookshelf, onOpenDrawingDesk, onOpenGramophone };
+  callbacksRef.current = {
+    onOpenBookshelf,
+    onOpenDrawingDesk,
+    onOpenGramophone,
+    onOpenPiano,
+    onOpenStatue,
+  };
 
   const pensRef = useRef(pens);
   pensRef.current = pens;
@@ -1499,6 +1531,23 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     deskGroup.add(deskHit);
     scene.add(deskGroup);
 
+    // FRONT-LEFT CORNER (OPPOSITE GRAMOPHONE, NEAR WINDOW): PLAYABLE 88-KEY BLACK GRAND PIANO
+    const pianoStatueAniso = Math.min(renderer.capabilities.getMaxAnisotropy?.() || 4, 8);
+    makeContactShadow(2.4, 2.8, -3.45, 0.008, 2.45);
+    const pianoAsm = buildGrandPianoMesh(pianoStatueAniso);
+    pianoAsm.group.position.set(-3.45, 0, 2.45);
+    pianoAsm.group.rotation.y = 2.35;
+    clickables.push(pianoAsm.hitMesh);
+    scene.add(pianoAsm.group);
+
+    // NEXT TO BOOKSHELF (EMPTY SPACE): ROMAN LADY / ANGEL STATUE WITH VIOLIN
+    makeContactShadow(1.3, 1.3, 3.18, 0.008, -4.38);
+    const statueAsm = buildViolinStatueMesh(pianoStatueAniso);
+    statueAsm.group.position.set(3.18, 0, -4.38);
+    statueAsm.group.rotation.y = -0.32;
+    clickables.push(statueAsm.hitMesh);
+    scene.add(statueAsm.group);
+
     if (!isSoftwareGl) {
       try {
         renderer.compile(scene, camera);
@@ -1724,6 +1773,18 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setActiveZone('gramophone');
           desiredPresetRef.current = 'gramophone';
           callbacksRef.current.onOpenGramophone();
+        } else if (data.action === 'piano') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setActiveZone('piano');
+          desiredPresetRef.current = 'piano';
+          callbacksRef.current.onOpenPiano?.();
+        } else if (data.action === 'statue') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setActiveZone('statue');
+          desiredPresetRef.current = 'statue';
+          callbacksRef.current.onOpenStatue?.();
         }
       }
     };
@@ -1936,6 +1997,70 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         notePtsMat.opacity = THREE.MathUtils.damp(notePtsMat.opacity, 0.0, 5, dt);
       }
 
+      // Animate Grand Piano gold harp glow & sparkles when playing
+      if (isPianoPlayingRef.current) {
+        pianoAsm.musicGlowMat.emissiveIntensity = THREE.MathUtils.damp(
+          pianoAsm.musicGlowMat.emissiveIntensity,
+          0.55,
+          5,
+          dt
+        );
+        pianoAsm.notePtsMat.opacity = THREE.MathUtils.damp(pianoAsm.notePtsMat.opacity, 0.9, 5, dt);
+        const pAttr = pianoAsm.notePtsGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < pAttr.count; i++) {
+          let py = pAttr.getY(i) + dt * 0.42;
+          if (py > 2.35) py = 1.05;
+          pAttr.setY(i, py);
+        }
+        pAttr.needsUpdate = true;
+      } else {
+        pianoAsm.musicGlowMat.emissiveIntensity = THREE.MathUtils.damp(
+          pianoAsm.musicGlowMat.emissiveIntensity,
+          0.04,
+          5,
+          dt
+        );
+        pianoAsm.notePtsMat.opacity = THREE.MathUtils.damp(pianoAsm.notePtsMat.opacity, 0.0, 5, dt);
+      }
+
+      // Animate Roman Statue + Violin soft gold glow & sparkles when classical music plays
+      if (isStatuePlayingRef.current) {
+        statueAsm.marbleMat.emissiveIntensity = THREE.MathUtils.damp(
+          statueAsm.marbleMat.emissiveIntensity,
+          0.22,
+          5,
+          dt
+        );
+        statueAsm.violinGlowMat.emissiveIntensity = THREE.MathUtils.damp(
+          statueAsm.violinGlowMat.emissiveIntensity,
+          0.72,
+          5,
+          dt
+        );
+        statueAsm.notePtsMat.opacity = THREE.MathUtils.damp(statueAsm.notePtsMat.opacity, 0.9, 5, dt);
+        const sAttr = statueAsm.notePtsGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < sAttr.count; i++) {
+          let sy = sAttr.getY(i) + dt * 0.44;
+          if (sy > 2.68) sy = 1.48;
+          sAttr.setY(i, sy);
+        }
+        sAttr.needsUpdate = true;
+      } else {
+        statueAsm.marbleMat.emissiveIntensity = THREE.MathUtils.damp(
+          statueAsm.marbleMat.emissiveIntensity,
+          0.0,
+          5,
+          dt
+        );
+        statueAsm.violinGlowMat.emissiveIntensity = THREE.MathUtils.damp(
+          statueAsm.violinGlowMat.emissiveIntensity,
+          0.02,
+          5,
+          dt
+        );
+        statueAsm.notePtsMat.opacity = THREE.MathUtils.damp(statueAsm.notePtsMat.opacity, 0.0, 5, dt);
+      }
+
       // Smooth Preset Glide or Walk D-Pad + WASD/Arrows
       const presetKey = desiredPresetRef.current;
       if (presetKey) {
@@ -2059,6 +2184,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       penAssemblies.forEach((a) => a.dispose());
       interactiveBooks.forEach((b) => b.dispose());
+      pianoAsm.dispose();
+      statueAsm.dispose();
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
       renderer.renderLists.dispose();
@@ -2443,6 +2570,38 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
             >
               <Disc3 className={`w-3.5 h-3.5 ${isMusicPlaying ? 'animate-spin' : ''}`} />
               <span>Gramophone</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('piano');
+                onOpenPiano?.();
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'piano'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Music className={`w-3.5 h-3.5 ${isPianoPlaying ? 'animate-pulse' : ''}`} />
+              <span>Grand Piano</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('statue');
+                onOpenStatue?.();
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'statue'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Music2 className={`w-3.5 h-3.5 ${isStatuePlaying ? 'animate-pulse' : ''}`} />
+              <span>Violin Statue</span>
             </button>
           </div>
         )}

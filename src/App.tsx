@@ -3,6 +3,8 @@ import {
   Disc3,
   Home,
   Minimize2,
+  Music,
+  Music2,
   Pause,
   Play,
   Settings,
@@ -43,11 +45,15 @@ import { DrawingStudio } from './components/DrawingStudio';
 import { ScanYourPen } from './components/ScanYourPen';
 import { LibraryReader } from './components/LibraryReader';
 import { GramophonePanel } from './components/GramophonePanel';
+import { PianoPanel } from './components/PianoPanel';
+import { ViolinStatuePanel } from './components/ViolinStatuePanel';
 import { CartDrawer, getCartItemKey } from './components/CartDrawer';
 import { CommissionsSection } from './components/CommissionsSection';
 import { DebugAndReportModal, type ModalTabId } from './components/DebugAndReportModal';
 import { FloatingBuddy } from './components/FloatingBuddy';
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
+import { pianoAudioEngine, type PianoPlaybackSnapshot } from './utils/pianoAudio';
+import { statueAudioEngine, type StatueAudioSnapshot } from './utils/statueAudio';
 
 const HERO_OMBRE_IMG = '/src/assets/images/hero_ombre_claire_1795570513429.jpg';
 const DEN_MOOD_IMG = '/src/assets/images/den_library_mood_1795570514154.jpg';
@@ -188,6 +194,21 @@ export default function App() {
   const [volume, setVolume] = useState(0.7);
   const [moodGallery, setMoodGallery] = useState<string[]>([]);
   const audioElRef = useRef<HTMLAudioElement | null>(null);
+
+  // Grand Piano & Violin Statue Modals + Persistent Background Playback State
+  const [pianoOpen, setPianoOpen] = useState(false);
+  const [statueOpen, setStatueOpen] = useState(false);
+  const [pianoSnap, setPianoSnap] = useState<PianoPlaybackSnapshot>(() => pianoAudioEngine.getSnapshot());
+  const [statueSnap, setStatueSnap] = useState<StatueAudioSnapshot>(() => statueAudioEngine.getSnapshot());
+
+  useEffect(() => {
+    const unsubPiano = pianoAudioEngine.subscribe(setPianoSnap);
+    const unsubStatue = statueAudioEngine.subscribe(setStatueSnap);
+    return () => {
+      unsubPiano();
+      unsubStatue();
+    };
+  }, []);
 
   useEffect(() => {
     installGlobalErrorHandlers();
@@ -764,7 +785,16 @@ export default function App() {
                   books={allBooks}
                   lowPowerMode={lowPowerMode}
                   isMusicPlaying={isPlaying}
-                  isModalOpen={libraryOpen || gramophoneOpen || cartOpen || modalTab !== null}
+                  isPianoPlaying={pianoSnap.isPlaying}
+                  isStatuePlaying={statueSnap.isPlaying}
+                  isModalOpen={
+                    libraryOpen ||
+                    gramophoneOpen ||
+                    pianoOpen ||
+                    statueOpen ||
+                    cartOpen ||
+                    modalTab !== null
+                  }
                   denPosterSrc={DEN_MOOD_IMG}
                   onSelectPenForInspector={(pen) => {
                     setActivePen(pen);
@@ -774,6 +804,8 @@ export default function App() {
                   onOpenBookshelf={(bookId) => handleOpenLibrary(bookId)}
                   onOpenDrawingDesk={() => setSection('draw')}
                   onOpenGramophone={() => setGramophoneOpen(true)}
+                  onOpenPiano={() => setPianoOpen(true)}
+                  onOpenStatue={() => setStatueOpen(true)}
                 />
               </SceneErrorBoundary>
             )}
@@ -982,6 +1014,91 @@ export default function App() {
         </div>
       )}
 
+      {/* Persistent Mini Players for Grand Piano & Violin Statue when active outside panels */}
+      {((pianoSnap.isPlaying && !pianoOpen) || (statueSnap.isPlaying && !statueOpen)) && (
+        <div
+          className={`fixed ${
+            currentTrack ? 'bottom-20' : 'bottom-3'
+          } left-1/2 -translate-x-1/2 z-40 w-[min(460px,94vw)] flex flex-col gap-2`}
+        >
+          {pianoSnap.isPlaying && !pianoOpen && (
+            <div className="bg-[#14110E]/95 border border-[#D4AF37]/45 rounded-2xl px-4 py-2 shadow-2xl flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollapsedToBubble(false);
+                  setPianoOpen(true);
+                }}
+                className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+              >
+                <Music className="w-4 h-4 text-[#D4AF37] animate-pulse shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F5EFE4] truncate">{pianoSnap.songTitle}</p>
+                  <p className="text-[10px] text-[#A39A8B] truncate">Castle Grand Piano</p>
+                </div>
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => pianoAudioEngine.togglePresetPause()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center"
+                  aria-label="Pause piano"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => pianoAudioEngine.stopPreset(true)}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Stop piano"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+
+          {statueSnap.isPlaying && !statueOpen && (
+            <div className="bg-[#14110E]/95 border border-[#D4AF37]/45 rounded-2xl px-4 py-2 shadow-2xl flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollapsedToBubble(false);
+                  setStatueOpen(true);
+                }}
+                className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+              >
+                <Music2 className="w-4 h-4 text-[#D4AF37] animate-pulse shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F5EFE4] truncate">
+                    {statueSnap.currentTrack.title}
+                  </p>
+                  <p className="text-[10px] text-[#A39A8B] truncate">The Violin Statue</p>
+                </div>
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => statueAudioEngine.togglePlay()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center"
+                  aria-label="Pause statue"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => statueAudioEngine.stop()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Stop statue"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Modals & Drawers */}
       <LibraryReader
         open={libraryOpen}
@@ -1031,6 +1148,10 @@ export default function App() {
         }}
         onAddMoodPictures={(urls) => setMoodGallery((prev) => [...urls, ...prev])}
       />
+
+      <PianoPanel open={pianoOpen} onClose={() => setPianoOpen(false)} />
+
+      <ViolinStatuePanel open={statueOpen} onClose={() => setStatueOpen(false)} />
 
       <CartDrawer
         open={cartOpen}
