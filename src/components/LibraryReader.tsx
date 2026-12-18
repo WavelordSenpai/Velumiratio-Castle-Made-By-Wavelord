@@ -1,0 +1,883 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { PageFlip } from 'page-flip';
+import {
+  BookmarkCheck,
+  ChevronLeft,
+  ChevronRight,
+  ExternalLink,
+  FileText,
+  Hand,
+  Moon,
+  Plus,
+  Sun,
+  Trash2,
+  Upload,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import type { BookCoverStyle, LibraryBook } from '../types';
+import { BookCoverArt, GothicWMonogram } from './GothicCrest';
+
+interface LibraryReaderProps {
+  open: boolean;
+  books: LibraryBook[];
+  initialBookId?: string | null;
+  onClose: () => void;
+  onUploadBook: (book: LibraryBook) => void;
+  onDeleteUploadedBook: (id: string) => void;
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+/**
+ * Re-paginate manuscript text cleanly for the chosen font size so text never clips
+ * or requires inner scrollbars (which would hijack finger drags during slow page peeling).
+ */
+function paginateBookForFontSize(pages: string[], fontSize: number): string[] {
+  const charBudget = Math.max(240, Math.round(780 * Math.pow(15 / Math.max(12, fontSize), 1.65)));
+  const combined = pages.join('\n\n').trim();
+  if (!combined) return ['(Empty folio)'];
+
+  const paragraphs = combined.split(/\n{2,}/);
+  const out: string[] = [];
+  let current = '';
+
+  const pushCurrent = () => {
+    const trimmed = current.trim();
+    if (trimmed) out.push(trimmed);
+    current = '';
+  };
+
+  for (const para of paragraphs) {
+    const cleanPara = para.trim();
+    if (!cleanPara) continue;
+
+    if (current.length + cleanPara.length + 2 <= charBudget) {
+      current = current ? `${current}\n\n${cleanPara}` : cleanPara;
+    } else if (cleanPara.length <= charBudget) {
+      pushCurrent();
+      current = cleanPara;
+    } else {
+      // Split long paragraph by words to fit cleanly
+      const words = cleanPara.split(/\s+/);
+      for (const word of words) {
+        if (current.length + word.length + 1 > charBudget) {
+          pushCurrent();
+        }
+        current = current ? `${current} ${word}` : word;
+      }
+    }
+  }
+  pushCurrent();
+  return out.length > 0 ? out : ['(Empty folio)'];
+}
+
+const W_MONOGRAM_SVG = `<svg width="46" height="46" viewBox="0 0 100 100" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M19 23 L26 17 L32 23 L32 67 L41 77 L34 83 L22 70 L22 28 Z" fill="#D4AF37"/><path d="M44 21 L50 14 L56 21 L56 64 L50 75 L44 64 Z" fill="#D4AF37"/><path d="M68 23 L74 17 L81 23 L81 70 L66 83 L59 77 L68 67 Z" fill="#D4AF37"/><path d="M32 65 L47 78 L50 73 L35 60 Z M68 65 L53 78 L50 73 L65 60 Z" fill="#D4AF37"/><path d="M35 39 H65" stroke="#D4AF37" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+const TINY_CASTLE_SVG = `<svg width="88" height="32" viewBox="0 0 120 44" fill="none" xmlns="http://www.w3.org/2000/svg"><path d="M12 40 H108 M22 40 V24 L27 14 L32 24 V40 M42 40 V18 L48 6 L54 18 V40 M66 40 V18 L72 6 L78 18 V40 M88 40 V24 L93 14 L98 24 V40 M56 40 V31 C56 28.5 64 28.5 64 31 V40" stroke="#D4AF37" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+
+function buildCoverElement(book: LibraryBook, isBack = false): HTMLDivElement {
+  const wrapper = document.createElement('div');
+  wrapper.setAttribute('data-density', 'hard');
+
+  const bg =
+    book.cover.leatherType === 'blood-red-leather'
+      ? 'radial-gradient(circle at 30% 20%, #4E121B 0%, #2B080D 55%, #160407 100%)'
+      : book.cover.leatherType === 'dark-wood-leather'
+      ? 'radial-gradient(circle at 30% 20%, #312015 0%, #1A100B 60%, #0D0805 100%)'
+      : 'radial-gradient(circle at 30% 20%, #24211D 0%, #12100E 60%, #070606 100%)';
+
+  const sheet = document.createElement('div');
+  sheet.style.cssText = [
+    'position:relative',
+    'width:100%',
+    'height:100%',
+    `background:${bg}`,
+    'color:#EBD078',
+    'padding:24px',
+    'box-sizing:border-box',
+    'border:3px solid rgba(212,175,55,0.72)',
+    'outline:1px solid rgba(212,175,55,0.28)',
+    'outline-offset:-8px',
+    'display:flex',
+    'flex-direction:column',
+    'justify-content:space-between',
+    'align-items:center',
+    'text-align:center',
+    'font-family:Georgia,serif',
+    'box-shadow:inset 16px 0 28px rgba(0,0,0,0.78), inset 0 0 36px rgba(0,0,0,0.65)',
+    'overflow:hidden',
+    'user-select:none',
+    'touch-action:none',
+    'opacity:1',
+  ].join(';');
+
+  if (isBack) {
+    sheet.innerHTML = `
+      <div style="margin-top:16px;">${W_MONOGRAM_SVG}</div>
+      <div style="font-size:12px;letter-spacing:0.16em;text-transform:uppercase;color:#D4AF37;opacity:0.9;">End of Folio</div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:4px;">${TINY_CASTLE_SVG}<span style="font-size:9px;letter-spacing:0.15em;text-transform:uppercase;color:#D4AF37;">Velumiratio's Castle Library</span></div>
+    `;
+  } else {
+    sheet.innerHTML = `
+      <div style="margin-top:6px;">${W_MONOGRAM_SVG}</div>
+      <div style="padding:0 10px;">
+        <div style="font-size:21px;font-weight:700;line-height:1.25;color:#F3DFA0;text-shadow:0 2px 6px rgba(0,0,0,0.8);">${escapeHtml(book.title)}</div>
+        <div style="width:46px;height:1px;background:rgba(212,175,55,0.7);margin:12px auto;"></div>
+        <div style="font-size:13px;font-style:italic;color:#E2D6C3;">${escapeHtml(book.author)}</div>
+      </div>
+      <div style="display:flex;flex-direction:column;align-items:center;gap:4px;">${TINY_CASTLE_SVG}<span style="font-size:9px;letter-spacing:0.15em;text-transform:uppercase;color:#D4AF37;">Velumiratio's Castle Library</span></div>
+    `;
+  }
+
+  wrapper.appendChild(sheet);
+  return wrapper;
+}
+
+function getOpaquePaperStyle(darkPaper: boolean): string {
+  const baseBg = darkPaper
+    ? 'linear-gradient(90deg, #0D0A08 0%, #191511 7%, #1F1A14 52%, #181410 94%, #0E0B09 100%)'
+    : 'linear-gradient(90deg, #D5BE90 0%, #EFE2C6 7%, #F7EFE0 50%, #EFE1C2 94%, #D2B98A 100%)';
+  const grainOverlay = darkPaper
+    ? 'repeating-linear-gradient(0deg, rgba(212,175,55,0.03) 0px, rgba(212,175,55,0.03) 1px, transparent 1px, transparent 26px)'
+    : 'repeating-linear-gradient(0deg, rgba(108,74,28,0.04) 0px, rgba(108,74,28,0.04) 1px, transparent 1px, transparent 26px)';
+  const fg = darkPaper ? '#ECE2D0' : '#1E150D';
+  const border = darkPaper ? 'rgba(212,175,55,0.42)' : 'rgba(145,108,34,0.55)';
+  const insetShadow = darkPaper
+    ? 'inset 16px 0 24px -10px rgba(0,0,0,0.88), inset -10px 0 18px -10px rgba(0,0,0,0.65)'
+    : 'inset 16px 0 24px -10px rgba(62,38,10,0.42), inset -10px 0 18px -10px rgba(85,55,20,0.24)';
+
+  return [
+    'position:relative',
+    'width:100%',
+    'height:100%',
+    `background:${grainOverlay}, ${baseBg}`,
+    `background-color:${darkPaper ? '#191511' : '#F4EAD2'}`,
+    `color:${fg}`,
+    'padding:22px 24px',
+    'box-sizing:border-box',
+    `border:1px solid ${border}`,
+    `box-shadow:${insetShadow}`,
+    'font-family:Georgia,serif',
+    'opacity:1',
+    'overflow:hidden',
+    'user-select:none',
+    'touch-action:none',
+  ].join(';');
+}
+
+function buildTitlePageElement(book: LibraryBook, darkPaper: boolean): HTMLDivElement {
+  const wrapper = document.createElement('div');
+  const sheet = document.createElement('div');
+  sheet.style.cssText = `${getOpaquePaperStyle(darkPaper)};display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:12px;`;
+  sheet.innerHTML = `
+    <div style="border:1px solid rgba(180,140,45,0.42);padding:20px 18px;width:100%;height:100%;box-sizing:border-box;display:flex;flex-direction:column;justify-content:center;align-items:center;gap:12px;">
+      <div>${W_MONOGRAM_SVG}</div>
+      <div style="width:76px;height:1px;background:#C9A238;opacity:0.75;"></div>
+      <div style="font-size:21px;font-weight:700;line-height:1.25;">${escapeHtml(book.title)}</div>
+      <div style="font-size:14px;font-style:italic;opacity:0.88;">by ${escapeHtml(book.author)}</div>
+      <div style="margin-top:8px;display:flex;flex-direction:column;align-items:center;gap:4px;opacity:0.9;">${TINY_CASTLE_SVG}<div style="font-size:10px;letter-spacing:0.16em;text-transform:uppercase;">${escapeHtml(book.editionNote)}</div></div>
+    </div>
+  `;
+  wrapper.appendChild(sheet);
+  return wrapper;
+}
+
+function buildTextPageElement(
+  book: LibraryBook,
+  pageText: string,
+  chapterIdx: number,
+  totalChapterPages: number,
+  darkPaper: boolean,
+  fontSize: number
+): HTMLDivElement {
+  const wrapper = document.createElement('div');
+  const sheet = document.createElement('div');
+  sheet.style.cssText = `${getOpaquePaperStyle(darkPaper)};display:flex;flex-direction:column;justify-content:space-between;overflow:hidden;`;
+  sheet.innerHTML = `
+    <div style="min-height:0;overflow:hidden;flex:1;">
+      <div style="display:flex;justify-content:space-between;font-size:11px;opacity:0.74;border-bottom:1px solid rgba(156,125,38,0.35);padding-bottom:6px;margin-bottom:12px;">
+        <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:72%;font-style:italic;">${escapeHtml(book.title)}</span>
+        <span>${chapterIdx} / ${totalChapterPages}</span>
+      </div>
+      <div style="font-size:${fontSize}px;line-height:1.68;white-space:pre-line;text-align:justify;">${escapeHtml(pageText)}</div>
+    </div>
+    <div style="text-align:center;font-size:10px;opacity:0.62;padding-top:8px;letter-spacing:0.1em;text-transform:uppercase;flex-shrink:0;">Velumiratio&apos;s Castle · Peel Corner · ${chapterIdx}</div>
+  `;
+  wrapper.appendChild(sheet);
+  return wrapper;
+}
+
+export const LibraryReader: React.FC<LibraryReaderProps> = ({
+  open,
+  books,
+  initialBookId,
+  onClose,
+  onUploadBook,
+  onDeleteUploadedBook,
+}) => {
+  const [selectedBookId, setSelectedBookId] = useState<string | null>(null);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [darkPaper, setDarkPaper] = useState(false);
+  const [fontSize, setFontSize] = useState(15);
+  const [speaking, setSpeaking] = useState(false);
+  const [savedNotice, setSavedNotice] = useState<string | null>(null);
+  const [pullingId, setPullingId] = useState<string | null>(null);
+
+  // Interactive slow-peel scrubber state (0 = resting, 100 = turned across spine)
+  const [peelProgress, setPeelProgress] = useState(0);
+  const isPeelDraggingRef = useRef(false);
+  const peelTrackRef = useRef<HTMLDivElement>(null);
+
+  // Upload PDF / TXT Modal state
+  const [uploadOpen, setUploadOpen] = useState(false);
+  const [upTitle, setUpTitle] = useState('');
+  const [upAuthor, setUpAuthor] = useState('');
+  const [upLeather, setUpLeather] = useState<BookCoverStyle['leatherType']>('black-leather');
+  const [upError, setUpError] = useState<string | null>(null);
+
+  const bookStageRef = useRef<HTMLDivElement>(null);
+  const pageFlipRef = useRef<PageFlip | null>(null);
+  const pageIndexRef = useRef(0);
+  pageIndexRef.current = pageIndex;
+  const pullTimerRef = useRef<number | null>(null);
+
+  const selectedBook = useMemo(
+    () => books.find((b) => b.id === selectedBookId) ?? null,
+    [books, selectedBookId]
+  );
+
+  const paginatedTextPages = useMemo(() => {
+    if (!selectedBook || selectedBook.pdfUrl) return [];
+    return paginateBookForFontSize(selectedBook.pages, fontSize);
+  }, [selectedBook, fontSize]);
+
+  // Open specific book if pulled off the 3D Virtual Den bookshelf
+  useEffect(() => {
+    if (open && initialBookId) {
+      const target = books.find((b) => b.id === initialBookId);
+      if (target) {
+        const saved = localStorage.getItem(`velumiratio_book_${target.id}`);
+        setSelectedBookId(target.id);
+        setPageIndex(saved ? Number(saved) || 0 : 0);
+        setSavedNotice(null);
+        setPeelProgress(0);
+      }
+    }
+  }, [open, initialBookId, books]);
+
+  useEffect(() => {
+    return () => {
+      if (pullTimerRef.current) clearTimeout(pullTimerRef.current);
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
+
+  // Initialize MIT StPageFlip (page-flip) cleanly inside rAF so opening never stutters
+  useEffect(() => {
+    if (!open || !selectedBook || selectedBook.pdfUrl) return;
+    const host = bookStageRef.current;
+    if (!host) return;
+
+    let cancelled = false;
+    let initRaf = 0;
+
+    if (pageFlipRef.current) {
+      try {
+        pageFlipRef.current.destroy();
+      } catch {
+        // Ignore cleanup errors
+      }
+      pageFlipRef.current = null;
+    }
+    host.innerHTML = '';
+
+    initRaf = requestAnimationFrame(() => {
+      if (cancelled || !bookStageRef.current) return;
+
+      const bookEl = document.createElement('div');
+      bookEl.style.touchAction = 'none';
+      bookStageRef.current.appendChild(bookEl);
+
+      const pageNodes: HTMLDivElement[] = [
+        buildCoverElement(selectedBook, false),
+        buildTitlePageElement(selectedBook, darkPaper),
+        ...paginatedTextPages.map((txt, idx) =>
+          buildTextPageElement(selectedBook, txt, idx + 1, paginatedTextPages.length, darkPaper, fontSize)
+        ),
+        buildCoverElement(selectedBook, true),
+      ];
+
+      const startPg = Math.min(pageIndexRef.current, pageNodes.length - 1);
+      setTotalPages(pageNodes.length);
+
+      const pf = new PageFlip(bookEl, {
+        startPage: startPg,
+        width: 380,
+        height: 520,
+        size: 'stretch',
+        minWidth: 250,
+        maxWidth: 560,
+        minHeight: 350,
+        maxHeight: 680,
+        showCover: true,
+        usePortrait: true,
+        mobileScrollSupport: false,
+        swipeDistance: 65,
+        drawShadow: true,
+        maxShadowOpacity: 0.78,
+        flippingTime: 1180,
+        showPageCorners: true,
+        disableFlipByClick: false,
+      });
+
+      pf.loadFromHTML(pageNodes);
+      pf.on('flip', (e) => {
+        const idx = Number(e.data) || 0;
+        setPageIndex(idx);
+        setPeelProgress(0);
+      });
+
+      pageFlipRef.current = pf;
+    });
+
+    return () => {
+      cancelled = true;
+      cancelAnimationFrame(initRaf);
+      if (pageFlipRef.current) {
+        try {
+          pageFlipRef.current.destroy();
+        } catch {
+          // Ignore
+        }
+        pageFlipRef.current = null;
+      }
+    };
+  }, [open, selectedBook, paginatedTextPages, darkPaper, fontSize]);
+
+  if (!open) return null;
+
+  const stopSpeech = () => {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeaking(false);
+  };
+
+  const openBookWithPull = (book: LibraryBook) => {
+    setPullingId(book.id);
+    if (pullTimerRef.current) clearTimeout(pullTimerRef.current);
+    pullTimerRef.current = window.setTimeout(() => {
+      setPullingId(null);
+      setSelectedBookId(book.id);
+      const saved = localStorage.getItem(`velumiratio_book_${book.id}`);
+      setPageIndex(saved ? Number(saved) || 0 : 0);
+      setSavedNotice(null);
+      setPeelProgress(0);
+    }, 340);
+  };
+
+  // Slow Corner Peel Scrubber: drives PageFlip's FlipController.fold() millimeter-by-millimeter
+  const applySlowPeelAtFraction = (fractionFromRight: number) => {
+    const pf = pageFlipRef.current;
+    if (!pf) return;
+    const clamped = Math.max(0.01, Math.min(0.99, fractionFromRight));
+    setPeelProgress(Math.round(clamped * 100));
+
+    try {
+      const rect = pf.getBoundsRect();
+      const ctrl = pf.getFlipController();
+      const startX = rect.left + rect.width - 8;
+      const endX = rect.left - rect.pageWidth + 8;
+      const x = startX + (endX - startX) * clamped;
+      const y = Math.max(12, rect.top + rect.height - 28);
+      ctrl.fold({ x, y });
+    } catch {
+      // Ignore fold boundary exceptions
+    }
+  };
+
+  const releaseSlowPeel = () => {
+    if (!isPeelDraggingRef.current) return;
+    isPeelDraggingRef.current = false;
+    const pf = pageFlipRef.current;
+    if (pf) {
+      try {
+        pf.getFlipController().stopMove();
+      } catch {
+        // Ignore
+      }
+    }
+    setPeelProgress(0);
+  };
+
+  const handlePeelTrackPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    const el = peelTrackRef.current;
+    const pf = pageFlipRef.current;
+    if (!el || !pf || pageIndex >= totalPages - 1) return;
+    e.preventDefault();
+    try {
+      el.setPointerCapture(e.pointerId);
+    } catch {
+      // Ignore
+    }
+    isPeelDraggingRef.current = true;
+    const box = el.getBoundingClientRect();
+    const frac = 1 - (e.clientX - box.left) / Math.max(1, box.width);
+    applySlowPeelAtFraction(frac);
+  };
+
+  const handlePeelTrackPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (!isPeelDraggingRef.current || !peelTrackRef.current) return;
+    const box = peelTrackRef.current.getBoundingClientRect();
+    const frac = 1 - (e.clientX - box.left) / Math.max(1, box.width);
+    applySlowPeelAtFraction(frac);
+  };
+
+  const toggleReadAloud = () => {
+    if (!selectedBook || typeof window === 'undefined' || !('speechSynthesis' in window)) return;
+    if (speaking) {
+      stopSpeech();
+      return;
+    }
+    const chapterIdx = pageIndex - 2;
+    const text =
+      pageIndex <= 1
+        ? `${selectedBook.title}, by ${selectedBook.author}. Velumiratio's Castle Library Edition.`
+        : paginatedTextPages[chapterIdx] || paginatedTextPages[0] || '';
+    const utterance = new SpeechSynthesisUtterance(text);
+    utterance.rate = 0.94;
+    utterance.onend = () => setSpeaking(false);
+    utterance.onerror = () => setSpeaking(false);
+    window.speechSynthesis.cancel();
+    window.speechSynthesis.speak(utterance);
+    setSpeaking(true);
+  };
+
+  const handleSaveProgress = () => {
+    if (!selectedBook) return;
+    localStorage.setItem(`velumiratio_book_${selectedBook.id}`, String(pageIndex));
+    setSavedNotice('Reading progress saved.');
+    setTimeout(() => setSavedNotice(null), 2600);
+  };
+
+  const handleFileUpload = async (file: File | undefined) => {
+    if (!file) return;
+    setUpError(null);
+    const cleanDefaultTitle = file.name.replace(/\.[^.]+$/, '').replace(/[_-]+/g, ' ');
+    const title = upTitle.trim() || cleanDefaultTitle || 'Untitled Folio';
+    const author = upAuthor.trim() || 'Uploaded Manuscript';
+
+    const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf');
+    const isText =
+      file.type.startsWith('text/') || /\.(txt|md)$/i.test(file.name);
+
+    if (!isPdf && !isText) {
+      setUpError('Please upload a .pdf, .txt, or .md file.');
+      return;
+    }
+
+    const cover: BookCoverStyle = {
+      leatherType: upLeather,
+      motif: 'castle',
+    };
+
+    if (isPdf) {
+      let pdfUrl = '';
+      if (file.size < 1_500_000) {
+        try {
+          pdfUrl = await new Promise<string>((resolve, reject) => {
+            const reader = new FileReader();
+            reader.onload = () => resolve(String(reader.result));
+            reader.onerror = () => reject(new Error('Failed to read PDF'));
+            reader.readAsDataURL(file);
+          });
+        } catch {
+          // Fall back to ObjectURL below
+        }
+      }
+      if (!pdfUrl) {
+        pdfUrl = URL.createObjectURL(file);
+      }
+      const newBook: LibraryBook = {
+        id: `pdf-${Date.now()}`,
+        title,
+        author,
+        editionNote: "Velumiratio's Castle Uploaded PDF Folio",
+        cover,
+        pages: ['Uploaded PDF Edition'],
+        pdfUrl,
+        isUploaded: true,
+      };
+      onUploadBook(newBook);
+      setUploadOpen(false);
+      setUpTitle('');
+      setUpAuthor('');
+      setSelectedBookId(newBook.id);
+    } else {
+      const rawText = await file.text();
+      const chunks: string[] = [];
+      const words = rawText.split(/\s+/);
+      for (let i = 0; i < words.length; i += 140) {
+        chunks.push(words.slice(i, i + 140).join(' '));
+      }
+      const newBook: LibraryBook = {
+        id: `txt-${Date.now()}`,
+        title,
+        author,
+        editionNote: "Velumiratio's Castle Uploaded Folio",
+        cover,
+        pages: chunks.length > 0 ? chunks : ['(Empty document)'],
+        isUploaded: true,
+      };
+      onUploadBook(newBook);
+      setUploadOpen(false);
+      setUpTitle('');
+      setUpAuthor('');
+      setSelectedBookId(newBook.id);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-black/88 flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
+      <div className="w-full max-w-5xl bg-[#110E0C] border border-[#D4AF37]/45 rounded-2xl shadow-2xl overflow-hidden my-auto">
+        {/* Header */}
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-5 py-3 sm:py-4 border-b border-[#D4AF37]/25 bg-[#0C0A08]">
+          <div className="flex items-center gap-2.5 min-w-0">
+            <GothicWMonogram size={30} className="shrink-0" />
+            <div className="min-w-0">
+              <h2 className="font-serif-display text-lg sm:text-2xl text-[#F5EFE4] font-semibold truncate">
+                Velumiratio&apos;s Castle Library
+              </h2>
+              <p className="text-[11px] sm:text-xs text-[#A99E8D] truncate">
+                StPageFlip tactile parchment reader · Drag corners or peel slowly below
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => {
+              stopSpeech();
+              onClose();
+            }}
+            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37] shrink-0"
+            aria-label="Close Library"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Shelf View vs Open Book Reader */}
+        {!selectedBook ? (
+          <div className="p-4 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D4AF37]/20">
+              <p className="text-xs text-[#CFC5B6]">
+                Showing <strong className="text-[#EBD078]">{books.length}</strong> leather-bound folios (Poe, Dostoevsky, Shelley, Wilde, Stoker &amp; your uploads).
+              </p>
+              <button
+                type="button"
+                onClick={() => setUploadOpen((v) => !v)}
+                className="min-h-[40px] px-3.5 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center gap-1.5 hover:bg-[#E7C658]"
+              >
+                <Plus className="w-4 h-4" />
+                <span>Upload PDF / Book</span>
+              </button>
+            </div>
+
+            {uploadOpen && (
+              <div className="bg-[#18130E] border border-[#D4AF37]/40 rounded-2xl p-4 space-y-3">
+                <p className="text-xs font-semibold text-[#EBD078]">
+                  Add Your Own PDF or Text Manuscript to the Castle Shelf
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                  <input
+                    type="text"
+                    placeholder="Book Title (optional)"
+                    value={upTitle}
+                    onChange={(e) => setUpTitle(e.target.value)}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#0A0A0A] border border-white/15 text-xs text-[#F5EFE4]"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Author Name (optional)"
+                    value={upAuthor}
+                    onChange={(e) => setUpAuthor(e.target.value)}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#0A0A0A] border border-white/15 text-xs text-[#F5EFE4]"
+                  />
+                  <select
+                    value={upLeather}
+                    onChange={(e) => setUpLeather(e.target.value as BookCoverStyle['leatherType'])}
+                    className="min-h-[40px] px-3 rounded-xl bg-[#0A0A0A] border border-white/15 text-xs text-[#F5EFE4]"
+                  >
+                    <option value="black-leather">Black Leather + Gold W</option>
+                    <option value="blood-red-leather">Blood-Red Leather + Gold W</option>
+                    <option value="dark-wood-leather">Dark Wood Leather + Gold W</option>
+                  </select>
+                </div>
+
+                {upError && <p className="text-xs text-red-400">{upError}</p>}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center gap-2 cursor-pointer">
+                    <Upload className="w-4 h-4" />
+                    <span>Choose PDF or TXT File</span>
+                    <input
+                      type="file"
+                      accept="application/pdf,.pdf,text/plain,.txt,.md"
+                      onChange={(e) => handleFileUpload(e.target.files?.[0])}
+                      className="hidden"
+                    />
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => setUploadOpen(false)}
+                    className="min-h-[42px] px-3 py-2 rounded-xl bg-[#221C16] text-xs text-[#CFC5B6]"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+              {books.map((book) => {
+                const isPulling = pullingId === book.id;
+                return (
+                  <div key={book.id} className="relative group">
+                    <button
+                      type="button"
+                      onClick={() => openBookWithPull(book)}
+                      className="w-full text-left focus:outline-none"
+                    >
+                      <div
+                        className={`aspect-[3/4] w-full transition-all duration-500 ease-out ${
+                          isPulling
+                            ? '-translate-y-4 scale-105 rotate-[-1.5deg]'
+                            : 'group-hover:-translate-y-2.5 group-hover:scale-[1.03]'
+                        }`}
+                      >
+                        <BookCoverArt
+                          title={book.title}
+                          author={book.author}
+                          cover={book.cover}
+                          compact
+                        />
+                      </div>
+                      <p className="mt-2 text-[11px] text-[#D4AF37] text-center truncate">
+                        {book.pdfUrl ? 'PDF Folio · Tap to Open' : 'Tap to Pull & Peel'}
+                      </p>
+                    </button>
+
+                    {book.isUploaded && (
+                      <button
+                        type="button"
+                        onClick={() => onDeleteUploadedBook(book.id)}
+                        className="absolute top-2 right-2 p-1.5 rounded-lg bg-black/75 text-[#F4CDD2] hover:text-red-400 border border-white/15"
+                        title="Remove uploaded book"
+                        aria-label={`Remove ${book.title}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        ) : (
+          <div className="p-3 sm:p-5 space-y-3 max-h-[86vh] overflow-y-auto">
+            {/* Reader Controls Toolbar */}
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-[#D4AF37]/20">
+              <button
+                type="button"
+                onClick={() => {
+                  stopSpeech();
+                  setSelectedBookId(null);
+                }}
+                className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-xs text-[#EAE2D3] hover:border-[#D4AF37]"
+              >
+                ← Shelf
+              </button>
+
+              {!selectedBook.pdfUrl && (
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setDarkPaper((v) => !v)}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[11px] sm:text-xs text-[#EAE2D3] flex items-center gap-1 hover:border-[#D4AF37]"
+                  >
+                    {darkPaper ? (
+                      <Sun className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    )}
+                    <span>{darkPaper ? 'Light' : 'Dark'}</span>
+                  </button>
+
+                  <div className="flex items-center bg-[#1C1713] border border-[#D4AF37]/30 rounded-xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setFontSize((s) => Math.max(12, s - 1))}
+                      className="min-h-[36px] px-2.5 text-xs text-[#EAE2D3] hover:bg-[#28211B]"
+                    >
+                      A-
+                    </button>
+                    <span className="px-1.5 text-[11px] font-mono-tabular text-[#D4AF37]">
+                      {fontSize}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setFontSize((s) => Math.min(22, s + 1))}
+                      className="min-h-[36px] px-2.5 text-xs text-[#EAE2D3] hover:bg-[#28211B]"
+                    >
+                      A+
+                    </button>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={toggleReadAloud}
+                    className={`min-h-[36px] px-2.5 py-1 rounded-xl border text-[11px] sm:text-xs flex items-center gap-1 transition ${
+                      speaking
+                        ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                        : 'bg-[#1C1713] text-[#EAE2D3] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+                    }`}
+                  >
+                    {speaking ? <VolumeX className="w-3.5 h-3.5" /> : <Volume2 className="w-3.5 h-3.5" />}
+                    <span>{speaking ? 'Stop' : 'Read'}</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={handleSaveProgress}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#241B14] border border-[#D4AF37]/45 text-[11px] sm:text-xs text-[#F2DF9F] flex items-center gap-1 hover:bg-[#31241A]"
+                  >
+                    <BookmarkCheck className="w-3.5 h-3.5" />
+                    <span>Save</span>
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {savedNotice && (
+              <p className="text-xs text-[#EBD078] text-center">{savedNotice}</p>
+            )}
+
+            {/* PDF Folio Viewer vs MIT StPageFlip Book Canvas */}
+            {selectedBook.pdfUrl ? (
+              <div className="space-y-3">
+                <div className="bg-[#18130E] border border-[#D4AF37]/35 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <FileText className="w-4 h-4 text-[#D4AF37] shrink-0" />
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold text-[#F5EFE4] truncate">
+                        {selectedBook.title}
+                      </p>
+                      <p className="text-[11px] text-[#A99E8D] truncate">{selectedBook.author}</p>
+                    </div>
+                  </div>
+                  <a
+                    href={selectedBook.pdfUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    download={`${selectedBook.title}.pdf`}
+                    className="min-h-[36px] px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    <span>Open / Download PDF</span>
+                  </a>
+                </div>
+                <iframe
+                  title={selectedBook.title}
+                  src={selectedBook.pdfUrl}
+                  className="w-full h-[60vh] min-h-[360px] rounded-xl border border-[#D4AF37]/35 bg-white"
+                />
+              </div>
+            ) : (
+              <div className="space-y-2.5">
+                {/* StPageFlip Interactive Container (touch-none ensures finger drags curl corners instead of scrolling!) */}
+                <div className="bg-[#0B0908] border border-[#D4AF37]/25 rounded-2xl p-2 sm:p-4 flex justify-center overflow-hidden touch-none select-none">
+                  <div
+                    ref={bookStageRef}
+                    className="w-full max-w-[820px] touch-none select-none [&_.stf\_\_parent]:touch-none"
+                  />
+                </div>
+
+                {/* Tactile Slow Page Peel Scrubber */}
+                <div className="bg-[#16120E] border border-[#D4AF37]/25 rounded-xl px-3 py-2 flex items-center gap-3">
+                  <div className="flex items-center gap-1.5 text-[11px] text-[#D4AF37] shrink-0">
+                    <Hand className="w-3.5 h-3.5" />
+                    <span className="font-medium">Slow Peel</span>
+                  </div>
+                  <div
+                    ref={peelTrackRef}
+                    onPointerDown={handlePeelTrackPointerDown}
+                    onPointerMove={handlePeelTrackPointerMove}
+                    onPointerUp={releaseSlowPeel}
+                    onPointerCancel={releaseSlowPeel}
+                    className={`relative flex-1 h-7 rounded-lg bg-[#0B0908] border border-[#D4AF37]/30 touch-none select-none flex items-center justify-center overflow-hidden ${
+                      pageIndex >= totalPages - 1 ? 'opacity-40 cursor-not-allowed' : 'cursor-ew-resize'
+                    }`}
+                  >
+                    <div
+                      className="absolute right-0 top-0 bottom-0 bg-[#D4AF37]/25 pointer-events-none transition-[width] duration-75"
+                      style={{ width: `${peelProgress}%` }}
+                    />
+                    <span className="relative z-10 text-[10px] sm:text-[11px] text-[#C7BCAE] pointer-events-none px-2 truncate">
+                      {pageIndex >= totalPages - 1
+                        ? 'Final Folio Reached'
+                        : peelProgress > 0
+                        ? `Peeling ${peelProgress}% · Release past 50% to turn`
+                        : '← Drag slowly from right to left to peel corner & peek'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Page Flip Navigation Bar */}
+                <div className="flex items-center justify-between gap-2 pt-0.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopSpeech();
+                      pageFlipRef.current?.flipPrev('bottom');
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37]"
+                  >
+                    <ChevronLeft className="w-4 h-4 text-[#D4AF37]" />
+                    <span>Prev</span>
+                  </button>
+
+                  <span className="text-[11px] sm:text-xs font-mono-tabular text-[#D4AF37] text-center">
+                    Page {pageIndex + 1} / {totalPages}
+                  </span>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      stopSpeech();
+                      pageFlipRef.current?.flipNext('bottom');
+                    }}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37]"
+                  >
+                    <span>Next</span>
+                    <ChevronRight className="w-4 h-4 text-[#D4AF37]" />
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,25 @@
+{
+  "id": "/",
+  "name": "Velumiratio's Castle",
+  "short_name": "Velumiratio",
+  "description": "Velumiratio's Castle — Trinidadian artisan fountain pens by Velumiratio Pen Studio (@velumiratio), crafted by WaveLord.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#0A0A0A",
+  "theme_color": "#0A0A0A",
+  "icons": [
+    {
+      "src": "/icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

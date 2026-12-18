@@ -1,0 +1,6 @@
+{
+  "name": "Velumiratio's Castle",
+  "description": "Velumiratio's Castle — Luxury gothic Renaissance library den, Trinidadian artisan fountain pen studio (@velumiratio), AI Photo-to-3D pen builder, and ink drawing studio by WaveLord.",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

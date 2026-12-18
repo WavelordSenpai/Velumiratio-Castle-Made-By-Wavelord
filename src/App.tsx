@@ -1,0 +1,1091 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  Disc3,
+  Home,
+  Minimize2,
+  Pause,
+  Play,
+  Settings,
+  ShoppingBag,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import type {
+  AppSection,
+  BugReportEntry,
+  CartItem,
+  CommissionEntry,
+  LibraryBook,
+  MusicTrack,
+  NibColor,
+  PaymentProfilesState,
+  PenModel,
+  SavedDrawing,
+  VoiceSettings,
+} from './types';
+import {
+  ADMIN_EMAILS,
+  DAILY_QUOTES,
+  DEFAULT_PAYMENT_PROFILES,
+  INITIAL_PENS,
+  LIBRARY_BOOKS,
+  STUDIO_BRAND,
+} from './data/catalog';
+import {
+  addDebugLog,
+  installGlobalErrorHandlers,
+  setBubbleStatusLog,
+} from './utils/errorLogger';
+import { BookCoverArt, GothicWMonogram, TinyCastleSketch } from './components/GothicCrest';
+import { VirtualDen3D } from './components/VirtualDen3D';
+import { PenStudio3D } from './components/PenStudio3D';
+import { DrawingStudio } from './components/DrawingStudio';
+import { ScanYourPen } from './components/ScanYourPen';
+import { LibraryReader } from './components/LibraryReader';
+import { GramophonePanel } from './components/GramophonePanel';
+import { CartDrawer, getCartItemKey } from './components/CartDrawer';
+import { CommissionsSection } from './components/CommissionsSection';
+import { DebugAndReportModal, type ModalTabId } from './components/DebugAndReportModal';
+import { FloatingBuddy } from './components/FloatingBuddy';
+import { SceneErrorBoundary } from './components/SceneErrorBoundary';
+
+const HERO_OMBRE_IMG = '/src/assets/images/hero_ombre_claire_1795570513429.jpg';
+const DEN_MOOD_IMG = '/src/assets/images/den_library_mood_1795570514154.jpg';
+const CRAFT_WORKBENCH_IMG = '/src/assets/images/pen_craftsmanship_1795570514284.jpg';
+
+const INITIAL_PLAYLIST: MusicTrack[] = [
+  {
+    id: 'nocturne-yt',
+    title: 'Chopin — Nocturne Op. 9 No. 2 (Study Vinyl)',
+    artist: 'Castle Archive',
+    kind: 'youtube',
+    youtubeId: '9E6b3swbnWg',
+  },
+  {
+    id: 'moonlight-yt',
+    title: 'Beethoven — Moonlight Sonata (Gothic Den)',
+    artist: 'Castle Archive',
+    kind: 'youtube',
+    youtubeId: '4Tr0otuiQuU',
+  },
+];
+
+const VALID_SECTIONS: AppSection[] = ['home', 'den', 'pen3d', 'draw', 'scanner', 'commissions', 'gallery'];
+
+export default function App() {
+  const [booting, setBooting] = useState(true);
+  const [section, setSection] = useState<AppSection>(() => {
+    try {
+      const saved = sessionStorage.getItem('velumiratio_active_section') as AppSection | null;
+      return saved && VALID_SECTIONS.includes(saved) ? saved : 'home';
+    } catch {
+      return 'home';
+    }
+  });
+
+  useEffect(() => {
+    try {
+      sessionStorage.setItem('velumiratio_active_section', section);
+    } catch {
+      // Ignore
+    }
+  }, [section]);
+
+  // Pens & Inspector State
+  const [pens, setPens] = useState<PenModel[]>(() => {
+    try {
+      const saved = localStorage.getItem('velumiratio_custom_pens');
+      const custom: PenModel[] = saved ? JSON.parse(saved) : [];
+      return [...INITIAL_PENS, ...custom];
+    } catch {
+      return INITIAL_PENS;
+    }
+  });
+  const [activePen, setActivePen] = useState<PenModel>(INITIAL_PENS[0]);
+
+  // Drawing State
+  const [drawingPenName, setDrawingPenName] = useState(INITIAL_PENS[0].name);
+  const [drawingNibColor, setDrawingNibColor] = useState<NibColor>(INITIAL_PENS[0].nibColor);
+  const [drawingInkHex, setDrawingInkHex] = useState('#141210');
+  const [gallery, setGallery] = useState<SavedDrawing[]>(() => {
+    try {
+      const saved = localStorage.getItem('velumiratio_drawings');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  // Cart & Commissions
+  const [cart, setCart] = useState<CartItem[]>([]);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [cartAddsCount, setCartAddsCount] = useState(0);
+  const [commissions, setCommissions] = useState<CommissionEntry[]>([
+    {
+      id: 'comm-seed-1',
+      name: 'Port of Spain Collector',
+      requestType: 'Ombre Claire Custom Nib Grind',
+      budgetOrDate: '$1,850 TTD · Completed',
+      notes: '18k gold medium-architectural grind.',
+      stage: 'Polishing',
+      createdAt: '2026-11-18',
+    },
+  ]);
+
+  // Modals: Library, Gramophone, Debug/Settings/Payments
+  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryBookId, setLibraryBookId] = useState<string | null>(null);
+  const [uploadedBooks, setUploadedBooks] = useState<LibraryBook[]>(() => {
+    try {
+      const saved = localStorage.getItem('velumiratio_uploaded_books');
+      return saved ? JSON.parse(saved) : [];
+    } catch {
+      return [];
+    }
+  });
+  const [gramophoneOpen, setGramophoneOpen] = useState(false);
+  const [modalTab, setModalTab] = useState<ModalTabId | null>(null);
+
+  // Payment Links (Separate profiles for WaveLord & Avinash, saved in localStorage)
+  const [paymentProfiles, setPaymentProfiles] = useState<PaymentProfilesState>(() => {
+    try {
+      const saved = localStorage.getItem('velumiratio_payment_links');
+      if (!saved) return DEFAULT_PAYMENT_PROFILES;
+      const parsed = JSON.parse(saved);
+      return {
+        wavelord: { ...DEFAULT_PAYMENT_PROFILES.wavelord, ...(parsed.wavelord || {}) },
+        avinash: { ...DEFAULT_PAYMENT_PROFILES.avinash, ...(parsed.avinash || {}) },
+      };
+    } catch {
+      return DEFAULT_PAYMENT_PROFILES;
+    }
+  });
+
+  // Admin, Preferences, Tutorial
+  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  const [lowPowerMode, setLowPowerMode] = useState(false);
+  const [triniMode, setTriniMode] = useState(false);
+  const [musicAutoplay, setMusicAutoplay] = useState(false);
+  const [showTutorial, setShowTutorial] = useState(false);
+  const [aiBackendConnected, setAiBackendConnected] = useState(false);
+  const [bugReports, setBugReports] = useState<BugReportEntry[]>([]);
+
+  // Voice Settings
+  const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>({
+    voiceInputEnabled: true,
+    autoReadAloud: false,
+    language: 'en-US',
+  });
+
+  // Floating Bubble & Full App Collapse State
+  const [collapsedToBubble, setCollapsedToBubble] = useState(false);
+  const [bubbleClosed, setBubbleClosed] = useState(false);
+
+  // Gramophone Persistent Audio / YouTube Player
+  const [playlist, setPlaylist] = useState<MusicTrack[]>(INITIAL_PLAYLIST);
+  const [currentTrack, setCurrentTrack] = useState<MusicTrack | null>(null);
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [volume, setVolume] = useState(0.7);
+  const [moodGallery, setMoodGallery] = useState<string[]>([]);
+  const audioElRef = useRef<HTMLAudioElement | null>(null);
+
+  useEffect(() => {
+    installGlobalErrorHandlers();
+    const timer = setTimeout(() => setBooting(false), 380);
+    fetch('/api/health')
+      .then((r) => r.json())
+      .then((d) => setAiBackendConnected(Boolean(d.geminiConfigured)))
+      .catch(() => setAiBackendConnected(false));
+    return () => clearTimeout(timer);
+  }, []);
+
+  // Sync HTML5 audio playback when currentTrack is an uploaded audio file
+  useEffect(() => {
+    const audio = audioElRef.current;
+    if (!audio) return;
+    audio.volume = volume;
+    if (currentTrack?.kind === 'audio' && currentTrack.audioUrl) {
+      if (audio.src !== currentTrack.audioUrl) {
+        audio.src = currentTrack.audioUrl;
+      }
+      if (isPlaying) {
+        audio.play().catch(() => {});
+      } else {
+        audio.pause();
+      }
+    } else {
+      audio.pause();
+    }
+  }, [currentTrack, isPlaying, volume]);
+
+  const isAdmin = Boolean(adminEmail);
+
+  const handleUnlockAdmin = (email: string) => {
+    const clean = email.trim().toLowerCase();
+    const matched = ADMIN_EMAILS.find((a) => a.toLowerCase() === clean);
+    if (matched) {
+      setAdminEmail(matched);
+      addDebugLog('info', 'Admin', `Unlocked Admin Studio (${matched})`);
+      return true;
+    }
+    return false;
+  };
+
+  const handleAddToCart = (pen: PenModel) => {
+    const targetKey = getCartItemKey(pen);
+    setCart((prev) => {
+      const existing = prev.find((i) => getCartItemKey(i.pen) === targetKey);
+      if (existing) {
+        return prev.map((i) =>
+          getCartItemKey(i.pen) === targetKey ? { ...i, quantity: i.quantity + 1 } : i
+        );
+      }
+      return [...prev, { pen, quantity: 1 }];
+    });
+    setCartAddsCount((c) => c + 1);
+    setCartOpen(true);
+    addDebugLog('info', 'Cart', `Added ${pen.name} (${pen.nibColor}) to Study Bag`);
+  };
+
+  const handleUpdateQty = (cartKey: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((i) =>
+          getCartItemKey(i.pen) === cartKey ? { ...i, quantity: i.quantity + delta } : i
+        )
+        .filter((i) => i.quantity > 0)
+    );
+  };
+
+  const handleRemoveItem = (cartKey: string) => {
+    setCart((prev) => prev.filter((i) => getCartItemKey(i.pen) !== cartKey));
+  };
+
+  const handleSaveCustomPen = (newPen: PenModel) => {
+    setPens((prev) => {
+      const updated = [newPen, ...prev];
+      const customs = updated.filter((p) => p.isCustomScanned);
+      try {
+        localStorage.setItem('velumiratio_custom_pens', JSON.stringify(customs));
+      } catch {
+        // Ignore storage quota errors
+      }
+      return updated;
+    });
+    setActivePen(newPen);
+  };
+
+  const handleTryToDraw = (pen: PenModel, bodyHex: string, nib: NibColor) => {
+    setDrawingPenName(pen.name);
+    setDrawingNibColor(nib);
+    setDrawingInkHex(bodyHex === '#541019' || pen.id === 'blood-ink' ? '#6E1420' : '#141210');
+    setSection('draw');
+  };
+
+  const handleSaveDrawing = (d: SavedDrawing) => {
+    setGallery((prev) => {
+      const next = [d, ...prev].slice(0, 12);
+      try {
+        localStorage.setItem('velumiratio_drawings', JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
+
+  const handleSavePaymentProfiles = (next: PaymentProfilesState) => {
+    setPaymentProfiles(next);
+    try {
+      localStorage.setItem('velumiratio_payment_links', JSON.stringify(next));
+    } catch {
+      // Ignore storage quota errors
+    }
+  };
+
+  const handlePlayTrack = (track: MusicTrack) => {
+    setCurrentTrack(track);
+    setIsPlaying(true);
+    addDebugLog('info', 'Gramophone', `Playing: ${track.title}`);
+  };
+
+  const handleNextTrack = () => {
+    if (playlist.length === 0) return;
+    const idx = currentTrack ? playlist.findIndex((t) => t.id === currentTrack.id) : -1;
+    const next = playlist[(idx + 1) % playlist.length];
+    handlePlayTrack(next);
+  };
+
+  const handlePrevTrack = () => {
+    if (playlist.length === 0) return;
+    const idx = currentTrack ? playlist.findIndex((t) => t.id === currentTrack.id) : 0;
+    const prev = playlist[(idx - 1 + playlist.length) % playlist.length];
+    handlePlayTrack(prev);
+  };
+
+  const allBooks: LibraryBook[] = [...uploadedBooks, ...LIBRARY_BOOKS];
+
+  const handleUploadBook = (newBook: LibraryBook) => {
+    setUploadedBooks((prev) => {
+      const next = [newBook, ...prev];
+      try {
+        localStorage.setItem('velumiratio_uploaded_books', JSON.stringify(next));
+      } catch {
+        // Large PDFs stay in current session if exceeding localStorage quota
+      }
+      return next;
+    });
+    addDebugLog('info', 'Library', `Added folio: ${newBook.title}`);
+  };
+
+  const handleDeleteUploadedBook = (id: string) => {
+    setUploadedBooks((prev) => {
+      const target = prev.find((b) => b.id === id);
+      if (target?.pdfUrl?.startsWith('blob:')) {
+        URL.revokeObjectURL(target.pdfUrl);
+      }
+      const next = prev.filter((b) => b.id !== id);
+      try {
+        localStorage.setItem('velumiratio_uploaded_books', JSON.stringify(next));
+      } catch {
+        // Ignore
+      }
+      return next;
+    });
+  };
+
+  const handleOpenLibrary = (bookId?: string) => {
+    setLibraryBookId(bookId ?? null);
+    setLibraryOpen(true);
+  };
+
+  const totalBagCount = cart.reduce((s, i) => s + i.quantity, 0);
+  const dailyQuote = DAILY_QUOTES[new Date().getDate() % DAILY_QUOTES.length];
+  const isIOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const overlayLabel = isIOS ? 'iPhone Bubble Mode - In-App' : 'Demo Bubble / Android Overlay Ready';
+
+  return (
+    <div className="min-h-screen bg-[#0A0A0A] text-[#EAE2D3] flex flex-col">
+      {/* Hidden audio element for uploaded MP3/WAV/M4A files */}
+      <audio
+        ref={audioElRef}
+        onEnded={handleNextTrack}
+        onError={() => {
+          setIsPlaying(false);
+          addDebugLog('warn', 'Gramophone', 'Audio file could not be decoded in this browser.');
+        }}
+        className="hidden"
+      />
+
+      {/* Loading Screen */}
+      {booting && (
+        <div className="fixed inset-0 z-50 bg-[#0A0A0A] flex flex-col items-center justify-center gap-4">
+          <img
+            src="/icon.png"
+            alt="Velumiratio's Castle Crest"
+            className="w-24 h-24 rounded-2xl border border-[#D4AF37]/50 object-cover shadow-2xl"
+          />
+          <p className="font-serif-display text-2xl text-[#EBD078] tracking-wide">
+            Entering The Den...
+          </p>
+        </div>
+      )}
+
+      {/* FULL APP COLLAPSE MODE: When minimized to bubble, ONLY the bubble (+ mini music bar if active) renders */}
+      {collapsedToBubble ? (
+        <div className="fixed inset-0 bg-[#070605] flex flex-col items-center justify-center p-6 text-center">
+          <img
+            src="/icon.png"
+            alt="Velumiratio's Castle"
+            className="w-20 h-20 rounded-2xl border border-[#D4AF37]/40 opacity-50 mb-4"
+          />
+          <p className="font-serif-display text-2xl text-[#EBD078]">
+            Velumiratio&apos;s Castle Minimized
+          </p>
+          <p className="text-xs text-[#9E9484] mt-1 max-w-xs">
+            Tap the floating Fountain Pen Bubble to open your quick menu, talk to AI by voice, or return to the castle.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setCollapsedToBubble(false);
+              setBubbleStatusLog('Open');
+            }}
+            className="mt-5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
+          >
+            Back Into App — Open Velumiratio&apos;s Castle
+          </button>
+        </div>
+      ) : (
+        <>
+          {/* TOP BAR CONTRACT: Strictly 3 Zones separated by gap-8 */}
+          <header className="sticky top-0 z-30 bg-[#0A0A0A]/95 border-b border-[#D4AF37]/25 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+            {/* Zone 1: Single-line Brand Title */}
+            <button
+              type="button"
+              onClick={() => setSection('home')}
+              className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
+            >
+              <img
+                src="/icon.png"
+                alt="Velumiratio's Castle"
+                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#D4AF37]/45 object-cover"
+              />
+              <span className="font-serif-display text-base sm:text-xl font-semibold text-[#F5EFE4] tracking-wide whitespace-nowrap shrink-0">
+                Velumiratio&apos;s Castle
+              </span>
+            </button>
+
+            {/* Zone 2: 5 Single-Line Text Navigation Links */}
+            <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#CEC4B4]">
+              {(
+                [
+                  { id: 'den', label: 'The Den' },
+                  { id: 'pen3d', label: '3D Pen' },
+                  { id: 'draw', label: 'Drawing' },
+                  { id: 'scanner', label: 'Scan Pen' },
+                  { id: 'commissions', label: 'Commissions' },
+                ] as const
+              ).map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setSection(item.id)}
+                  className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#D4AF37] ${
+                    section === item.id ? 'text-[#D4AF37] underline underline-offset-8' : ''
+                  }`}
+                >
+                  {item.label}
+                </button>
+              ))}
+            </nav>
+
+            {/* Zone 3: Single Primary Action */}
+            <div className="flex items-center shrink-0">
+              <button
+                type="button"
+                onClick={() => setCartOpen(true)}
+                className="min-h-[36px] sm:min-h-[42px] px-3 sm:px-4 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1.5 hover:bg-[#E7C658] transition whitespace-nowrap shrink-0"
+              >
+                <ShoppingBag className="w-3.5 h-3.5" />
+                <span className="font-mono-tabular">Bag ({totalBagCount})</span>
+              </button>
+            </div>
+          </header>
+
+          {/* Compact Secondary Workspace Strip for Mobile/Tablet Nav + Quick Tools */}
+          <div className="bg-[#100D0A] border-b border-[#D4AF37]/15 px-2.5 sm:px-6 py-1.5 flex items-center justify-between gap-1.5 overflow-x-auto">
+            <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
+              {section !== 'home' && (
+                <button
+                  type="button"
+                  onClick={() => setSection('home')}
+                  className="min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg bg-[#1A1612] border border-[#D4AF37]/30 text-[11px] sm:text-xs text-[#EBD078] flex items-center gap-1 whitespace-nowrap"
+                >
+                  <Home className="w-3 h-3" />
+                  <span>HOME</span>
+                </button>
+              )}
+              {(
+                [
+                  { id: 'den', label: 'Den 3D' },
+                  { id: 'pen3d', label: '3D Pen' },
+                  { id: 'draw', label: 'Draw' },
+                  { id: 'scanner', label: 'Scan' },
+                  { id: 'commissions', label: 'Custom' },
+                  { id: 'gallery', label: `Gallery (${gallery.length})` },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setSection(tab.id)}
+                  className={`min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs whitespace-nowrap transition ${
+                    section === tab.id
+                      ? 'bg-[#D4AF37]/20 text-[#F3DFA0] border border-[#D4AF37]/45'
+                      : 'text-[#BDB2A1] hover:text-white'
+                  } ${tab.id !== 'gallery' ? 'lg:hidden' : ''}`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => handleOpenLibrary()}
+                className="min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg bg-[#1A1612] border border-white/10 text-[11px] sm:text-xs text-[#EAE2D3] hover:border-[#D4AF37] whitespace-nowrap"
+              >
+                Library
+              </button>
+              <button
+                type="button"
+                onClick={() => setGramophoneOpen(true)}
+                className="min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg bg-[#1A1612] border border-white/10 text-[11px] sm:text-xs text-[#EAE2D3] hover:border-[#D4AF37] flex items-center gap-1 whitespace-nowrap"
+              >
+                <Disc3 className={`w-3 h-3 text-[#D4AF37] ${isPlaying ? 'animate-spin' : ''}`} />
+                <span>Music</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setModalTab('settings')}
+                className="min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg bg-[#1A1612] border border-white/10 text-[11px] sm:text-xs text-[#EAE2D3] hover:border-[#D4AF37] flex items-center gap-1 whitespace-nowrap"
+              >
+                <Settings className="w-3 h-3 text-[#D4AF37]" />
+                <span className="hidden sm:inline">Settings</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setBubbleClosed(false);
+                  setCollapsedToBubble(true);
+                  setBubbleStatusLog('Minimized');
+                }}
+                className="min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg bg-[#221A13] border border-[#D4AF37]/40 text-[11px] sm:text-xs text-[#EBD078] flex items-center gap-1 whitespace-nowrap"
+              >
+                <Minimize2 className="w-3 h-3" />
+                <span className="hidden sm:inline">Bubble</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Optional 3-Step Tutorial Banner */}
+          {showTutorial && (
+            <div className="bg-[#18130D] border-b border-[#D4AF37]/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
+              <p className="text-[#F3DFA0]">
+                <strong>Quick Castle Guide:</strong> 1. Drag to look around the 3D Den · 2. Tap the Table, Bookshelf, Drawing Desk, or Gramophone · 3. Tap the floating Pen Buddy anytime for voice AI.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowTutorial(false)}
+                className="text-[#D4AF37] underline"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+
+          {/* MAIN CONTENT */}
+          <main className="flex-1">
+            {section === 'home' && (
+              <div className="space-y-16 pb-16">
+                {/* Split Hero: Velumiratio's Castle + Featured Ombre Claire */}
+                <section className="max-w-7xl mx-auto px-4 sm:px-6 pt-10 lg:pt-14">
+                  <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-stretch">
+                    <div className="lg:col-span-6 flex flex-col justify-between bg-[#12100E] border border-[#D4AF37]/30 rounded-3xl p-6 sm:p-10">
+                      <div className="space-y-4">
+                        <div className="flex items-center gap-3">
+                          <GothicWMonogram size={42} />
+                          <span className="text-xs uppercase tracking-[0.18em] text-[#D4AF37]">
+                            {triniMode
+                              ? 'Wah Gwaan from Port of Spain · Velumiratio Pen Studio'
+                              : `${STUDIO_BRAND.studioName} · ${STUDIO_BRAND.origin}`}
+                          </span>
+                        </div>
+
+                        <h1
+                          className="font-serif-display text-4xl sm:text-5xl lg:text-6xl font-bold text-[#F7F1E6] leading-[1.08]"
+                          style={{ textWrap: 'balance' }}
+                        >
+                          Hand-Turned Gothic Instruments of Ink &amp; Gold.
+                        </h1>
+
+                        <p className="text-sm sm:text-base text-[#C9BFB0] leading-relaxed max-w-xl">
+                          {STUDIO_BRAND.motto} Step inside our 3D Renaissance library den, inspect the flagship{' '}
+                          <strong className="text-[#EBD078]">Ombre Claire</strong>, flip through Dostoevsky and Poe, and draw with responsive fountain ink.
+                        </p>
+                      </div>
+
+                      <div className="pt-8 space-y-5">
+                        <div className="flex flex-wrap gap-3">
+                          <button
+                            type="button"
+                            onClick={() => setSection('den')}
+                            className="min-h-[48px] px-6 py-3 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-sm flex items-center gap-2 hover:bg-[#E7C658] transition"
+                          >
+                            <Sparkles className="w-4 h-4" />
+                            <span>Enter The Den (3D)</span>
+                          </button>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePen(INITIAL_PENS[0]);
+                              setSection('pen3d');
+                            }}
+                            className="min-h-[48px] px-5 py-3 rounded-xl bg-[#1C1713] border border-[#D4AF37]/45 text-[#F3DFA0] font-medium text-sm hover:border-[#D4AF37] transition"
+                          >
+                            Inspect Ombre Claire 3D
+                          </button>
+                        </div>
+
+                        <div className="pt-4 border-t border-[#D4AF37]/20 text-xs text-[#A99E8D]">
+                          <p className="italic text-[#DFD5C5]">{dailyQuote.quote}</p>
+                          <p className="mt-1 text-[#D4AF37]">— {dailyQuote.author}</p>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Right Hero Featured Pen: Ombre Claire */}
+                    <div className="lg:col-span-6 relative rounded-3xl overflow-hidden border border-[#D4AF37]/30 min-h-[380px] flex flex-col justify-end">
+                      <img
+                        src={HERO_OMBRE_IMG}
+                        alt="Velumiratio Ombre Claire Artisan Fountain Pen"
+                        className="absolute inset-0 w-full h-full object-cover"
+                        referrerPolicy="no-referrer"
+                      />
+                      <div className="relative z-10 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/80 to-transparent p-6 sm:p-8 space-y-2">
+                        <div className="flex items-center gap-2 text-xs text-[#D4AF37]">
+                          <span>Featured Pen Model</span>
+                          <span aria-hidden="true">·</span>
+                          <span className="font-mono-tabular">$1,850 TTD</span>
+                        </div>
+                        <h2 className="font-serif-display text-3xl text-[#F7F1E6] font-semibold">
+                          Ombre Claire — Default Edition
+                        </h2>
+                        <p className="text-xs sm:text-sm text-[#CFC5B6] max-w-md">
+                          Midnight obsidian lacquer, 18k gold trim rings, and an engraved gold nib.
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </section>
+
+                {/* Featured Collection Grid (Table Catalog Preview) */}
+                <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+                  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#D4AF37]/20 pb-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-[#D4AF37]">
+                        The Mahogany Table Collection
+                      </p>
+                      <h2 className="font-serif-display text-3xl sm:text-4xl font-semibold text-[#F5EFE4] mt-1">
+                        Velumiratio Artisan Editions
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setSection('scanner')}
+                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#1A1612] border border-[#D4AF37]/35 text-xs text-[#EBD078] hover:border-[#D4AF37]"
+                    >
+                      Scan Real Pen to 3D →
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {pens.map((p) => (
+                      <div
+                        key={p.id}
+                        className="bg-[#12100E] border border-[#D4AF37]/25 rounded-2xl p-5 flex flex-col justify-between gap-4 hover:-translate-y-0.5 transition-transform"
+                      >
+                        <div className="space-y-2">
+                          <div className="flex items-center justify-between text-xs text-[#A39A8B]">
+                            <span>{p.nibSize}</span>
+                            <span className="font-mono-tabular text-[#EBD078]">
+                              ${p.priceTTD.toLocaleString()} TTD
+                            </span>
+                          </div>
+                          <h3 className="font-serif-display text-2xl text-[#F7F1E6] font-semibold">
+                            {p.name}
+                          </h3>
+                          <p className="text-xs text-[#BDB2A1] leading-relaxed">{p.description}</p>
+                        </div>
+
+                        <div className="flex flex-wrap gap-2 pt-2 border-t border-white/10">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActivePen(p);
+                              setSection('pen3d');
+                            }}
+                            className="min-h-[42px] flex-1 px-3 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs hover:bg-[#E7C658]"
+                          >
+                            Inspect 3D
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAddToCart(p)}
+                            className="min-h-[42px] px-3.5 py-2 rounded-xl bg-[#1D1813] border border-[#D4AF37]/35 text-xs text-[#F3DFA0] hover:border-[#D4AF37]"
+                          >
+                            Add to Bag
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
+
+                {/* Castle Library Bookshelf Showcase (Every cover has Gold W + Castle Sketch) */}
+                <section className="max-w-7xl mx-auto px-4 sm:px-6 space-y-6">
+                  <div className="flex flex-wrap items-end justify-between gap-4 border-b border-[#D4AF37]/20 pb-4">
+                    <div>
+                      <p className="text-xs uppercase tracking-[0.18em] text-[#D4AF37]">
+                        Velumiratio&apos;s Castle Library
+                      </p>
+                      <h2 className="font-serif-display text-3xl sm:text-4xl font-semibold text-[#F5EFE4] mt-1">
+                        Leather-Bound Literary Folios
+                      </h2>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => handleOpenLibrary()}
+                      className="min-h-[40px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
+                    >
+                      Open Full Library / Upload PDF
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
+                    {allBooks.map((b) => (
+                      <button
+                        key={b.id}
+                        type="button"
+                        onClick={() => handleOpenLibrary(b.id)}
+                        className="aspect-[3/4] text-left group focus:outline-none"
+                      >
+                        <div className="w-full h-full transition-transform duration-300 group-hover:-translate-y-2 group-hover:scale-[1.02]">
+                          <BookCoverArt title={b.title} author={b.author} cover={b.cover} compact />
+                        </div>
+                      </button>
+                    ))}
+                  </div>
+                </section>
+              </div>
+            )}
+
+            {section === 'den' && (
+              <SceneErrorBoundary
+                title="3D Virtual Den"
+                fallbackActionLabel="Inspect 3D Pen Instead"
+                onFallbackAction={() => setSection('pen3d')}
+              >
+                <VirtualDen3D
+                  pens={pens}
+                  books={allBooks}
+                  lowPowerMode={lowPowerMode}
+                  isMusicPlaying={isPlaying}
+                  isModalOpen={libraryOpen || gramophoneOpen || cartOpen || modalTab !== null}
+                  denPosterSrc={DEN_MOOD_IMG}
+                  onSelectPenForInspector={(pen) => {
+                    setActivePen(pen);
+                    setSection('pen3d');
+                  }}
+                  onAddToCart={handleAddToCart}
+                  onOpenBookshelf={(bookId) => handleOpenLibrary(bookId)}
+                  onOpenDrawingDesk={() => setSection('draw')}
+                  onOpenGramophone={() => setGramophoneOpen(true)}
+                />
+              </SceneErrorBoundary>
+            )}
+
+            {section === 'pen3d' && (
+              <div className="space-y-2">
+                <div className="max-w-7xl mx-auto px-3 sm:px-6 pt-2 flex items-center gap-1.5 overflow-x-auto">
+                  {pens.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => setActivePen(p)}
+                      className={`min-h-[34px] px-3 py-1 rounded-xl text-[11px] sm:text-xs whitespace-nowrap border transition ${
+                        activePen.id === p.id
+                          ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37] font-semibold'
+                          : 'bg-[#14110E] text-[#CEC4B4] border-white/10 hover:border-[#D4AF37]/40'
+                      }`}
+                    >
+                      {p.name}
+                    </button>
+                  ))}
+                </div>
+                <SceneErrorBoundary
+                  title="3D Pen Studio"
+                  fallbackActionLabel="Open 2D Drawing Studio"
+                  onFallbackAction={() => setSection('draw')}
+                >
+                  <PenStudio3D
+                    pen={activePen}
+                    lowPowerMode={lowPowerMode}
+                    onAddToCart={handleAddToCart}
+                    onTryToDraw={handleTryToDraw}
+                    onSaveToGallery={handleSaveDrawing}
+                  />
+                </SceneErrorBoundary>
+              </div>
+            )}
+
+            {section === 'draw' && (
+              <SceneErrorBoundary title="Drawing Studio">
+                <DrawingStudio
+                  activePenName={drawingPenName}
+                  activeNibColor={drawingNibColor}
+                  initialInkColor={drawingInkHex}
+                  onSaveToGallery={handleSaveDrawing}
+                />
+              </SceneErrorBoundary>
+            )}
+
+            {section === 'scanner' && (
+              <ScanYourPen
+                isAdmin={isAdmin}
+                onUnlockAdmin={handleUnlockAdmin}
+                onSaveProduct={handleSaveCustomPen}
+                onInspectIn3D={(pen) => {
+                  setActivePen(pen);
+                  setSection('pen3d');
+                }}
+                sampleImageSrc={HERO_OMBRE_IMG}
+              />
+            )}
+
+            {section === 'commissions' && (
+              <CommissionsSection
+                commissions={commissions}
+                onAddCommission={(c) => setCommissions((prev) => [c, ...prev])}
+                craftPhotoSrc={CRAFT_WORKBENCH_IMG}
+              />
+            )}
+
+            {section === 'gallery' && (
+              <section className="max-w-6xl mx-auto px-4 sm:px-6 py-10 space-y-6">
+                <div className="flex items-center justify-between border-b border-[#D4AF37]/20 pb-4">
+                  <div>
+                    <h2 className="font-serif-display text-3xl text-[#F5EFE4]">My Ink Gallery</h2>
+                    <p className="text-xs text-[#A99E8D]">
+                      Drawings saved locally from the Velumiratio Drawing Studio.
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setSection('draw')}
+                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
+                  >
+                    New Drawing
+                  </button>
+                </div>
+
+                {gallery.length === 0 ? (
+                  <p className="text-sm text-[#9E9484] py-12 text-center">
+                    No saved drawings yet. Open the Drawing Studio and tap &ldquo;Take Your Drawing With You&rdquo;.
+                  </p>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+                    {gallery.map((g) => (
+                      <div
+                        key={g.id}
+                        className="bg-[#12100E] border border-[#D4AF37]/25 rounded-2xl overflow-hidden"
+                      >
+                        <img src={g.dataUrl} alt={g.title} className="w-full aspect-[4/3] object-cover" />
+                        <div className="p-3.5 text-xs">
+                          <p className="font-medium text-[#F5EFE4]">{g.title}</p>
+                          <p className="text-[#9E9484] mt-0.5">{g.createdAt}</p>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </section>
+            )}
+          </main>
+
+          {/* FOOTER */}
+          <footer className="border-t border-[#D4AF37]/20 bg-[#080706] px-4 sm:px-6 py-8 pb-24">
+            <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-[#A39A8B]">
+              <div className="flex items-center gap-3">
+                <TinyCastleSketch className="w-16 h-6 opacity-75" />
+                <span>
+                  Built by <strong className="text-[#D4AF37]">WaveLord</strong> for{' '}
+                  <strong className="text-[#EAE2D3]">Velumiratio Pen Studio</strong> · Instagram{' '}
+                  <a
+                    href="https://www.instagram.com/velumiratio/"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#D4AF37] hover:underline"
+                  >
+                    @velumiratio
+                  </a>
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setModalTab('payments')}
+                  className="hover:text-[#D4AF37] underline underline-offset-4"
+                >
+                  Payment Settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalTab('debug')}
+                  className="hover:text-[#D4AF37] underline underline-offset-4"
+                >
+                  Debug
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalTab('report')}
+                  className="hover:text-[#D4AF37] underline underline-offset-4"
+                >
+                  Report a Problem
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalTab('settings')}
+                  className="hover:text-[#D4AF37] underline underline-offset-4"
+                >
+                  Settings
+                </button>
+              </div>
+            </div>
+          </footer>
+        </>
+      )}
+
+      {/* Persistent Bottom Mini Music Player (Remains visible even when app is collapsed to Bubble!) */}
+      {currentTrack && (
+        <div className="fixed bottom-3 left-1/2 -translate-x-1/2 z-40 w-[min(460px,94vw)] bg-[#14110E]/95 border border-[#D4AF37]/45 rounded-2xl px-4 py-2.5 shadow-2xl flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => {
+              setCollapsedToBubble(false);
+              setGramophoneOpen(true);
+            }}
+            className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+          >
+            <Disc3 className={`w-5 h-5 text-[#D4AF37] shrink-0 ${isPlaying ? 'animate-spin' : ''}`} />
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[#F5EFE4] truncate">{currentTrack.title}</p>
+              <p className="text-[10px] text-[#A39A8B] truncate">The Castle Gramophone</p>
+            </div>
+          </button>
+
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setIsPlaying((p) => !p)}
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center"
+              aria-label={isPlaying ? 'Pause music' : 'Play music'}
+            >
+              {isPlaying ? <Pause className="w-4 h-4" /> : <Play className="w-4 h-4" />}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsPlaying(false);
+                setCurrentTrack(null);
+              }}
+              className="min-h-[38px] min-w-[38px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+              aria-label="Close music player"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Modals & Drawers */}
+      <LibraryReader
+        open={libraryOpen}
+        books={allBooks}
+        initialBookId={libraryBookId}
+        onClose={() => {
+          setLibraryOpen(false);
+          setLibraryBookId(null);
+        }}
+        onUploadBook={handleUploadBook}
+        onDeleteUploadedBook={handleDeleteUploadedBook}
+      />
+
+      <GramophonePanel
+        open={gramophoneOpen}
+        onClose={() => setGramophoneOpen(false)}
+        playlist={playlist}
+        currentTrack={currentTrack}
+        isPlaying={isPlaying}
+        volume={volume}
+        moodGallery={moodGallery}
+        onPlayTrack={handlePlayTrack}
+        onSyncPlayingState={(playing) => setIsPlaying(playing)}
+        onTogglePlay={() => {
+          if (!currentTrack && playlist[0]) {
+            handlePlayTrack(playlist[0]);
+          } else {
+            setIsPlaying((p) => !p);
+          }
+        }}
+        onNext={handleNextTrack}
+        onPrev={handlePrevTrack}
+        onVolumeChange={setVolume}
+        onAddTracks={(tracks) => setPlaylist((prev) => [...tracks, ...prev])}
+        onDeleteTrack={(id) => {
+          setPlaylist((prev) => {
+            const target = prev.find((t) => t.id === id);
+            if (target?.audioUrl?.startsWith('blob:')) {
+              URL.revokeObjectURL(target.audioUrl);
+            }
+            return prev.filter((t) => t.id !== id);
+          });
+          if (currentTrack?.id === id) {
+            setIsPlaying(false);
+            setCurrentTrack(null);
+          }
+        }}
+        onAddMoodPictures={(urls) => setMoodGallery((prev) => [...urls, ...prev])}
+      />
+
+      <CartDrawer
+        open={cartOpen}
+        onClose={() => setCartOpen(false)}
+        items={cart}
+        onUpdateQty={handleUpdateQty}
+        onRemoveItem={handleRemoveItem}
+        paymentProfiles={paymentProfiles}
+      />
+
+      <DebugAndReportModal
+        openTab={modalTab}
+        onClose={() => setModalTab(null)}
+        onChangeTab={(t) => setModalTab(t)}
+        isAdmin={isAdmin}
+        adminEmail={adminEmail}
+        onUnlockAdmin={handleUnlockAdmin}
+        voiceSettings={voiceSettings}
+        onUpdateVoiceSettings={setVoiceSettings}
+        lowPowerMode={lowPowerMode}
+        onToggleLowPower={() => setLowPowerMode((v) => !v)}
+        triniMode={triniMode}
+        onToggleTriniMode={() => setTriniMode((v) => !v)}
+        musicAutoplay={musicAutoplay}
+        onToggleMusicAutoplay={() => setMusicAutoplay((v) => !v)}
+        onReplayTutorial={() => setShowTutorial(true)}
+        onCollapseToBubble={() => {
+          setBubbleClosed(false);
+          setCollapsedToBubble(true);
+          setBubbleStatusLog('Minimized');
+        }}
+        savedDrawingsCount={gallery.length}
+        cartAddsCount={cartAddsCount}
+        bugReports={bugReports}
+        onAddBugReport={(r) => setBugReports((prev) => [r, ...prev])}
+        aiBackendConnected={aiBackendConnected}
+        paymentProfiles={paymentProfiles}
+        onSavePaymentProfiles={handleSavePaymentProfiles}
+      />
+
+      {/* Always-on Draggable Fountain Pen Bubble Companion */}
+      <FloatingBuddy
+        collapsedToBubble={collapsedToBubble}
+        bubbleClosed={bubbleClosed}
+        onSetCollapsedToBubble={setCollapsedToBubble}
+        onCloseBubble={() => setBubbleClosed(true)}
+        onNavigateDenTable={() => setSection('den')}
+        onNavigateBookshelf={() => handleOpenLibrary()}
+        onNavigateDrawing={() => setSection('draw')}
+        onOpenGramophone={() => setGramophoneOpen(true)}
+        onOpenBugReport={() => setModalTab('report')}
+        voiceSettings={voiceSettings}
+        triniMode={triniMode}
+        overlayModeLabel={overlayLabel}
+      />
+    </div>
+  );
+}

@@ -1,0 +1,2452 @@
+import React, { useEffect, useRef, useState } from 'react';
+import * as THREE from 'three';
+import {
+  ArrowDown,
+  ArrowLeft,
+  ArrowRight,
+  ArrowUp,
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Clock,
+  Compass,
+  Disc3,
+  Eye,
+  Maximize2,
+  Minimize2,
+  Moon,
+  PenTool,
+  RefreshCw,
+  Rotate3d,
+  ShoppingBag,
+  Sparkles,
+  Sun,
+  Sunrise,
+} from 'lucide-react';
+import type { LibraryBook, PenModel } from '../types';
+import {
+  applyStudioEnvironment,
+  buildPenAssembly,
+  createPersianRugTexture,
+  createWoodGrainTexture,
+  detectSoftwareWebGL,
+} from '../three/buildPenMesh';
+import { buildInteractiveBookMesh, type Book3DAssembly } from '../three/buildBookMesh';
+import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
+
+type DenTarget = 'overview' | 'table' | 'bookshelf' | 'desk' | 'gramophone';
+type TimePreset = 'auto' | 'day' | 'evening' | 'night';
+type ResolvedAtmosphere = 'day' | 'evening' | 'night';
+
+interface VirtualDen3DProps {
+  pens: PenModel[];
+  books: LibraryBook[];
+  lowPowerMode: boolean;
+  isMusicPlaying: boolean;
+  isModalOpen?: boolean;
+  onSelectPenForInspector: (pen: PenModel) => void;
+  onAddToCart: (pen: PenModel) => void;
+  onOpenBookshelf: (bookId?: string) => void;
+  onOpenDrawingDesk: () => void;
+  onOpenGramophone: () => void;
+  denPosterSrc: string;
+}
+
+const CAMERA_PRESETS: Record<
+  DenTarget,
+  { pos: [number, number, number]; look: [number, number, number] }
+> = {
+  overview: { pos: [0, 2.32, 3.85], look: [0, 1.42, -1.2] },
+  table: { pos: [0, 2.04, 2.12], look: [0, 0.94, 0.1] },
+  bookshelf: { pos: [0, 2.02, -2.35], look: [0, 2.02, -4.65] },
+  desk: { pos: [1.65, 1.82, 1.85], look: [3.55, 0.88, 0.55] },
+  gramophone: { pos: [-1.55, 1.95, -1.35], look: [-3.7, 1.18, -3.5] },
+};
+
+const OBSTACLES_XZ = [
+  // Center mahogany shop table
+  { minX: -1.98, maxX: 1.98, minZ: -1.02, maxZ: 1.2, maxY: 1.75 },
+  // Drawing desk + stool (right)
+  { minX: 2.52, maxX: 4.72, minZ: -0.68, maxZ: 1.78, maxY: 1.65 },
+  // Leather couch (back-right)
+  { minX: 3.0, maxX: 4.72, minZ: -3.48, maxZ: -0.75, maxY: 1.55 },
+  // Gramophone corner table (back-left)
+  { minX: -4.62, maxX: -2.75, minZ: -4.42, maxZ: -2.6, maxY: 1.85 },
+];
+
+interface AtmospherePalette {
+  bg: number;
+  fog: number;
+  fogDensity: number;
+  hemiSky: number;
+  hemiGround: number;
+  hemiIntensity: number;
+  keyColor: number;
+  keyIntensity: number;
+  windowColor: number;
+  windowIntensity: number;
+  sconceColor: number;
+  sconceIntensity: number;
+  beamColor: number;
+  beamOpacity: number;
+}
+
+const ATMOSPHERE_PALETTES: Record<ResolvedAtmosphere, AtmospherePalette> = {
+  day: {
+    bg: 0x16120e,
+    fog: 0x18130f,
+    fogDensity: 0.021,
+    hemiSky: 0xd4e6ff,
+    hemiGround: 0x3f2a1b,
+    hemiIntensity: 1.06,
+    keyColor: 0xfff0d6,
+    keyIntensity: 1.95,
+    windowColor: 0xfff4df,
+    windowIntensity: 3.5,
+    sconceColor: 0xffb85c,
+    sconceIntensity: 1.25,
+    beamColor: 0xfff3d4,
+    beamOpacity: 0.13,
+  },
+  evening: {
+    bg: 0x120b09,
+    fog: 0x150c0a,
+    fogDensity: 0.028,
+    hemiSky: 0xd48a62,
+    hemiGround: 0x2d1810,
+    hemiIntensity: 0.86,
+    keyColor: 0xffc378,
+    keyIntensity: 1.85,
+    windowColor: 0xff8d4d,
+    windowIntensity: 2.85,
+    sconceColor: 0xffaa44,
+    sconceIntensity: 2.15,
+    beamColor: 0xffab66,
+    beamOpacity: 0.14,
+  },
+  night: {
+    bg: 0x080707,
+    fog: 0x090809,
+    fogDensity: 0.034,
+    hemiSky: 0x5673a1,
+    hemiGround: 0x21140d,
+    hemiIntensity: 0.68,
+    keyColor: 0xffc878,
+    keyIntensity: 1.8,
+    windowColor: 0x709ad8,
+    windowIntensity: 2.25,
+    sconceColor: 0xffb24f,
+    sconceIntensity: 2.55,
+    beamColor: 0x8bb4f7,
+    beamOpacity: 0.11,
+  },
+};
+
+function resolveTimeAtmosphere(preset: TimePreset, date = new Date()): ResolvedAtmosphere {
+  if (preset !== 'auto') return preset;
+  const hour = date.getHours();
+  if (hour >= 6 && hour < 17) return 'day';
+  if (hour >= 17 && hour < 20) return 'evening';
+  return 'night';
+}
+
+function createRadialShadowTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(64, 64, 6, 64, 64, 62);
+  grad.addColorStop(0, 'rgba(0, 0, 0, 0.72)');
+  grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.36)');
+  grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 128, 128);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createStonePlasterTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#1b1411';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle gothic plaster stone variation & aged patina
+  for (let i = 0; i < 420; i++) {
+    const x = (i * 73) % 256;
+    const y = (i * 137) % 256;
+    const w = 10 + (i % 18);
+    const h = 8 + (i % 14);
+    ctx.fillStyle = i % 2 === 0 ? 'rgba(42, 31, 24, 0.22)' : 'rgba(8, 6, 5, 0.26)';
+    ctx.fillRect(x, y, w, h);
+  }
+  ctx.strokeStyle = 'rgba(0, 0, 0, 0.22)';
+  ctx.lineWidth = 1;
+  for (let row = 0; row < 256; row += 64) {
+    ctx.beginPath();
+    ctx.moveTo(0, row);
+    ctx.lineTo(256, row);
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 2);
+  return tex;
+}
+
+function drawSkyWindowCanvas(canvas: HTMLCanvasElement, mood: ResolvedAtmosphere) {
+  const w = canvas.width;
+  const h = canvas.height;
+  const ctx = canvas.getContext('2d')!;
+  const skyGrad = ctx.createLinearGradient(0, 0, 0, h);
+
+  if (mood === 'day') {
+    skyGrad.addColorStop(0, '#5a8ec9');
+    skyGrad.addColorStop(0.48, '#9ec4ea');
+    skyGrad.addColorStop(0.84, '#f3dec2');
+    skyGrad.addColorStop(1, '#d9ba93');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Warm sun & soft daylight clouds
+    const sunGrad = ctx.createRadialGradient(w * 0.65, h * 0.28, 6, w * 0.65, h * 0.28, 72);
+    sunGrad.addColorStop(0, 'rgba(255, 252, 232, 0.96)');
+    sunGrad.addColorStop(0.4, 'rgba(255, 232, 180, 0.45)');
+    sunGrad.addColorStop(1, 'rgba(255, 232, 180, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = 'rgba(255, 250, 240, 0.42)';
+    [
+      [48, 120, 44, 14],
+      [148, 150, 56, 16],
+      [96, 200, 52, 13],
+    ].forEach(([cx, cy, rx, ry]) => {
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  } else if (mood === 'evening') {
+    skyGrad.addColorStop(0, '#221738');
+    skyGrad.addColorStop(0.38, '#5f2947');
+    skyGrad.addColorStop(0.72, '#c85a38');
+    skyGrad.addColorStop(1, '#f4b05c');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    const sunGrad = ctx.createRadialGradient(w * 0.5, h * 0.72, 6, w * 0.5, h * 0.72, 74);
+    sunGrad.addColorStop(0, 'rgba(255, 224, 148, 0.95)');
+    sunGrad.addColorStop(0.5, 'rgba(244, 120, 64, 0.48)');
+    sunGrad.addColorStop(1, 'rgba(244, 120, 64, 0)');
+    ctx.fillStyle = sunGrad;
+    ctx.fillRect(0, 0, w, h);
+  } else {
+    skyGrad.addColorStop(0, '#070b18');
+    skyGrad.addColorStop(0.55, '#101b36');
+    skyGrad.addColorStop(1, '#1d2d4e');
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Moon halo & stars
+    const moonGrad = ctx.createRadialGradient(w * 0.62, h * 0.25, 4, w * 0.62, h * 0.25, 62);
+    moonGrad.addColorStop(0, 'rgba(240, 246, 255, 0.96)');
+    moonGrad.addColorStop(0.32, 'rgba(170, 202, 248, 0.38)');
+    moonGrad.addColorStop(1, 'rgba(120, 160, 220, 0)');
+    ctx.fillStyle = moonGrad;
+    ctx.fillRect(0, 0, w, h);
+
+    ctx.fillStyle = '#edf3ff';
+    ctx.beginPath();
+    ctx.arc(w * 0.62, h * 0.25, 16, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(235, 242, 255, 0.8)';
+    [
+      [34, 58, 1.4],
+      [78, 92, 1.2],
+      [182, 64, 1.5],
+      [214, 118, 1.1],
+      [52, 162, 1.3],
+      [130, 44, 1.1],
+      [196, 174, 1.4],
+      [94, 210, 1.0],
+    ].forEach(([sx, sy, r]) => {
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  }
+
+  // Distant gothic castle battlements along bottom horizon
+  ctx.fillStyle = mood === 'day' ? 'rgba(28, 24, 30, 0.72)' : 'rgba(10, 8, 12, 0.88)';
+  ctx.beginPath();
+  ctx.moveTo(0, h);
+  ctx.lineTo(0, h - 42);
+  ctx.lineTo(28, h - 42);
+  ctx.lineTo(28, h - 78);
+  ctx.lineTo(42, h - 108);
+  ctx.lineTo(56, h - 78);
+  ctx.lineTo(56, h - 50);
+  ctx.lineTo(106, h - 50);
+  ctx.lineTo(106, h - 68);
+  ctx.lineTo(126, h - 68);
+  ctx.lineTo(126, h - 46);
+  ctx.lineTo(188, h - 46);
+  ctx.lineTo(188, h - 88);
+  ctx.lineTo(206, h - 122);
+  ctx.lineTo(224, h - 88);
+  ctx.lineTo(224, h - 44);
+  ctx.lineTo(w, h - 44);
+  ctx.lineTo(w, h);
+  ctx.closePath();
+  ctx.fill();
+}
+
+function createTapestryCrestTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 320;
+  const ctx = canvas.getContext('2d')!;
+  const bg = ctx.createLinearGradient(0, 0, 0, 320);
+  bg.addColorStop(0, '#3e0e16');
+  bg.addColorStop(0.5, '#26080d');
+  bg.addColorStop(1, '#140407');
+  ctx.fillStyle = bg;
+  ctx.fillRect(0, 0, 256, 320);
+
+  ctx.strokeStyle = '#d4af37';
+  ctx.lineWidth = 5;
+  ctx.strokeRect(12, 12, 232, 296);
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(20, 20, 216, 280);
+
+  // Crown & Gothic W Crest
+  ctx.strokeStyle = '#ebd078';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(76, 108);
+  ctx.lineTo(96, 172);
+  ctx.lineTo(128, 124);
+  ctx.lineTo(160, 172);
+  ctx.lineTo(180, 108);
+  ctx.stroke();
+
+  // Castle spires underneath
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(64, 240);
+  ctx.lineTo(192, 240);
+  ctx.moveTo(86, 240);
+  ctx.lineTo(86, 208);
+  ctx.lineTo(98, 194);
+  ctx.lineTo(110, 208);
+  ctx.lineTo(110, 240);
+  ctx.moveTo(116, 240);
+  ctx.lineTo(116, 198);
+  ctx.lineTo(128, 182);
+  ctx.lineTo(140, 198);
+  ctx.lineTo(140, 240);
+  ctx.moveTo(146, 240);
+  ctx.lineTo(146, 208);
+  ctx.lineTo(158, 194);
+  ctx.lineTo(170, 208);
+  ctx.lineTo(170, 240);
+  ctx.stroke();
+
+  ctx.fillStyle = '#d4af37';
+  ctx.font = 'bold 14px Georgia, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText("VELUMIRATIO'S CASTLE", 128, 274);
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createArchWindowShapeGeometry(width: number, rectHeight: number): THREE.ShapeGeometry {
+  const halfW = width / 2;
+  const shape = new THREE.Shape();
+  shape.moveTo(-halfW, 0);
+  shape.lineTo(halfW, 0);
+  shape.lineTo(halfW, rectHeight);
+  shape.absarc(0, rectHeight, halfW, 0, Math.PI, false);
+  shape.lineTo(-halfW, 0);
+  const geom = new THREE.ShapeGeometry(shape, 20);
+  // Normalize UVs across [0..1]
+  const pos = geom.attributes.position;
+  const uv = geom.attributes.uv;
+  const totalH = rectHeight + halfW;
+  for (let i = 0; i < pos.count; i++) {
+    const px = pos.getX(i);
+    const py = pos.getY(i);
+    uv.setXY(i, (px + halfW) / width, py / totalH);
+  }
+  uv.needsUpdate = true;
+  return geom;
+}
+
+function computeResponsiveDenFov(aspect: number): number {
+  if (!Number.isFinite(aspect) || aspect <= 0) return 54;
+  if (aspect >= 1) return 52;
+  return Math.min(72, 52 + (1 - aspect) * 34);
+}
+
+function clampAndCollideRoom(v: THREE.Vector3) {
+  v.x = THREE.MathUtils.clamp(v.x, -4.45, 4.45);
+  v.y = THREE.MathUtils.clamp(v.y, 1.08, 4.1);
+  v.z = THREE.MathUtils.clamp(v.z, -3.92, 4.45);
+
+  for (const box of OBSTACLES_XZ) {
+    if (v.y < box.maxY && v.x > box.minX && v.x < box.maxX && v.z > box.minZ && v.z < box.maxZ) {
+      const dxLeft = v.x - box.minX;
+      const dxRight = box.maxX - v.x;
+      const dzBack = v.z - box.minZ;
+      const dzFront = box.maxZ - v.z;
+      const m = Math.min(dxLeft, dxRight, dzBack, dzFront);
+      if (m === dxLeft) v.x = box.minX;
+      else if (m === dxRight) v.x = box.maxX;
+      else if (m === dzBack) v.z = box.minZ;
+      else v.z = box.maxZ;
+    }
+  }
+}
+
+const _dirTmp = new THREE.Vector3();
+
+function lookToYawPitch(from: THREE.Vector3, to: THREE.Vector3): { yaw: number; pitch: number } {
+  _dirTmp.subVectors(to, from);
+  if (_dirTmp.lengthSq() < 1e-6) return { yaw: 0, pitch: 0 };
+  _dirTmp.normalize();
+  const yaw = Math.atan2(-_dirTmp.x, -_dirTmp.z);
+  const pitch = Math.asin(THREE.MathUtils.clamp(_dirTmp.y, -0.92, 0.92));
+  return { yaw, pitch };
+}
+
+export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
+  pens,
+  books,
+  lowPowerMode,
+  isMusicPlaying,
+  isModalOpen = false,
+  onSelectPenForInspector,
+  onAddToCart,
+  onOpenBookshelf,
+  onOpenDrawingDesk,
+  onOpenGramophone,
+  denPosterSrc,
+}) => {
+  const containerRef = useRef<HTMLDivElement>(null);
+  const rootStageRef = useRef<HTMLDivElement>(null);
+  const [activeZone, setActiveZone] = useState<DenTarget>('overview');
+  const [selectedTablePen, setSelectedTablePen] = useState<PenModel | null>(null);
+  const [deskPromptOpen, setDeskPromptOpen] = useState(false);
+  const [hoveredBook, setHoveredBook] = useState<LibraryBook | null>(null);
+  const [pullingBook, setPullingBook] = useState<LibraryBook | null>(null);
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [lookMode, setLookMode] = useState<'free360' | 'orbit'>('free360');
+  const [timePreset, setTimePreset] = useState<TimePreset>('auto');
+  const [resolvedAtmosphere, setResolvedAtmosphere] = useState<ResolvedAtmosphere>(() =>
+    resolveTimeAtmosphere('auto')
+  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [webglFailed, setWebglFailed] = useState(false);
+  const [contextLost, setContextLost] = useState(false);
+  const [sceneEpoch, setSceneEpoch] = useState(0);
+
+  const desiredPresetRef = useRef<DenTarget | null>('overview');
+  const lookModeRef = useRef<'free360' | 'orbit'>('free360');
+  const syncModeRequestedRef = useRef<'free360' | 'orbit' | null>(null);
+  const timePresetRef = useRef<TimePreset>('auto');
+  timePresetRef.current = timePreset;
+  const resolvedMoodRef = useRef<ResolvedAtmosphere>(resolveTimeAtmosphere('auto'));
+  resolvedMoodRef.current = resolvedAtmosphere;
+
+  const isMusicPlayingRef = useRef(isMusicPlaying);
+  isMusicPlayingRef.current = isMusicPlaying;
+
+  const isModalOpenRef = useRef(isModalOpen);
+  isModalOpenRef.current = isModalOpen;
+
+  const hoveredBookIdRef = useRef<string | null>(null);
+  const pullingBookIdRef = useRef<string | null>(null);
+  const pullTimerRef = useRef<number | null>(null);
+
+  const moveInputRef = useRef({ forward: 0, strafe: 0 });
+
+  const callbacksRef = useRef({
+    onOpenBookshelf,
+    onOpenDrawingDesk,
+    onOpenGramophone,
+  });
+  callbacksRef.current = { onOpenBookshelf, onOpenDrawingDesk, onOpenGramophone };
+
+  const pensRef = useRef(pens);
+  pensRef.current = pens;
+
+  const booksRef = useRef(books);
+  booksRef.current = books;
+
+  // Keep Auto time-of-day synced with local device clock
+  useEffect(() => {
+    const syncClock = () => {
+      const next = resolveTimeAtmosphere(timePreset);
+      setResolvedAtmosphere(next);
+    };
+    syncClock();
+    if (timePreset !== 'auto') return;
+    const id = window.setInterval(syncClock, 20_000);
+    return () => clearInterval(id);
+  }, [timePreset]);
+
+  const cycleTimePreset = () => {
+    const order: TimePreset[] = ['auto', 'day', 'evening', 'night'];
+    const next = order[(order.indexOf(timePreset) + 1) % order.length];
+    setTimePreset(next);
+    setResolvedAtmosphere(resolveTimeAtmosphere(next));
+  };
+
+  const jumpTo = (zone: DenTarget) => {
+    setActiveZone(zone);
+    desiredPresetRef.current = zone;
+    if (zone !== 'table') setSelectedTablePen(null);
+    if (zone !== 'desk') setDeskPromptOpen(false);
+  };
+
+  const handleToggleLookMode = () => {
+    const next: 'free360' | 'orbit' = lookMode === 'free360' ? 'orbit' : 'free360';
+    syncModeRequestedRef.current = next;
+    lookModeRef.current = next;
+    setLookMode(next);
+  };
+
+  const toggleVRFullscreen = async () => {
+    try {
+      if (!document.fullscreenElement && rootStageRef.current) {
+        await rootStageRef.current.requestFullscreen();
+        setIsFullscreen(true);
+      } else if (document.fullscreenElement) {
+        await document.exitFullscreen();
+        setIsFullscreen(false);
+      }
+    } catch {
+      setIsFullscreen((v) => !v);
+    }
+  };
+
+  useEffect(() => {
+    const onFsChange = () => setIsFullscreen(Boolean(document.fullscreenElement));
+    document.addEventListener('fullscreenchange', onFsChange);
+    return () => document.removeEventListener('fullscreenchange', onFsChange);
+  }, []);
+
+  useEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(pointer: coarse)')?.matches;
+    const isSoftwareGl = detectSoftwareWebGL() || lowPowerMode;
+
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isSoftwareGl,
+        powerPreference: isCoarsePointer ? 'default' : 'high-performance',
+      });
+    } catch (err) {
+      setWebglFailed(true);
+      setThreeStatus('Failed');
+      addDebugLog('error', 'VirtualDen3D', err instanceof Error ? err.message : 'WebGL unavailable');
+      return;
+    }
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.15;
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2)
+    );
+    renderer.shadowMap.enabled = !isSoftwareGl;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const initW = Math.max(1, container.clientWidth || 360);
+    const initH = Math.max(1, container.clientHeight || 480);
+    const aspect = initW / initH;
+    renderer.setSize(initW, initH);
+    container.innerHTML = '';
+    container.appendChild(renderer.domElement);
+    renderer.domElement.style.touchAction = 'none';
+
+    const initialMood = resolvedMoodRef.current;
+    const initPalette = ATMOSPHERE_PALETTES[initialMood];
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(initPalette.bg);
+    const fog = new THREE.FogExp2(initPalette.fog, initPalette.fogDensity);
+    scene.fog = fog;
+
+    const envTex = applyStudioEnvironment(renderer, scene);
+
+    const camera = new THREE.PerspectiveCamera(computeResponsiveDenFov(aspect), aspect, 0.1, 60);
+    camera.rotation.order = 'YXZ';
+    camera.up.set(0, 1, 0);
+    camera.position.set(...CAMERA_PRESETS.overview.pos);
+
+    const initLook = lookToYawPitch(
+      camera.position,
+      new THREE.Vector3(...CAMERA_PRESETS.overview.look)
+    );
+    let camYaw = initLook.yaw;
+    let camPitch = initLook.pitch;
+    let targetYaw = camYaw;
+    let targetPitch = camPitch;
+    const orbitPivot = new THREE.Vector3(...CAMERA_PRESETS.overview.look);
+    let orbitRadius = camera.position.distanceTo(orbitPivot);
+
+    const disposables: Array<{ dispose: () => void }> = [];
+    const track = <T extends { dispose: () => void }>(d: T): T => {
+      disposables.push(d);
+      return d;
+    };
+
+    // LIGHTING (Budgeted: 1 shadow-casting DirectionalLight + 3 warm/natural PointLights + Hemisphere)
+    const hemi = new THREE.HemisphereLight(
+      initPalette.hemiSky,
+      initPalette.hemiGround,
+      initPalette.hemiIntensity
+    );
+    scene.add(hemi);
+
+    const chandelierLight = new THREE.DirectionalLight(initPalette.keyColor, initPalette.keyIntensity);
+    chandelierLight.position.set(1.5, 4.9, 1.8);
+    chandelierLight.castShadow = !isSoftwareGl;
+    const shadowSize = isCoarsePointer ? 512 : 1024;
+    chandelierLight.shadow.mapSize.set(shadowSize, shadowSize);
+    chandelierLight.shadow.camera.left = -6;
+    chandelierLight.shadow.camera.right = 6;
+    chandelierLight.shadow.camera.top = 6;
+    chandelierLight.shadow.camera.bottom = -6;
+    chandelierLight.shadow.bias = -0.0005;
+    scene.add(chandelierLight);
+
+    const bankerLampLight = new THREE.PointLight(0xffb84d, 2.2, 7.5, 1.5);
+    bankerLampLight.position.set(-1.1, 1.65, -0.2);
+    scene.add(bankerLampLight);
+
+    const shelfSconceLight = new THREE.PointLight(
+      initPalette.sconceColor,
+      initPalette.sconceIntensity,
+      8.5,
+      1.4
+    );
+    shelfSconceLight.position.set(0, 3.65, -3.45);
+    scene.add(shelfSconceLight);
+
+    const windowMoonLight = new THREE.PointLight(
+      initPalette.windowColor,
+      initPalette.windowIntensity,
+      10,
+      1.35
+    );
+    windowMoonLight.position.set(-4.1, 2.75, -0.3);
+    scene.add(windowMoonLight);
+
+    const deskCandleLight = new THREE.PointLight(
+      initPalette.sconceColor,
+      initPalette.sconceIntensity * 0.72,
+      6.5,
+      1.5
+    );
+    deskCandleLight.position.set(3.55, 1.5, 0.75);
+    scene.add(deskCandleLight);
+
+    // SHARED TEXTURES & MATERIALS
+    const shadowTex = track(createRadialShadowTexture());
+    const makeContactShadow = (w: number, d: number, x: number, y: number, z: number) => {
+      const mat = track(
+        new THREE.MeshBasicMaterial({
+          map: shadowTex,
+          transparent: true,
+          opacity: 0.78,
+          depthWrite: false,
+          polygonOffset: true,
+          polygonOffsetFactor: -1,
+        })
+      );
+      const plane = new THREE.Mesh(track(new THREE.PlaneGeometry(w, d)), mat);
+      plane.rotation.x = -Math.PI / 2;
+      plane.position.set(x, y, z);
+      scene.add(plane);
+      return plane;
+    };
+
+    const woodTex = track(createWoodGrainTexture('#26150D', '#0E0704'));
+    woodTex.anisotropy = Math.min(4, renderer.capabilities.getMaxAnisotropy());
+    const wallStoneTex = track(createStonePlasterTexture());
+
+    const floorMat = track(
+      new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.54, metalness: 0.08 })
+    );
+    const floor = new THREE.Mesh(track(new THREE.PlaneGeometry(14, 12)), floorMat);
+    floor.rotation.x = -Math.PI / 2;
+    floor.receiveShadow = true;
+    scene.add(floor);
+
+    const rugTex = track(createPersianRugTexture());
+    const rugMat = track(new THREE.MeshStandardMaterial({ map: rugTex, roughness: 0.9 }));
+    const rug = new THREE.Mesh(track(new THREE.PlaneGeometry(5.8, 4.4)), rugMat);
+    rug.rotation.x = -Math.PI / 2;
+    rug.position.set(0, 0.018, 0.15);
+    rug.receiveShadow = true;
+    scene.add(rug);
+
+    const wallMat = track(
+      new THREE.MeshStandardMaterial({
+        map: wallStoneTex,
+        color: 0x302621,
+        roughness: 0.88,
+        metalness: 0.04,
+      })
+    );
+    const darkWoodMat = track(
+      new THREE.MeshStandardMaterial({
+        map: woodTex,
+        color: 0x5c3624,
+        roughness: 0.44,
+        metalness: 0.1,
+      })
+    );
+    const deepCabinetMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x130b07, roughness: 0.72, metalness: 0.06 })
+    );
+    const goldMat = track(
+      new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.22, metalness: 0.92 })
+    );
+    const ironMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x1a191b, roughness: 0.42, metalness: 0.78 })
+    );
+    const leatherMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x451218, roughness: 0.52, metalness: 0.08 })
+    );
+    const velvetMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x3b0d14, roughness: 0.85, metalness: 0.04 })
+    );
+    const flameMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xffd27d,
+        emissive: 0xff9b28,
+        emissiveIntensity: 2.2,
+        roughness: 0.2,
+      })
+    );
+
+    // FULL 4-WALL ENCLOSED GOTHIC DEN + WAINSCOTING + COFFERED CEILING
+    const backWall = new THREE.Mesh(track(new THREE.BoxGeometry(14, 5.5, 0.25)), wallMat);
+    backWall.position.set(0, 2.75, -5.2);
+    backWall.receiveShadow = true;
+    scene.add(backWall);
+
+    const frontWall = new THREE.Mesh(track(new THREE.BoxGeometry(14, 5.5, 0.25)), wallMat);
+    frontWall.position.set(0, 2.75, 5.2);
+    scene.add(frontWall);
+
+    const leftWall = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 5.5, 12)), wallMat);
+    leftWall.position.set(-5.4, 2.75, 0);
+    leftWall.receiveShadow = true;
+    scene.add(leftWall);
+
+    const rightWall = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 5.5, 12)), wallMat);
+    rightWall.position.set(5.4, 2.75, 0);
+    rightWall.receiveShadow = true;
+    scene.add(rightWall);
+
+    // Grounded Mahogany Wainscoting & Dado Rail on walls
+    const addWainscotWall = (w: number, d: number, x: number, z: number, trimOffsetX: number, trimOffsetZ: number) => {
+      const panel = new THREE.Mesh(track(new THREE.BoxGeometry(w, 1.06, d)), deepCabinetMat);
+      panel.position.set(x, 0.53, z);
+      scene.add(panel);
+      const rail = new THREE.Mesh(track(new THREE.BoxGeometry(w + 0.02, 0.07, d + 0.02)), darkWoodMat);
+      rail.position.set(x + trimOffsetX, 1.08, z + trimOffsetZ);
+      scene.add(rail);
+      const base = new THREE.Mesh(track(new THREE.BoxGeometry(w + 0.02, 0.12, d + 0.02)), darkWoodMat);
+      base.position.set(x + trimOffsetX, 0.06, z + trimOffsetZ);
+      scene.add(base);
+    };
+    addWainscotWall(10.8, 0.08, 0, -5.04, 0, 0.01);
+    addWainscotWall(10.8, 0.08, 0, 5.04, 0, -0.01);
+    addWainscotWall(0.08, 10.4, -5.24, 0, 0.01, 0);
+    addWainscotWall(0.08, 10.4, 5.24, 0, -0.01, 0);
+
+    // Entrance Door on Front Wall
+    const doorFrame = new THREE.Mesh(track(new THREE.BoxGeometry(2.3, 3.6, 0.16)), darkWoodMat);
+    doorFrame.position.set(0, 1.8, 5.02);
+    scene.add(doorFrame);
+    const doorGoldTrim = new THREE.Mesh(track(new THREE.BoxGeometry(2.38, 3.66, 0.06)), goldMat);
+    doorGoldTrim.position.set(0, 1.8, 4.96);
+    scene.add(doorGoldTrim);
+    const doorPanel = new THREE.Mesh(
+      track(new THREE.BoxGeometry(2.05, 3.4, 0.12)),
+      track(new THREE.MeshStandardMaterial({ color: 0x24130b, roughness: 0.65 }))
+    );
+    doorPanel.position.set(0, 1.72, 4.98);
+    scene.add(doorPanel);
+    [-0.22, 0.22].forEach((rx) => {
+      const ring = new THREE.Mesh(track(new THREE.TorusGeometry(0.08, 0.018, 10, 24)), goldMat);
+      ring.position.set(rx, 1.48, 4.89);
+      scene.add(ring);
+    });
+
+    // Ceiling & Beams + Chandelier with 6 Candle Cups
+    const ceiling = new THREE.Mesh(track(new THREE.PlaneGeometry(12, 11.5)), deepCabinetMat);
+    ceiling.rotation.x = Math.PI / 2;
+    ceiling.position.set(0, 5.25, 0);
+    scene.add(ceiling);
+
+    [-2.5, 0, 2.5].forEach((bz) => {
+      const beam = new THREE.Mesh(track(new THREE.BoxGeometry(10.8, 0.18, 0.26)), darkWoodMat);
+      beam.position.set(0, 5.14, bz);
+      scene.add(beam);
+    });
+
+    const chandRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.9, 0.035, 10, 32)), goldMat);
+    chandRing.rotation.x = Math.PI / 2;
+    chandRing.position.set(0, 4.35, 0);
+    scene.add(chandRing);
+    const chandRod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 12)), goldMat);
+    chandRod.position.set(0, 4.8, 0);
+    scene.add(chandRod);
+
+    const flameMeshes: THREE.Mesh[] = [];
+    const waxMat = track(new THREE.MeshStandardMaterial({ color: 0xf4ead2, roughness: 0.75 }));
+    for (let i = 0; i < 6; i++) {
+      const ang = (i / 6) * Math.PI * 2;
+      const cx = Math.cos(ang) * 0.9;
+      const cz = Math.sin(ang) * 0.9;
+      const cup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.045, 0.035, 0.04, 10)), goldMat);
+      cup.position.set(cx, 4.39, cz);
+      scene.add(cup);
+      const candle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10)), waxMat);
+      candle.position.set(cx, 4.48, cz);
+      scene.add(candle);
+      const flame = new THREE.Mesh(track(new THREE.ConeGeometry(0.02, 0.06, 8)), flameMat);
+      flame.position.set(cx, 4.58, cz);
+      scene.add(flame);
+      flameMeshes.push(flame);
+    }
+
+    // AUTHENTIC GOTHIC ARCHED WINDOW WITH MULLIONS, SILL, DRAPES & DYNAMIC SKY BACKDROP
+    const windowGroup = new THREE.Group();
+    const winZ = -0.3;
+    const winSillY = 1.16;
+
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 256;
+    skyCanvas.height = 384;
+    drawSkyWindowCanvas(skyCanvas, initialMood);
+    const skyTex = track(new THREE.CanvasTexture(skyCanvas));
+    skyTex.colorSpace = THREE.SRGBColorSpace;
+    const skyMat = track(new THREE.MeshBasicMaterial({ map: skyTex }));
+
+    const skyArchGeo = track(createArchWindowShapeGeometry(1.72, 2.15));
+    const skyArchMesh = new THREE.Mesh(skyArchGeo, skyMat);
+    skyArchMesh.rotation.y = Math.PI / 2;
+    skyArchMesh.position.set(-5.22, winSillY, winZ);
+    windowGroup.add(skyArchMesh);
+
+    // Carved Wooden Sill & Jamb Pilasters + Gothic Hood Arch
+    const winSill = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.09, 2.18)), darkWoodMat);
+    winSill.position.set(-5.13, winSillY - 0.03, winZ);
+    windowGroup.add(winSill);
+
+    [-0.92, 0.92].forEach((dz) => {
+      const jamb = new THREE.Mesh(track(new THREE.BoxGeometry(0.22, 2.22, 0.15)), darkWoodMat);
+      jamb.position.set(-5.16, winSillY + 1.09, winZ + dz);
+      windowGroup.add(jamb);
+    });
+
+    const archFrame = new THREE.Mesh(
+      track(new THREE.TorusGeometry(0.92, 0.085, 10, 28, Math.PI)),
+      darkWoodMat
+    );
+    archFrame.rotation.y = Math.PI / 2;
+    archFrame.position.set(-5.16, winSillY + 2.15, winZ);
+    windowGroup.add(archFrame);
+
+    // Wrought-iron mullions & cross-transoms
+    const centerMullion = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 2.98, 0.05)), ironMat);
+    centerMullion.position.set(-5.18, winSillY + 1.5, winZ);
+    windowGroup.add(centerMullion);
+
+    [-0.44, 0.44].forEach((dz) => {
+      const subBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.03, 2.68, 0.035)), ironMat);
+      subBar.position.set(-5.18, winSillY + 1.35, winZ + dz);
+      windowGroup.add(subBar);
+    });
+
+    [0.72, 1.44, 2.14].forEach((dy) => {
+      const transom = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 0.045, 1.72)), ironMat);
+      transom.position.set(-5.18, winSillY + dy, winZ);
+      windowGroup.add(transom);
+    });
+
+    // Burgundy Velvet Curtain Drapes + Brass Rod
+    const curtainRod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.028, 0.028, 2.65, 12)), goldMat);
+    curtainRod.rotation.x = Math.PI / 2;
+    curtainRod.position.set(-5.02, 4.38, winZ);
+    windowGroup.add(curtainRod);
+
+    [-1.12, 1.12].forEach((dz) => {
+      const finial = new THREE.Mesh(track(new THREE.SphereGeometry(0.06, 12, 12)), goldMat);
+      finial.position.set(-5.02, 4.38, winZ + dz * 1.18);
+      windowGroup.add(finial);
+
+      const drape = new THREE.Mesh(track(new THREE.CylinderGeometry(0.16, 0.22, 3.25, 12)), velvetMat);
+      drape.scale.set(0.55, 1, 1);
+      drape.position.set(-5.06, 2.75, winZ + dz);
+      windowGroup.add(drape);
+    });
+
+    // Soft Window Light Shaft Plane (tilted gently into room onto rug)
+    const beamMat = track(
+      new THREE.MeshBasicMaterial({
+        color: initPalette.beamColor,
+        transparent: true,
+        opacity: initPalette.beamOpacity,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      })
+    );
+    const lightBeam = new THREE.Mesh(track(new THREE.PlaneGeometry(2.6, 3.6)), beamMat);
+    lightBeam.position.set(-3.7, 1.85, winZ);
+    lightBeam.rotation.z = -Math.PI / 4.2;
+    lightBeam.rotation.y = Math.PI / 2;
+    windowGroup.add(lightBeam);
+    scene.add(windowGroup);
+
+    // WALL SCONCES (Flanking Bookcase & Couch) + FRAMED VELUMIRATIO TAPESTRY ON RIGHT WALL
+    const buildWallSconce = (x: number, y: number, z: number, rotY: number) => {
+      const g = new THREE.Group();
+      g.position.set(x, y, z);
+      g.rotation.y = rotY;
+      const plate = new THREE.Mesh(track(new THREE.BoxGeometry(0.16, 0.34, 0.03)), goldMat);
+      g.add(plate);
+      const arm = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 0.04, 0.2)), goldMat);
+      arm.position.set(0, -0.05, 0.1);
+      g.add(arm);
+      const candle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 0.16, 10)), waxMat);
+      candle.position.set(0, 0.04, 0.18);
+      g.add(candle);
+      const flame = new THREE.Mesh(track(new THREE.ConeGeometry(0.02, 0.055, 8)), flameMat);
+      flame.position.set(0, 0.15, 0.18);
+      g.add(flame);
+      flameMeshes.push(flame);
+      scene.add(g);
+    };
+    buildWallSconce(-2.95, 2.65, -5.06, 0);
+    buildWallSconce(2.95, 2.65, -5.06, 0);
+    buildWallSconce(5.22, 2.65, -3.45, -Math.PI / 2);
+    buildWallSconce(5.22, 2.65, -0.75, -Math.PI / 2);
+
+    // Framed Castle Tapestry above Leather Couch
+    const tapestryTex = track(createTapestryCrestTexture());
+    const tapestryFrame = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 1.85, 1.48)), darkWoodMat);
+    tapestryFrame.position.set(5.24, 2.65, -2.1);
+    scene.add(tapestryFrame);
+    const tapestryCloth = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(1.32, 1.68)),
+      track(new THREE.MeshStandardMaterial({ map: tapestryTex, roughness: 0.78 }))
+    );
+    tapestryCloth.rotation.y = -Math.PI / 2;
+    tapestryCloth.position.set(5.2, 2.65, -2.1);
+    scene.add(tapestryCloth);
+
+    // CENTER SHOP TABLE (Grounded with Plinth Feet, Brass Ferrules, Apron & H-Stretcher)
+    makeContactShadow(4.1, 2.4, 0, 0.022, 0.1);
+    const tableGroup = new THREE.Group();
+    const tableTop = new THREE.Mesh(track(new THREE.BoxGeometry(3.55, 0.13, 1.88)), darkWoodMat);
+    tableTop.position.set(0, 0.88, 0.1);
+    tableTop.castShadow = true;
+    tableTop.receiveShadow = true;
+    tableGroup.add(tableTop);
+
+    const tableApron = new THREE.Mesh(track(new THREE.BoxGeometry(3.26, 0.11, 1.62)), deepCabinetMat);
+    tableApron.position.set(0, 0.77, 0.1);
+    tableGroup.add(tableApron);
+
+    [-0.85, 0.85].forEach((px) => {
+      const pull = new THREE.Mesh(track(new THREE.SphereGeometry(0.028, 10, 10)), goldMat);
+      pull.position.set(px, 0.77, 0.92);
+      tableGroup.add(pull);
+    });
+
+    const legGeo = track(new THREE.CylinderGeometry(0.08, 0.055, 0.78, 16));
+    const footPlinthGeo = track(new THREE.BoxGeometry(0.18, 0.06, 0.18));
+    const ferruleGeo = track(new THREE.CylinderGeometry(0.064, 0.064, 0.04, 14));
+    [
+      [-1.45, -0.62],
+      [1.45, -0.62],
+      [-1.45, 0.82],
+      [1.45, 0.82],
+    ].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(legGeo, darkWoodMat);
+      leg.position.set(lx, 0.44, lz);
+      leg.castShadow = true;
+      tableGroup.add(leg);
+
+      const foot = new THREE.Mesh(footPlinthGeo, darkWoodMat);
+      foot.position.set(lx, 0.045, lz);
+      tableGroup.add(foot);
+
+      const ferrule = new THREE.Mesh(ferruleGeo, goldMat);
+      ferrule.position.set(lx, 0.09, lz);
+      tableGroup.add(ferrule);
+    });
+
+    // H-Stretcher rails connecting table legs cleanly
+    [-1.45, 1.45].forEach((sx) => {
+      const sideRail = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 0.055, 1.44)), darkWoodMat);
+      sideRail.position.set(sx, 0.18, 0.1);
+      tableGroup.add(sideRail);
+    });
+    const centerStretcher = new THREE.Mesh(track(new THREE.BoxGeometry(2.9, 0.055, 0.065)), darkWoodMat);
+    centerStretcher.position.set(0, 0.18, 0.1);
+    tableGroup.add(centerStretcher);
+
+    const trayBase = new THREE.Mesh(
+      track(new THREE.BoxGeometry(2.1, 0.04, 0.95)),
+      track(new THREE.MeshStandardMaterial({ color: 0x100c0b, roughness: 0.9 }))
+    );
+    trayBase.position.set(0.15, 0.97, 0.15);
+    tableGroup.add(trayBase);
+
+    const trayRim = new THREE.Mesh(track(new THREE.BoxGeometry(2.16, 0.03, 1.01)), goldMat);
+    trayRim.position.set(0.15, 0.958, 0.15);
+    tableGroup.add(trayRim);
+
+    const lampBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.18, 0.22, 0.05, 24)), goldMat);
+    lampBase.position.set(-1.25, 0.97, -0.35);
+    tableGroup.add(lampBase);
+    const lampStem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 16)), goldMat);
+    lampStem.position.set(-1.25, 1.25, -0.35);
+    tableGroup.add(lampStem);
+    const lampShade = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.14, 0.22, 0.2, 20, 1, false, 0, Math.PI)),
+      track(
+        new THREE.MeshStandardMaterial({
+          color: 0x164a2e,
+          roughness: 0.3,
+          emissive: 0x26591e,
+          emissiveIntensity: 0.4,
+        })
+      )
+    );
+    lampShade.rotation.z = Math.PI / 2;
+    lampShade.position.set(-1.18, 1.52, -0.35);
+    tableGroup.add(lampShade);
+
+    const inkwellGlass = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.18, 0.14, 0.18)),
+      track(new THREE.MeshPhysicalMaterial({ color: 0x1a1518, roughness: 0.1, metalness: 0.2, clearcoat: 1.0 }))
+    );
+    inkwellGlass.position.set(-1.15, 1.02, 0.35);
+    tableGroup.add(inkwellGlass);
+    const inkwellCap = new THREE.Mesh(track(new THREE.CylinderGeometry(0.055, 0.055, 0.05, 16)), goldMat);
+    inkwellCap.position.set(-1.15, 1.11, 0.35);
+    tableGroup.add(inkwellCap);
+    scene.add(tableGroup);
+
+    // PENS ON TABLE (skipTransmission=true prevents 2x render pass overhead per frame)
+    const clickables: THREE.Object3D[] = [];
+    const penAssemblies: Array<{ dispose: () => void }> = [];
+    const displayedPens = pensRef.current.slice(0, 6);
+    displayedPens.forEach((p, idx) => {
+      const asm = buildPenAssembly({ ...p, isSoftwareGl, skipTransmission: true });
+      penAssemblies.push(asm);
+      const penContainer = new THREE.Group();
+      asm.root.scale.setScalar(0.175);
+      asm.root.rotation.x = Math.PI / 2;
+      asm.root.rotation.z = 0.22;
+      penContainer.add(asm.root);
+
+      const cols = 3;
+      const col = idx % cols;
+      const row = Math.floor(idx / cols);
+      penContainer.position.set(-0.45 + col * 0.58, 1.03, -0.05 + row * 0.42);
+
+      const hitBox = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.38, 0.22, 0.65)),
+        track(new THREE.MeshBasicMaterial({ visible: false }))
+      );
+      hitBox.userData = { action: 'pen', pen: p };
+      penContainer.add(hitBox);
+      clickables.push(hitBox);
+      scene.add(penContainer);
+    });
+
+    // HIGH-QUALITY GOTHIC MAHOGANY BOOKCASE + INTERACTIVE PULL-OUT FOLIOS
+    const shelfGroup = new THREE.Group();
+    const shelfZ = -4.65;
+
+    const backPanel = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.65, 3.85, 0.08)),
+      deepCabinetMat
+    );
+    backPanel.position.set(0, 1.95, shelfZ - 0.25);
+    backPanel.receiveShadow = true;
+    shelfGroup.add(backPanel);
+
+    [-2.25, 0, 2.25].forEach((px, pIdx) => {
+      const pilaster = new THREE.Mesh(
+        track(new THREE.BoxGeometry(pIdx === 1 ? 0.14 : 0.24, 3.9, 0.56)),
+        darkWoodMat
+      );
+      pilaster.position.set(px, 1.95, shelfZ);
+      pilaster.castShadow = true;
+      pilaster.receiveShadow = true;
+      shelfGroup.add(pilaster);
+
+      const capTrim = new THREE.Mesh(
+        track(new THREE.BoxGeometry(pIdx === 1 ? 0.16 : 0.27, 0.05, 0.58)),
+        goldMat
+      );
+      capTrim.position.set(px, 3.82, shelfZ + 0.01);
+      shelfGroup.add(capTrim);
+    });
+
+    const basePlinth = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.82, 0.34, 0.64)),
+      darkWoodMat
+    );
+    basePlinth.position.set(0, 0.17, shelfZ + 0.03);
+    shelfGroup.add(basePlinth);
+
+    const crownCornice = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.92, 0.22, 0.66)),
+      darkWoodMat
+    );
+    crownCornice.position.set(0, 3.95, shelfZ + 0.04);
+    shelfGroup.add(crownCornice);
+
+    const crownGoldTrim = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.86, 0.035, 0.67)),
+      goldMat
+    );
+    crownGoldTrim.position.set(0, 3.84, shelfZ + 0.04);
+    shelfGroup.add(crownGoldTrim);
+
+    const sconceBar = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 1.2, 16)), goldMat);
+    sconceBar.rotation.z = Math.PI / 2;
+    sconceBar.position.set(0, 3.88, shelfZ + 0.56);
+    shelfGroup.add(sconceBar);
+
+    const sconceArm = new THREE.Mesh(track(new THREE.BoxGeometry(0.08, 0.05, 0.32)), goldMat);
+    sconceArm.position.set(0, 3.92, shelfZ + 0.42);
+    shelfGroup.add(sconceArm);
+
+    const shelfYs = [0.65, 1.45, 2.28, 3.08];
+    shelfYs.forEach((sy) => {
+      const plank = new THREE.Mesh(
+        track(new THREE.BoxGeometry(4.42, 0.075, 0.54)),
+        darkWoodMat
+      );
+      plank.position.set(0, sy, shelfZ + 0.01);
+      plank.castShadow = true;
+      plank.receiveShadow = true;
+      shelfGroup.add(plank);
+
+      const brassLip = new THREE.Mesh(
+        track(new THREE.BoxGeometry(4.38, 0.016, 0.02)),
+        goldMat
+      );
+      brassLip.position.set(0, sy, shelfZ + 0.28);
+      shelfGroup.add(brassLip);
+    });
+
+    const fillerGeo = track(new THREE.BoxGeometry(0.085, 0.39, 0.28));
+    const fillerMat = track(new THREE.MeshStandardMaterial({ roughness: 0.68, metalness: 0.1 }));
+    const fillerPositions: Array<{ x: number; y: number; color: number; tilt?: number }> = [];
+    const fillerPalette = [0x1c1917, 0x3f1016, 0x281b12, 0x162420, 0x352613];
+    [0.65, 3.08].forEach((sy, rIdx) => {
+      for (let i = 0; i < 16; i++) {
+        if (i === 7 || i === 8) continue;
+        fillerPositions.push({
+          x: -1.96 + i * 0.26,
+          y: sy + 0.23,
+          color: fillerPalette[(i + rIdx) % fillerPalette.length],
+          tilt: i === 14 ? 0.18 : 0,
+        });
+      }
+    });
+    const instancedFillers = new THREE.InstancedMesh(fillerGeo, fillerMat, fillerPositions.length);
+    const dummy = new THREE.Object3D();
+    fillerPositions.forEach((fp, i) => {
+      dummy.position.set(fp.x, fp.y, shelfZ + 0.04);
+      dummy.rotation.set(0, 0, fp.tilt || 0);
+      dummy.scale.set(1, 0.9 + (i % 3) * 0.08, 1);
+      dummy.updateMatrix();
+      instancedFillers.setMatrixAt(i, dummy.matrix);
+      instancedFillers.setColorAt(i, new THREE.Color(fp.color));
+    });
+    instancedFillers.instanceMatrix.needsUpdate = true;
+    if (instancedFillers.instanceColor) instancedFillers.instanceColor.needsUpdate = true;
+    instancedFillers.computeBoundingSphere();
+    shelfGroup.add(instancedFillers);
+
+    const interactiveBooks: Book3DAssembly[] = [];
+    const showcaseBooks = booksRef.current.slice(0, 12);
+    const bookSlots = [
+      { x: -1.75, y: 2.54 },
+      { x: -1.3, y: 2.54 },
+      { x: -0.85, y: 2.54 },
+      { x: 0.55, y: 2.54 },
+      { x: 1.0, y: 2.54 },
+      { x: 1.45, y: 2.54 },
+      { x: -1.75, y: 1.71 },
+      { x: -1.3, y: 1.71 },
+      { x: -0.85, y: 1.71 },
+      { x: 0.55, y: 1.71 },
+      { x: 1.0, y: 1.71 },
+      { x: 1.45, y: 1.71 },
+    ];
+
+    showcaseBooks.forEach((bk, idx) => {
+      const slot = bookSlots[idx % bookSlots.length];
+      const bookAsm = buildInteractiveBookMesh(bk, 0.115, 0.44, 0.31);
+      bookAsm.basePos.set(slot.x, slot.y, shelfZ + 0.11);
+      bookAsm.group.position.copy(bookAsm.basePos);
+      bookAsm.baseRotY = slot.x < 0 ? 0.16 : -0.16;
+      bookAsm.group.rotation.y = bookAsm.baseRotY;
+
+      bookAsm.hitMesh.userData = { action: 'book', book: bk };
+      clickables.push(bookAsm.hitMesh);
+      interactiveBooks.push(bookAsm);
+      shelfGroup.add(bookAsm.group);
+    });
+
+    [-0.42, 1.85].forEach((bx) => {
+      const bookend = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 0.24, 0.24)), goldMat);
+      bookend.position.set(bx, 2.44, shelfZ + 0.08);
+      shelfGroup.add(bookend);
+    });
+
+    const shelfBackHit = new THREE.Mesh(
+      track(new THREE.BoxGeometry(4.6, 3.8, 0.15)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    shelfBackHit.position.set(0, 1.95, shelfZ - 0.12);
+    shelfBackHit.userData = { action: 'bookshelf' };
+    clickables.push(shelfBackHit);
+    shelfGroup.add(shelfBackHit);
+
+    scene.add(shelfGroup);
+
+    // ANTIQUE GRAMOPHONE CORNER (Back-Left Corner — Grounded Pedestal Base + Pads)
+    makeContactShadow(1.5, 1.5, -3.7, 0.008, -3.5);
+    const gramGroup = new THREE.Group();
+    gramGroup.position.set(-3.7, 0, -3.5);
+    gramGroup.rotation.y = 0.55;
+
+    const gramTableTop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.62, 0.58, 0.08, 24)), darkWoodMat);
+    gramTableTop.position.y = 0.78;
+    gramTableTop.castShadow = true;
+    gramGroup.add(gramTableTop);
+    const gramTablePost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.15, 0.76, 16)), darkWoodMat);
+    gramTablePost.position.y = 0.38;
+    gramGroup.add(gramTablePost);
+    const gramTableBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.44, 0.06, 20)), darkWoodMat);
+    gramTableBase.position.y = 0.03;
+    gramGroup.add(gramTableBase);
+    const gramBaseTrim = new THREE.Mesh(track(new THREE.TorusGeometry(0.39, 0.015, 8, 24)), goldMat);
+    gramBaseTrim.rotation.x = Math.PI / 2;
+    gramBaseTrim.position.y = 0.055;
+    gramGroup.add(gramBaseTrim);
+
+    const gramBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.56, 0.22, 0.56)), darkWoodMat);
+    gramBox.position.y = 0.93;
+    gramGroup.add(gramBox);
+
+    const vinylGroup = new THREE.Group();
+    vinylGroup.position.set(0, 1.055, 0);
+    const vinylDisc = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.22, 0.22, 0.015, 32)),
+      track(new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: 0.25, clearcoat: 0.9 }))
+    );
+    vinylGroup.add(vinylDisc);
+    const vinylLabel = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.068, 0.068, 0.018, 24)),
+      track(new THREE.MeshStandardMaterial({ color: 0x7c1c26, roughness: 0.4 }))
+    );
+    vinylGroup.add(vinylLabel);
+    const spindle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12)), goldMat);
+    spindle.position.y = 0.02;
+    vinylGroup.add(spindle);
+    gramGroup.add(vinylGroup);
+
+    const hornGlowMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xd4af37,
+        metalness: 0.94,
+        roughness: 0.16,
+        emissive: 0x9c7216,
+        emissiveIntensity: 0.1,
+        side: THREE.DoubleSide,
+      })
+    );
+    const elbow = new THREE.Mesh(track(new THREE.CylinderGeometry(0.035, 0.045, 0.34, 14)), hornGlowMat);
+    elbow.position.set(-0.18, 1.18, -0.18);
+    gramGroup.add(elbow);
+
+    const hornBell = new THREE.Mesh(
+      track(new THREE.ConeGeometry(0.32, 0.62, 24, 1, true)),
+      hornGlowMat
+    );
+    hornBell.position.set(0.02, 1.48, -0.02);
+    hornBell.rotation.z = -Math.PI / 3.2;
+    hornBell.rotation.x = Math.PI / 7;
+    gramGroup.add(hornBell);
+
+    const notePtsGeo = track(new THREE.BufferGeometry());
+    const noteCount = 14;
+    const notePositions = new Float32Array(noteCount * 3);
+    for (let i = 0; i < noteCount; i++) {
+      notePositions[i * 3] = (Math.random() - 0.5) * 0.65;
+      notePositions[i * 3 + 1] = 1.65 + (i / noteCount) * 1.1;
+      notePositions[i * 3 + 2] = (Math.random() - 0.5) * 0.65;
+    }
+    notePtsGeo.setAttribute('position', new THREE.BufferAttribute(notePositions, 3));
+    const notePtsMat = track(
+      new THREE.PointsMaterial({
+        color: 0xf4d572,
+        size: 0.065,
+        transparent: true,
+        opacity: 0.0,
+      })
+    );
+    const noteParticles = new THREE.Points(notePtsGeo, notePtsMat);
+    gramGroup.add(noteParticles);
+
+    const gramHit = new THREE.Mesh(
+      track(new THREE.BoxGeometry(1.15, 1.8, 1.15)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    gramHit.position.set(0, 1.0, 0);
+    gramHit.userData = { action: 'gramophone' };
+    clickables.push(gramHit);
+    gramGroup.add(gramHit);
+    scene.add(gramGroup);
+
+    // RIGHT SIDE: TUFTED LEATHER COUCH (With Grounded Mahogany Legs, Cushions & Bolster)
+    makeContactShadow(1.65, 2.75, 3.82, 0.008, -2.1);
+    const couchGroup = new THREE.Group();
+    const couchFrame = new THREE.Mesh(track(new THREE.BoxGeometry(1.12, 0.14, 2.34)), darkWoodMat);
+    couchFrame.position.set(3.82, 0.18, -2.1);
+    couchGroup.add(couchFrame);
+
+    const couchFootGeo = track(new THREE.CylinderGeometry(0.06, 0.04, 0.12, 12));
+    [
+      [3.34, -3.14],
+      [4.28, -3.14],
+      [3.34, -1.06],
+      [4.28, -1.06],
+    ].forEach(([fx, fz]) => {
+      const foot = new THREE.Mesh(couchFootGeo, darkWoodMat);
+      foot.position.set(fx, 0.06, fz);
+      couchGroup.add(foot);
+    });
+
+    [-2.66, -1.54].forEach((cz) => {
+      const cushion = new THREE.Mesh(track(new THREE.BoxGeometry(1.02, 0.19, 1.06)), leatherMat);
+      cushion.position.set(3.78, 0.34, cz);
+      cushion.castShadow = true;
+      couchGroup.add(cushion);
+    });
+
+    const couchBack = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 0.88, 2.32)), leatherMat);
+    couchBack.position.set(4.24, 0.68, -2.1);
+    couchBack.castShadow = true;
+    couchGroup.add(couchBack);
+
+    [-3.16, -1.04].forEach((az) => {
+      const arm = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.14, 1.08, 12)), leatherMat);
+      arm.rotation.z = Math.PI / 2;
+      arm.position.set(3.8, 0.56, az);
+      couchGroup.add(arm);
+    });
+
+    const bolster = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.11, 0.52, 14)), velvetMat);
+    bolster.rotation.z = Math.PI / 2;
+    bolster.rotation.y = 0.25;
+    bolster.position.set(3.88, 0.52, -2.85);
+    couchGroup.add(bolster);
+    scene.add(couchGroup);
+
+    // RIGHT SIDE: GROUNDED DRAWING DESK + STOOL + WRITING PROPS
+    makeContactShadow(2.25, 2.45, 3.45, 0.008, 0.55);
+    const deskGroup = new THREE.Group();
+
+    const deskTop = new THREE.Mesh(track(new THREE.BoxGeometry(1.42, 0.09, 1.94)), darkWoodMat);
+    deskTop.position.set(3.6, 0.82, 0.55);
+    deskTop.castShadow = true;
+    deskTop.receiveShadow = true;
+    deskGroup.add(deskTop);
+
+    const deskApron = new THREE.Mesh(track(new THREE.BoxGeometry(1.22, 0.13, 1.72)), deepCabinetMat);
+    deskApron.position.set(3.6, 0.71, 0.55);
+    deskGroup.add(deskApron);
+
+    [-0.08, 1.18].forEach((dz) => {
+      const pull = new THREE.Mesh(track(new THREE.SphereGeometry(0.025, 10, 10)), goldMat);
+      pull.position.set(2.98, 0.71, dz);
+      deskGroup.add(pull);
+    });
+
+    // 4 Full Grounded Desk Legs with Square Plinth Feet flush on y = 0 + Brass Ferrules + Stretchers
+    const deskLegGeo = track(new THREE.CylinderGeometry(0.055, 0.04, 0.72, 14));
+    const deskFootGeo = track(new THREE.BoxGeometry(0.12, 0.05, 0.12));
+    [
+      [3.04, -0.25],
+      [4.16, -0.25],
+      [3.04, 1.35],
+      [4.16, 1.35],
+    ].forEach(([dx, dz]) => {
+      const leg = new THREE.Mesh(deskLegGeo, darkWoodMat);
+      leg.position.set(dx, 0.41, dz);
+      leg.castShadow = true;
+      deskGroup.add(leg);
+
+      const foot = new THREE.Mesh(deskFootGeo, darkWoodMat);
+      foot.position.set(dx, 0.025, dz);
+      deskGroup.add(foot);
+
+      const cuff = new THREE.Mesh(track(new THREE.CylinderGeometry(0.048, 0.048, 0.035, 12)), goldMat);
+      cuff.position.set(dx, 0.068, dz);
+      deskGroup.add(cuff);
+    });
+
+    // Desk H-stretchers
+    [-0.25, 1.35].forEach((sz) => {
+      const bar = new THREE.Mesh(track(new THREE.BoxGeometry(1.12, 0.045, 0.05)), darkWoodMat);
+      bar.position.set(3.6, 0.16, sz);
+      deskGroup.add(bar);
+    });
+    const deskLongBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.05, 0.045, 1.6)), darkWoodMat);
+    deskLongBar.position.set(3.85, 0.16, 0.55);
+    deskGroup.add(deskLongBar);
+
+    // Parchment, Brass Candle-stand, Ink Bottle & Quill/Pen on Desk
+    const parchmentPaper = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.68, 0.015, 0.92)),
+      track(new THREE.MeshStandardMaterial({ color: 0xf2ead9, roughness: 0.92 }))
+    );
+    parchmentPaper.position.set(3.48, 0.873, 0.55);
+    deskGroup.add(parchmentPaper);
+
+    const deskInkwell = new THREE.Mesh(track(new THREE.CylinderGeometry(0.06, 0.07, 0.09, 12)), goldMat);
+    deskInkwell.position.set(3.84, 0.91, 0.08);
+    deskGroup.add(deskInkwell);
+
+    const deskQuill = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.005, 0.34, 10)), goldMat);
+    deskQuill.rotation.z = Math.PI / 2;
+    deskQuill.rotation.y = 0.45;
+    deskQuill.position.set(3.52, 0.892, 0.42);
+    deskGroup.add(deskQuill);
+
+    const deskCandleDish = new THREE.Mesh(track(new THREE.CylinderGeometry(0.09, 0.1, 0.025, 16)), goldMat);
+    deskCandleDish.position.set(3.88, 0.88, 1.15);
+    deskGroup.add(deskCandleDish);
+    const deskCandleWax = new THREE.Mesh(track(new THREE.CylinderGeometry(0.03, 0.035, 0.18, 12)), waxMat);
+    deskCandleWax.position.set(3.88, 0.98, 1.15);
+    deskGroup.add(deskCandleWax);
+    const deskCandleFlame = new THREE.Mesh(track(new THREE.ConeGeometry(0.022, 0.06, 8)), flameMat);
+    deskCandleFlame.position.set(3.88, 1.1, 1.15);
+    deskGroup.add(deskCandleFlame);
+    flameMeshes.push(deskCandleFlame);
+
+    // Grounded Wooden Writing Stool tucked by the Desk (flush at y = 0)
+    const stoolX = 2.74;
+    const stoolZ = 0.55;
+    const stoolSeat = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.25, 0.06, 18)), darkWoodMat);
+    stoolSeat.position.set(stoolX, 0.46, stoolZ);
+    deskGroup.add(stoolSeat);
+    const stoolCushion = new THREE.Mesh(track(new THREE.CylinderGeometry(0.22, 0.23, 0.05, 18)), leatherMat);
+    stoolCushion.position.set(stoolX, 0.51, stoolZ);
+    deskGroup.add(stoolCushion);
+    const stoolLegGeo = track(new THREE.CylinderGeometry(0.028, 0.022, 0.45, 10));
+    [
+      [-0.14, -0.14],
+      [0.14, -0.14],
+      [-0.14, 0.14],
+      [0.14, 0.14],
+    ].forEach(([ox, oz]) => {
+      const sLeg = new THREE.Mesh(stoolLegGeo, darkWoodMat);
+      sLeg.position.set(stoolX + ox, 0.225, stoolZ + oz);
+      deskGroup.add(sLeg);
+    });
+
+    const deskHit = new THREE.Mesh(
+      track(new THREE.BoxGeometry(1.7, 1.15, 2.1)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    deskHit.position.set(3.55, 0.8, 0.55);
+    deskHit.userData = { action: 'desk' };
+    clickables.push(deskHit);
+    deskGroup.add(deskHit);
+    scene.add(deskGroup);
+
+    if (!isSoftwareGl) {
+      try {
+        renderer.compile(scene, camera);
+      } catch {
+        // Non-fatal pre-warm failure
+      }
+    }
+
+    // KEYBOARD MOVEMENT (WASD / Arrows)
+    const keysDown = new Set<string>();
+    const clearAllInputs = () => {
+      keysDown.clear();
+      moveInputRef.current.forward = 0;
+      moveInputRef.current.strafe = 0;
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      keysDown.add(e.key.toLowerCase());
+      desiredPresetRef.current = null;
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      keysDown.delete(e.key.toLowerCase());
+    };
+    const onWindowBlur = () => {
+      clearAllInputs();
+    };
+    const onVisibilityChange = () => {
+      if (document.hidden) clearAllInputs();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', onWindowBlur);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    // CUSTOM 360° LOOK + PINCH/WHEEL WALK + RAYCAST CLICK HANDLERS
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const activePointers = new Map<number, { x: number; y: number }>();
+    let isDraggingLook = false;
+    let dragPointerId: number | null = null;
+    let lastDragX = 0;
+    let lastDragY = 0;
+    let downX = 0;
+    let downY = 0;
+    let lastPinchDist = 0;
+    let lastHoverRaycast = 0;
+    const _pinchFwd = new THREE.Vector3();
+    const _wheelFwd = new THREE.Vector3();
+
+    const updateHover = (clientX: number, clientY: number) => {
+      const now = performance.now();
+      if (now - lastHoverRaycast < 45) return;
+      lastHoverRaycast = now;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const bookHits = raycaster.intersectObjects(
+        interactiveBooks.map((b) => b.hitMesh),
+        false
+      );
+      if (bookHits.length > 0) {
+        const bk = bookHits[0].object.userData.book as LibraryBook;
+        if (hoveredBookIdRef.current !== bk.id) {
+          hoveredBookIdRef.current = bk.id;
+          setHoveredBook(bk);
+        }
+        renderer.domElement.style.cursor = 'pointer';
+      } else {
+        if (hoveredBookIdRef.current !== null) {
+          hoveredBookIdRef.current = null;
+          setHoveredBook(null);
+        }
+        renderer.domElement.style.cursor = 'grab';
+      }
+    };
+
+    const onPointerDown = (e: PointerEvent) => {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      try {
+        renderer.domElement.setPointerCapture(e.pointerId);
+      } catch {
+        // Ignore if capture unsupported
+      }
+
+      if (activePointers.size === 1) {
+        isDraggingLook = true;
+        dragPointerId = e.pointerId;
+        downX = e.clientX;
+        downY = e.clientY;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+      } else if (activePointers.size === 2) {
+        isDraggingLook = false;
+        dragPointerId = null;
+        const pts = Array.from(activePointers.values());
+        lastPinchDist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+      }
+    };
+
+    const onPointerMove = (e: PointerEvent) => {
+      if (activePointers.has(e.pointerId)) {
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      }
+
+      if (activePointers.size === 2) {
+        desiredPresetRef.current = null;
+        const pts = Array.from(activePointers.values());
+        const dist = Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y);
+        const delta = dist - lastPinchDist;
+        lastPinchDist = dist;
+        if (Math.abs(delta) > 0.5) {
+          _pinchFwd.set(0, 0, -1).applyEuler(camera.rotation);
+          _pinchFwd.y = 0;
+          if (_pinchFwd.lengthSq() > 0.001) _pinchFwd.normalize();
+          camera.position.addScaledVector(_pinchFwd, delta * 0.015);
+          clampAndCollideRoom(camera.position);
+          if (lookModeRef.current === 'orbit') {
+            orbitRadius = THREE.MathUtils.clamp(orbitRadius - delta * 0.012, 1.3, 5.2);
+          }
+        }
+        return;
+      }
+
+      if (isDraggingLook && e.pointerId === dragPointerId && activePointers.size === 1) {
+        const dx = e.clientX - lastDragX;
+        const dy = e.clientY - lastDragY;
+        lastDragX = e.clientX;
+        lastDragY = e.clientY;
+        if (Math.abs(dx) + Math.abs(dy) > 0.5) {
+          desiredPresetRef.current = null;
+          const sensitivity = 0.0048;
+          targetYaw += dx * sensitivity;
+          const pitchMin = lookModeRef.current === 'orbit' ? -0.82 : -1.05;
+          const pitchMax = lookModeRef.current === 'orbit' ? 0.72 : 1.05;
+          targetPitch = THREE.MathUtils.clamp(targetPitch + dy * sensitivity, pitchMin, pitchMax);
+        }
+      } else if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+        updateHover(e.clientX, e.clientY);
+      }
+    };
+
+    const releasePointer = (e: PointerEvent) => {
+      activePointers.delete(e.pointerId);
+      try {
+        if (renderer.domElement.hasPointerCapture(e.pointerId)) {
+          renderer.domElement.releasePointerCapture(e.pointerId);
+        }
+      } catch {
+        // Ignore
+      }
+    };
+
+    const onPointerCancel = (e: PointerEvent) => {
+      releasePointer(e);
+      if (e.pointerId === dragPointerId) {
+        isDraggingLook = false;
+        dragPointerId = null;
+      }
+    };
+
+    const onPointerUp = (e: PointerEvent) => {
+      const wasTracked = isDraggingLook && e.pointerId === dragPointerId;
+      releasePointer(e);
+      if (e.pointerId === dragPointerId) {
+        isDraggingLook = false;
+        dragPointerId = null;
+      }
+
+      if (!wasTracked) return;
+      const dist = Math.hypot(e.clientX - downX, e.clientY - downY);
+      if (dist > 9) return;
+
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickables, false);
+      if (hits.length > 0) {
+        const data = hits[0].object.userData;
+        if (data.action === 'book' && data.book) {
+          const bk = data.book as LibraryBook;
+          hoveredBookIdRef.current = bk.id;
+          pullingBookIdRef.current = bk.id;
+          desiredPresetRef.current = null;
+          setHoveredBook(bk);
+          setPullingBook(bk);
+          setActiveZone('bookshelf');
+          setDeskPromptOpen(false);
+          addDebugLog('info', 'VirtualDen3D', `Pulling folio off shelf: ${bk.title}`);
+
+          if (pullTimerRef.current) clearTimeout(pullTimerRef.current);
+          pullTimerRef.current = window.setTimeout(() => {
+            pullingBookIdRef.current = null;
+            setPullingBook(null);
+            callbacksRef.current.onOpenBookshelf(bk.id);
+          }, 760);
+        } else if (data.action === 'pen' && data.pen) {
+          setSelectedTablePen(data.pen);
+          setDeskPromptOpen(false);
+          setActiveZone('table');
+          desiredPresetRef.current = 'table';
+          addDebugLog('info', 'VirtualDen3D', `Selected pen on table: ${data.pen.name}`);
+        } else if (data.action === 'bookshelf') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setActiveZone('bookshelf');
+          desiredPresetRef.current = 'bookshelf';
+        } else if (data.action === 'desk') {
+          setSelectedTablePen(null);
+          setActiveZone('desk');
+          desiredPresetRef.current = 'desk';
+          setDeskPromptOpen(true);
+        } else if (data.action === 'gramophone') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setActiveZone('gramophone');
+          desiredPresetRef.current = 'gramophone';
+          callbacksRef.current.onOpenGramophone();
+        }
+      }
+    };
+
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      desiredPresetRef.current = null;
+      _wheelFwd.set(0, 0, -1).applyEuler(camera.rotation);
+      _wheelFwd.y = 0;
+      if (_wheelFwd.lengthSq() > 0.001) _wheelFwd.normalize();
+      camera.position.addScaledVector(_wheelFwd, -e.deltaY * 0.0035);
+      clampAndCollideRoom(camera.position);
+      if (lookModeRef.current === 'orbit') {
+        orbitRadius = THREE.MathUtils.clamp(orbitRadius + e.deltaY * 0.003, 1.3, 5.2);
+      }
+    };
+
+    let frameId = 0;
+    let disposed = false;
+    let contextIsLost = false;
+    let drawnSkyMood: ResolvedAtmosphere = initialMood;
+    let elapsedAtmos = 0;
+
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextIsLost = true;
+      setContextLost(true);
+      addDebugLog('warn', 'VirtualDen3D', 'WebGL context lost — waiting to restore seamlessly');
+    };
+
+    const onContextRestored = () => {
+      contextIsLost = false;
+      setContextLost(false);
+      addDebugLog('info', 'VirtualDen3D', 'WebGL context restored cleanly');
+      if (!disposed) {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointermove', onPointerMove);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
+    renderer.domElement.addEventListener('pointercancel', onPointerCancel);
+    renderer.domElement.addEventListener('wheel', onWheel, { passive: false });
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
+    setThreeStatus('Loaded');
+    addDebugLog('info', 'VirtualDen3D', 'Antique Gothic Den rendered with Day/Evening/Night atmosphere');
+
+    const clock = new THREE.Clock();
+    const _targetPos = new THREE.Vector3();
+    const _targetLook = new THREE.Vector3();
+    const _fwd = new THREE.Vector3();
+    const _right = new THREE.Vector3();
+    const _syncLook = new THREE.Vector3();
+    const _cBg = new THREE.Color();
+    const _cFog = new THREE.Color();
+    const _cHemiSky = new THREE.Color();
+    const _cHemiGnd = new THREE.Color();
+    const _cKey = new THREE.Color();
+    const _cWin = new THREE.Color();
+    const _cSconce = new THREE.Color();
+    const _cBeam = new THREE.Color();
+
+    function afterDraw(cb: () => void) {
+      if (disposed || contextIsLost) return;
+      const gl = renderer.getContext() as WebGL2RenderingContext;
+      if (!gl || !gl.fenceSync) {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      if (!sync) {
+        frameId = window.setTimeout(cb, 80);
+        return;
+      }
+      gl.flush();
+      const poll = () => {
+        if (disposed || contextIsLost) return;
+        const state = gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          frameId = window.setTimeout(poll, 5);
+        } else {
+          gl.deleteSync(sync);
+          frameId = window.setTimeout(cb, 80);
+        }
+      };
+      frameId = window.setTimeout(poll, 5);
+    }
+
+    const tick = () => {
+      if (disposed || contextIsLost) return;
+      const dt = Math.min(clock.getDelta(), 0.1);
+
+      // While Library Reader / Gramophone modal is open, yield GPU budget cleanly so book flips run at 60fps
+      if (isModalOpenRef.current) {
+        frameId = window.setTimeout(tick, 140);
+        return;
+      }
+
+      elapsedAtmos += dt;
+
+      // Time-of-Day Sky Backdrop + Smooth Lighting Interpolation
+      const activeMood = resolvedMoodRef.current;
+      if (activeMood !== drawnSkyMood) {
+        drawnSkyMood = activeMood;
+        drawSkyWindowCanvas(skyCanvas, activeMood);
+        skyTex.needsUpdate = true;
+      }
+
+      const pal = ATMOSPHERE_PALETTES[activeMood];
+      const lerpAlpha = Math.min(1, dt * 3.2);
+      if (scene.background instanceof THREE.Color) {
+        scene.background.lerp(_cBg.setHex(pal.bg), lerpAlpha);
+      }
+      fog.color.lerp(_cFog.setHex(pal.fog), lerpAlpha);
+      fog.density = THREE.MathUtils.damp(fog.density, pal.fogDensity, 3.2, dt);
+
+      hemi.color.lerp(_cHemiSky.setHex(pal.hemiSky), lerpAlpha);
+      hemi.groundColor.lerp(_cHemiGnd.setHex(pal.hemiGround), lerpAlpha);
+      hemi.intensity = THREE.MathUtils.damp(hemi.intensity, pal.hemiIntensity, 3.2, dt);
+
+      chandelierLight.color.lerp(_cKey.setHex(pal.keyColor), lerpAlpha);
+      chandelierLight.intensity = THREE.MathUtils.damp(chandelierLight.intensity, pal.keyIntensity, 3.2, dt);
+
+      windowMoonLight.color.lerp(_cWin.setHex(pal.windowColor), lerpAlpha);
+      windowMoonLight.intensity = THREE.MathUtils.damp(windowMoonLight.intensity, pal.windowIntensity, 3.2, dt);
+
+      const candleFlicker = 1 + Math.sin(elapsedAtmos * 6.4) * 0.045 + Math.cos(elapsedAtmos * 11.2) * 0.025;
+      shelfSconceLight.color.lerp(_cSconce.setHex(pal.sconceColor), lerpAlpha);
+      shelfSconceLight.intensity = THREE.MathUtils.damp(
+        shelfSconceLight.intensity,
+        pal.sconceIntensity * candleFlicker,
+        5,
+        dt
+      );
+      deskCandleLight.color.copy(shelfSconceLight.color);
+      deskCandleLight.intensity = pal.sconceIntensity * 0.72 * candleFlicker;
+
+      beamMat.color.lerp(_cBeam.setHex(pal.beamColor), lerpAlpha);
+      beamMat.opacity = THREE.MathUtils.damp(beamMat.opacity, pal.beamOpacity, 3.2, dt);
+
+      // Gentle candle flame shimmer
+      flameMat.emissiveIntensity = 1.95 + Math.sin(elapsedAtmos * 8.5) * 0.35;
+      for (let i = 0; i < flameMeshes.length; i++) {
+        flameMeshes[i].scale.y = 0.94 + Math.sin(elapsedAtmos * 9.5 + i * 1.4) * 0.12;
+      }
+
+      // Seamless mode switch without camera jump
+      if (syncModeRequestedRef.current) {
+        const req = syncModeRequestedRef.current;
+        syncModeRequestedRef.current = null;
+        desiredPresetRef.current = null;
+        if (req === 'orbit') {
+          _syncLook.set(0, 0, -1).applyEuler(camera.rotation);
+          orbitPivot.copy(camera.position).addScaledVector(_syncLook, 2.3);
+          orbitPivot.x = THREE.MathUtils.clamp(orbitPivot.x, -4.0, 4.0);
+          orbitPivot.y = THREE.MathUtils.clamp(orbitPivot.y, 0.8, 3.2);
+          orbitPivot.z = THREE.MathUtils.clamp(orbitPivot.z, -4.4, 4.0);
+          orbitRadius = THREE.MathUtils.clamp(camera.position.distanceTo(orbitPivot), 1.3, 4.8);
+          const orient = lookToYawPitch(orbitPivot, camera.position);
+          camYaw = targetYaw = Math.atan2(
+            camera.position.x - orbitPivot.x,
+            camera.position.z - orbitPivot.z
+          );
+          camPitch = targetPitch = THREE.MathUtils.clamp(-orient.pitch, -0.82, 0.72);
+        } else {
+          const orient = lookToYawPitch(camera.position, orbitPivot);
+          camYaw = targetYaw = orient.yaw;
+          camPitch = targetPitch = orient.pitch;
+        }
+      }
+
+      // Smooth Interactive Books: Hover slide + Graceful Pull-Out & Present
+      for (const bAsm of interactiveBooks) {
+        const isHovered = hoveredBookIdRef.current === bAsm.book.id;
+        const isPulling = pullingBookIdRef.current === bAsm.book.id;
+
+        bAsm.hoverAmount = THREE.MathUtils.damp(bAsm.hoverAmount, isHovered ? 1 : 0, 8, dt);
+        bAsm.pullAmount = THREE.MathUtils.damp(bAsm.pullAmount, isPulling ? 1 : 0, 5.4, dt);
+
+        bAsm.group.position.z =
+          bAsm.basePos.z + bAsm.hoverAmount * 0.14 + bAsm.pullAmount * 0.72;
+        bAsm.group.position.y =
+          bAsm.basePos.y + bAsm.hoverAmount * 0.03 + bAsm.pullAmount * 0.12;
+        bAsm.group.rotation.y = THREE.MathUtils.lerp(
+          bAsm.baseRotY,
+          bAsm.baseRotY + 0.75,
+          bAsm.pullAmount
+        );
+        bAsm.group.rotation.x = THREE.MathUtils.lerp(0, -0.22, bAsm.pullAmount);
+        bAsm.coverMat.emissiveIntensity = bAsm.hoverAmount * 0.45 + bAsm.pullAmount * 0.75;
+      }
+
+      // Animate Gramophone when music plays
+      if (isMusicPlayingRef.current) {
+        vinylGroup.rotation.y += dt * 2.8;
+        hornGlowMat.emissiveIntensity = THREE.MathUtils.damp(hornGlowMat.emissiveIntensity, 0.55, 5, dt);
+        notePtsMat.opacity = THREE.MathUtils.damp(notePtsMat.opacity, 0.9, 5, dt);
+        const posAttr = notePtsGeo.attributes.position as THREE.BufferAttribute;
+        for (let i = 0; i < noteCount; i++) {
+          let ny = posAttr.getY(i) + dt * 0.42;
+          if (ny > 2.85) ny = 1.65;
+          posAttr.setY(i, ny);
+        }
+        posAttr.needsUpdate = true;
+      } else {
+        hornGlowMat.emissiveIntensity = THREE.MathUtils.damp(hornGlowMat.emissiveIntensity, 0.08, 5, dt);
+        notePtsMat.opacity = THREE.MathUtils.damp(notePtsMat.opacity, 0.0, 5, dt);
+      }
+
+      // Smooth Preset Glide or Walk D-Pad + WASD/Arrows
+      const presetKey = desiredPresetRef.current;
+      if (presetKey) {
+        const p = CAMERA_PRESETS[presetKey];
+        _targetPos.set(...p.pos);
+        _targetLook.set(...p.look);
+        camera.position.x = THREE.MathUtils.damp(camera.position.x, _targetPos.x, 5.5, dt);
+        camera.position.y = THREE.MathUtils.damp(camera.position.y, _targetPos.y, 5.5, dt);
+        camera.position.z = THREE.MathUtils.damp(camera.position.z, _targetPos.z, 5.5, dt);
+
+        const desiredOrient = lookToYawPitch(camera.position, _targetLook);
+        const yawDiff = Math.atan2(
+          Math.sin(desiredOrient.yaw - targetYaw),
+          Math.cos(desiredOrient.yaw - targetYaw)
+        );
+        targetYaw += yawDiff * Math.min(1, dt * 6);
+        targetPitch = THREE.MathUtils.damp(targetPitch, desiredOrient.pitch, 6, dt);
+        orbitPivot.lerp(_targetLook, Math.min(1, dt * 6));
+        orbitRadius = camera.position.distanceTo(orbitPivot);
+
+        if (camera.position.distanceTo(_targetPos) < 0.04 && Math.abs(yawDiff) < 0.02) {
+          desiredPresetRef.current = null;
+        }
+      } else {
+        let fwdMove = moveInputRef.current.forward;
+        let strMove = moveInputRef.current.strafe;
+        if (keysDown.has('w') || keysDown.has('arrowup')) fwdMove += 1;
+        if (keysDown.has('s') || keysDown.has('arrowdown')) fwdMove -= 1;
+        if (keysDown.has('d') || keysDown.has('arrowright')) strMove += 1;
+        if (keysDown.has('a') || keysDown.has('arrowleft')) strMove -= 1;
+
+        if (fwdMove !== 0 || strMove !== 0) {
+          const speed = 2.6 * dt;
+          if (lookModeRef.current === 'orbit') {
+            camera.getWorldDirection(_fwd);
+            _fwd.y = 0;
+            if (_fwd.lengthSq() > 0.001) _fwd.normalize();
+          } else {
+            _fwd.set(-Math.sin(camYaw), 0, -Math.cos(camYaw)).normalize();
+          }
+          _right.set(-_fwd.z, 0, _fwd.x).normalize();
+
+          const prevX = camera.position.x;
+          const prevZ = camera.position.z;
+          camera.position.addScaledVector(_fwd, fwdMove * speed);
+          camera.position.addScaledVector(_right, strMove * speed);
+          clampAndCollideRoom(camera.position);
+
+          const movedX = camera.position.x - prevX;
+          const movedZ = camera.position.z - prevZ;
+          orbitPivot.x = THREE.MathUtils.clamp(orbitPivot.x + movedX, -4.0, 4.0);
+          orbitPivot.z = THREE.MathUtils.clamp(orbitPivot.z + movedZ, -4.4, 4.0);
+        }
+      }
+
+      camYaw = THREE.MathUtils.damp(camYaw, targetYaw, 14, dt);
+      camPitch = THREE.MathUtils.damp(camPitch, targetPitch, 14, dt);
+
+      if (lookModeRef.current === 'orbit' && !desiredPresetRef.current) {
+        const cosP = Math.cos(camPitch);
+        const offsetX = Math.sin(camYaw) * cosP * orbitRadius;
+        const offsetY = -Math.sin(camPitch) * orbitRadius;
+        const offsetZ = Math.cos(camYaw) * cosP * orbitRadius;
+        camera.position.set(
+          orbitPivot.x + offsetX,
+          orbitPivot.y + offsetY,
+          orbitPivot.z + offsetZ
+        );
+        clampAndCollideRoom(camera.position);
+        camera.lookAt(orbitPivot);
+      } else {
+        camera.rotation.y = camYaw;
+        camera.rotation.x = camPitch;
+        camera.rotation.z = 0;
+      }
+
+      renderer.render(scene, camera);
+
+      if (isSoftwareGl) {
+        afterDraw(tick);
+      } else {
+        frameId = requestAnimationFrame(tick);
+      }
+    };
+
+    tick();
+
+    const syncSize = () => {
+      if (!container) return;
+      const w = Math.max(1, container.clientWidth);
+      const h = Math.max(1, container.clientHeight);
+      const nextAspect = w / h;
+      camera.fov = computeResponsiveDenFov(nextAspect);
+      camera.aspect = nextAspect;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    };
+
+    const resizeObserver =
+      typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
+    resizeObserver?.observe(container);
+    window.addEventListener('resize', syncSize);
+
+    return () => {
+      disposed = true;
+      if (pullTimerRef.current) clearTimeout(pullTimerRef.current);
+      cancelAnimationFrame(frameId);
+      clearTimeout(frameId);
+      resizeObserver?.disconnect();
+      window.removeEventListener('resize', syncSize);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', onWindowBlur);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointermove', onPointerMove);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('pointercancel', onPointerCancel);
+      renderer.domElement.removeEventListener('wheel', onWheel);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
+      penAssemblies.forEach((a) => a.dispose());
+      interactiveBooks.forEach((b) => b.dispose());
+      disposables.forEach((d) => d.dispose());
+      envTex.dispose();
+      renderer.renderLists.dispose();
+      renderer.dispose();
+    };
+  }, [lowPowerMode, pens.length, books.length, sceneEpoch]);
+
+  const setWalk = (forward: number, strafe: number) => {
+    desiredPresetRef.current = null;
+    moveInputRef.current.forward = forward;
+    moveInputRef.current.strafe = strafe;
+  };
+
+  const renderTimeIcon = () => {
+    if (timePreset === 'auto') return <Clock className="w-3.5 h-3.5" />;
+    if (resolvedAtmosphere === 'day') return <Sun className="w-3.5 h-3.5" />;
+    if (resolvedAtmosphere === 'evening') return <Sunrise className="w-3.5 h-3.5" />;
+    return <Moon className="w-3.5 h-3.5" />;
+  };
+
+  const timeLabel =
+    timePreset === 'auto'
+      ? `Auto · ${resolvedAtmosphere.charAt(0).toUpperCase() + resolvedAtmosphere.slice(1)}`
+      : resolvedAtmosphere.charAt(0).toUpperCase() + resolvedAtmosphere.slice(1);
+
+  return (
+    <div
+      ref={rootStageRef}
+      className="relative w-full h-[calc(100dvh-108px)] sm:h-[calc(100dvh-116px)] min-h-[450px] bg-[#090706] overflow-hidden border-y border-[#D4AF37]/25 select-none"
+    >
+      {/* Top Bar */}
+      <div className="absolute top-2.5 sm:top-4 left-2.5 sm:left-4 right-2.5 sm:right-4 z-10 flex items-start justify-between gap-2 pointer-events-none">
+        <div className="pointer-events-auto bg-[#0C0A08]/88 border border-[#D4AF37]/30 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2.5 max-w-[48%] sm:max-w-md">
+          <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] truncate">
+            Velumiratio&apos;s Castle · The Den
+          </p>
+          <p className="hidden sm:block text-xs text-[#D6CCBC]">
+            Drag to look 360° · Walk with pad/pinch · Tap any book on the shelf to pull &amp; open.
+          </p>
+          <p className="sm:hidden text-[11px] text-[#D6CCBC] truncate">
+            Drag to turn 360° · Tap books or pens
+          </p>
+        </div>
+
+        <div className="pointer-events-auto flex items-center gap-1.5 flex-wrap justify-end">
+          <button
+            type="button"
+            onClick={cycleTimePreset}
+            className="min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#16120E]/90 border border-[#D4AF37]/40 text-[11px] sm:text-xs text-[#F3DFA0] hover:border-[#D4AF37] flex items-center gap-1 transition whitespace-nowrap"
+            title="Cycle Time of Day (Auto Local Clock, Day, Evening, Night)"
+          >
+            {renderTimeIcon()}
+            <span>{timeLabel}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleLookMode}
+            className="min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#16120E]/90 border border-[#D4AF37]/40 text-[11px] sm:text-xs text-[#F3DFA0] hover:border-[#D4AF37] flex items-center gap-1 transition whitespace-nowrap"
+            title="Switch between 360° First-Person Look and Orbit Mode"
+          >
+            {lookMode === 'free360' ? <Eye className="w-3.5 h-3.5" /> : <Rotate3d className="w-3.5 h-3.5" />}
+            <span>{lookMode === 'free360' ? '360° Look' : 'Orbit'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={toggleVRFullscreen}
+            className="min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl bg-[#16120E]/90 border border-[#D4AF37]/40 text-[11px] sm:text-xs text-[#F3DFA0] hover:border-[#D4AF37] flex items-center gap-1 transition whitespace-nowrap"
+          >
+            {isFullscreen ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            <span className="hidden sm:inline">{isFullscreen ? 'Exit VR' : 'VR View'}</span>
+          </button>
+        </div>
+      </div>
+
+      {/* WebGL Context Loss Recovery Overlay */}
+      {contextLost && !webglFailed && (
+        <div className="absolute inset-0 z-30 bg-[#0A0908]/90 flex flex-col items-center justify-center p-6 text-center gap-3">
+          <p className="font-serif-display text-2xl text-[#EBD078]">
+            Restoring 3D Library Den...
+          </p>
+          <p className="text-xs text-[#C7BCAE] max-w-xs">
+            Your device paused graphics memory briefly. Tap below to reload immediately right where you are.
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setContextLost(false);
+              setSceneEpoch((n) => n + 1);
+            }}
+            className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center gap-1.5"
+          >
+            <RefreshCw className="w-3.5 h-3.5" />
+            <span>Restore 3D Room</span>
+          </button>
+        </div>
+      )}
+
+      {/* Hovered / Pulling Book Banner */}
+      {(pullingBook || hoveredBook) && (
+        <div className="absolute top-16 sm:top-20 left-1/2 -translate-x-1/2 z-20 pointer-events-none bg-[#15110C]/95 border border-[#D4AF37]/60 rounded-xl px-3.5 py-1.5 text-center shadow-xl max-w-[90vw]">
+          <p className="text-[11px] sm:text-xs font-semibold text-[#F4DFA0] truncate">
+            {pullingBook
+              ? `Pulling "${pullingBook.title}" off the shelf…`
+              : `${hoveredBook?.title} — ${hoveredBook?.author}`}
+          </p>
+          {!pullingBook && (
+            <p className="text-[10px] text-[#C7BCAE]">Tap to pull folio off the shelf &amp; open</p>
+          )}
+        </div>
+      )}
+
+      {/* Subtle Walk / Step Closer Pad (Bottom Right above dock) */}
+      {!webglFailed && (
+        <div
+          onContextMenu={(e) => e.preventDefault()}
+          className="absolute bottom-20 sm:bottom-24 right-2.5 sm:right-4 z-20 grid grid-cols-3 gap-1 bg-[#120F0C]/85 border border-[#D4AF37]/30 rounded-xl p-1 shadow-xl select-none touch-none"
+        >
+          <div />
+          <button
+            type="button"
+            onPointerDown={() => setWalk(1, 0)}
+            onPointerUp={() => setWalk(0, 0)}
+            onPointerLeave={() => setWalk(0, 0)}
+            onPointerCancel={() => setWalk(0, 0)}
+            onContextMenu={(e) => e.preventDefault()}
+            className="w-8 h-8 rounded-lg bg-[#1D1813] text-[#F4DFA0] flex items-center justify-center active:bg-[#D4AF37] active:text-[#0A0A0A] touch-none select-none"
+            aria-label="Walk forward"
+          >
+            <ArrowUp className="w-3.5 h-3.5" />
+          </button>
+          <div />
+          <button
+            type="button"
+            onPointerDown={() => setWalk(0, -1)}
+            onPointerUp={() => setWalk(0, 0)}
+            onPointerLeave={() => setWalk(0, 0)}
+            onPointerCancel={() => setWalk(0, 0)}
+            onContextMenu={(e) => e.preventDefault()}
+            className="w-8 h-8 rounded-lg bg-[#1D1813] text-[#F4DFA0] flex items-center justify-center active:bg-[#D4AF37] active:text-[#0A0A0A] touch-none select-none"
+            aria-label="Step left"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onPointerDown={() => setWalk(-1, 0)}
+            onPointerUp={() => setWalk(0, 0)}
+            onPointerLeave={() => setWalk(0, 0)}
+            onPointerCancel={() => setWalk(0, 0)}
+            onContextMenu={(e) => e.preventDefault()}
+            className="w-8 h-8 rounded-lg bg-[#1D1813] text-[#F4DFA0] flex items-center justify-center active:bg-[#D4AF37] active:text-[#0A0A0A] touch-none select-none"
+            aria-label="Walk backward"
+          >
+            <ArrowDown className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onPointerDown={() => setWalk(0, 1)}
+            onPointerUp={() => setWalk(0, 0)}
+            onPointerLeave={() => setWalk(0, 0)}
+            onPointerCancel={() => setWalk(0, 0)}
+            onContextMenu={(e) => e.preventDefault()}
+            className="w-8 h-8 rounded-lg bg-[#1D1813] text-[#F4DFA0] flex items-center justify-center active:bg-[#D4AF37] active:text-[#0A0A0A] touch-none select-none"
+            aria-label="Step right"
+          >
+            <ArrowRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      )}
+
+      {/* 3D Canvas or Poster */}
+      {webglFailed ? (
+        <div className="relative w-full h-full">
+          <img
+            src={denPosterSrc}
+            alt="Velumiratio's Castle Gothic Library Den"
+            className="w-full h-full object-cover opacity-55"
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/45 to-transparent flex flex-col items-center justify-center p-6 text-center">
+            <h3 className="font-serif-display text-2xl sm:text-3xl text-[#F5EFE4]">
+              Velumiratio&apos;s Castle Den
+            </h3>
+            <p className="text-xs sm:text-sm text-[#CEC4B4] max-w-md mt-2">
+              Use the navigation dock below to inspect pens on the mahogany table, read classics, draw, or spin records at the Gramophone.
+            </p>
+          </div>
+        </div>
+      ) : (
+        <div ref={containerRef} className="w-full h-full cursor-grab active:cursor-grabbing" />
+      )}
+
+      {/* Selected Table Pen Overlay */}
+      {selectedTablePen && (
+        <div className="absolute top-16 sm:top-24 left-3 right-3 sm:left-4 sm:right-auto sm:w-96 z-20 bg-[#120F0D]/95 border border-[#D4AF37]/50 rounded-2xl p-3.5 sm:p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#D4AF37]">
+                On the Table · {selectedTablePen.nibSize}
+              </p>
+              <h3 className="font-serif-display text-xl sm:text-2xl text-[#F7F1E6] font-semibold">
+                {selectedTablePen.name}
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setSelectedTablePen(null)}
+              className="text-xs text-[#A39A8B] hover:text-white px-2 py-1"
+            >
+              Close
+            </button>
+          </div>
+          <p className="font-mono-tabular text-xs sm:text-sm text-[#EBD078] mt-1">
+            ${selectedTablePen.priceTTD.toLocaleString()} TTD ·{' '}
+            {selectedTablePen.nibColor === 'gold' ? '18k Gold Nib' : 'Silver Nib'}
+          </p>
+          <p className="text-xs text-[#C7BCAE] mt-1.5 leading-relaxed line-clamp-2 sm:line-clamp-none">
+            {selectedTablePen.description}
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => onSelectPenForInspector(selectedTablePen)}
+              className="min-h-[38px] sm:min-h-[42px] flex-1 px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-[#E7C658] transition"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Inspect 3D</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAddToCart(selectedTablePen)}
+              className="min-h-[38px] sm:min-h-[42px] flex-1 px-3 py-1.5 rounded-xl bg-[#241B14] border border-[#D4AF37]/50 text-[#F4E3AE] font-medium text-xs flex items-center justify-center gap-1.5 hover:bg-[#31241A] transition"
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Add to Bag</span>
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Contextual Drawing Desk Card */}
+      {deskPromptOpen && !selectedTablePen && (
+        <div className="absolute top-16 sm:top-24 left-3 right-3 sm:left-4 sm:right-auto sm:w-96 z-20 bg-[#120F0D]/95 border border-[#D4AF37]/50 rounded-2xl p-3.5 sm:p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#D4AF37]">
+                Writing Station
+              </p>
+              <h3 className="font-serif-display text-xl sm:text-2xl text-[#F7F1E6] font-semibold">
+                The Castle Drawing Desk
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDeskPromptOpen(false)}
+              className="text-xs text-[#A39A8B] hover:text-white px-2 py-1"
+            >
+              Close
+            </button>
+          </div>
+          <p className="text-xs text-[#C7BCAE] mt-1.5 leading-relaxed">
+            Step into the 2D Fountain Ink Studio with parchment sheets &amp; layers, or test 3D desk writing inside the 3D Pen Inspector.
+          </p>
+          <div className="mt-3 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setDeskPromptOpen(false);
+                onOpenDrawingDesk();
+              }}
+              className="min-h-[38px] sm:min-h-[42px] flex-1 px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-[#E7C658] transition"
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span>Open Drawing Studio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setDeskPromptOpen(false)}
+              className="min-h-[38px] sm:min-h-[42px] px-3 py-1.5 rounded-xl bg-[#241B14] border border-[#D4AF37]/40 text-[#F4E3AE] font-medium text-xs"
+            >
+              Stay in Den
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Bottom Dock */}
+      <div className="absolute bottom-2.5 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(940px,96vw)] flex flex-col items-center">
+        <div className="flex items-center gap-1.5 mb-1">
+          <button
+            type="button"
+            onClick={() => setDockCollapsed((v) => !v)}
+            className="px-2.5 py-1 rounded-t-lg bg-[#14110E] border border-b-0 border-[#D4AF37]/30 text-[10px] sm:text-[11px] text-[#D4AF37] flex items-center gap-1 hover:bg-[#1E1914]"
+          >
+            {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+            <span>{dockCollapsed ? 'Room Nav' : 'Hide Nav'}</span>
+          </button>
+          {activeZone === 'bookshelf' && (
+            <button
+              type="button"
+              onClick={() => onOpenBookshelf()}
+              className="px-2.5 py-1 rounded-t-lg bg-[#D4AF37] text-[#0A0A0A] font-semibold text-[10px] sm:text-[11px] flex items-center gap-1"
+            >
+              <BookOpen className="w-3 h-3" />
+              <span>Full Shelf / Upload PDF</span>
+            </button>
+          )}
+        </div>
+
+        {!dockCollapsed && (
+          <div className="w-full bg-[#12100E]/95 border border-[#D4AF37]/35 rounded-2xl p-1.5 sm:p-2.5 shadow-2xl flex flex-nowrap sm:flex-wrap items-center sm:justify-center gap-1.5 sm:gap-2 overflow-x-auto">
+            <button
+              type="button"
+              onClick={() => jumpTo('overview')}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'overview'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Center 360°</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('table');
+                setSelectedTablePen(pens[0] ?? null);
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'table'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <ShoppingBag className="w-3.5 h-3.5" />
+              <span>Table Shop</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => jumpTo('bookshelf')}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'bookshelf'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Go to Bookshelf</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('desk');
+                onOpenDrawingDesk();
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'desk'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <PenTool className="w-3.5 h-3.5" />
+              <span>Draw Desk</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('gramophone');
+                onOpenGramophone();
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'gramophone'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Disc3 className={`w-3.5 h-3.5 ${isMusicPlaying ? 'animate-spin' : ''}`} />
+              <span>Gramophone</span>
+            </button>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};
