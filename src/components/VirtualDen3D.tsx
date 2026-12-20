@@ -131,19 +131,19 @@ interface AtmospherePalette {
 
 const ATMOSPHERE_PALETTES: Record<ResolvedAtmosphere, AtmospherePalette> = {
   day: {
-    bg: 0x16120e,
-    fog: 0x18130f,
+    bg: 0x16110d,
+    fog: 0x18120d,
     fogDensity: 0.021,
-    hemiSky: 0xd4e6ff,
-    hemiGround: 0x3f2a1b,
+    hemiSky: 0xf4e4cb,
+    hemiGround: 0x3b2416,
     hemiIntensity: 1.06,
     keyColor: 0xfff0d6,
     keyIntensity: 1.95,
-    windowColor: 0xfff4df,
-    windowIntensity: 3.5,
+    windowColor: 0xfff0d4,
+    windowIntensity: 3.4,
     sconceColor: 0xffb85c,
-    sconceIntensity: 1.25,
-    beamColor: 0xfff3d4,
+    sconceIntensity: 1.35,
+    beamColor: 0xffecc8,
     beamOpacity: 0.13,
   },
   evening: {
@@ -158,24 +158,24 @@ const ATMOSPHERE_PALETTES: Record<ResolvedAtmosphere, AtmospherePalette> = {
     windowColor: 0xff8d4d,
     windowIntensity: 2.85,
     sconceColor: 0xffaa44,
-    sconceIntensity: 2.15,
+    sconceIntensity: 2.25,
     beamColor: 0xffab66,
     beamOpacity: 0.14,
   },
   night: {
-    bg: 0x080707,
-    fog: 0x090809,
-    fogDensity: 0.034,
-    hemiSky: 0x5673a1,
-    hemiGround: 0x21140d,
-    hemiIntensity: 0.68,
+    bg: 0x0a0706,
+    fog: 0x0d0807,
+    fogDensity: 0.032,
+    hemiSky: 0x8f664a,
+    hemiGround: 0x26150e,
+    hemiIntensity: 0.72,
     keyColor: 0xffc878,
-    keyIntensity: 1.8,
-    windowColor: 0x709ad8,
-    windowIntensity: 2.25,
+    keyIntensity: 1.85,
+    windowColor: 0xd9a875,
+    windowIntensity: 2.15,
     sconceColor: 0xffb24f,
-    sconceIntensity: 2.55,
-    beamColor: 0x8bb4f7,
+    sconceIntensity: 2.65,
+    beamColor: 0xebb978,
     beamOpacity: 0.11,
   },
 };
@@ -778,9 +778,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     const wallMat = track(
       new THREE.MeshStandardMaterial({
         map: wallStoneTex,
-        color: 0x302621,
-        roughness: 0.88,
-        metalness: 0.04,
+        color: 0x462c24,
+        roughness: 0.86,
+        metalness: 0.05,
       })
     );
     const darkWoodMat = track(
@@ -851,7 +851,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     rightWall.receiveShadow = true;
     scene.add(rightWall);
 
-    // Grounded Mahogany Wainscoting & Dado Rail on walls
+    // Grounded Mahogany Wainscoting, Dado Rail & Antique Gold Trim on all 4 walls
     const addWainscotWall = (w: number, d: number, x: number, z: number, trimOffsetX: number, trimOffsetZ: number) => {
       const panel = new THREE.Mesh(track(new THREE.BoxGeometry(w, 1.06, d)), deepCabinetMat);
       panel.position.set(x, 0.53, z);
@@ -859,6 +859,24 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       const rail = new THREE.Mesh(track(new THREE.BoxGeometry(w + 0.02, 0.07, d + 0.02)), darkWoodMat);
       rail.position.set(x + trimOffsetX, 1.08, z + trimOffsetZ);
       scene.add(rail);
+      const goldDado = new THREE.Mesh(
+        track(new THREE.BoxGeometry(w + 0.03, 0.026, d + 0.03)),
+        goldMat
+      );
+      goldDado.position.set(x + trimOffsetX, 1.12, z + trimOffsetZ);
+      scene.add(goldDado);
+      const goldCrown = new THREE.Mesh(
+        track(new THREE.BoxGeometry(w + 0.04, 0.036, d + 0.04)),
+        goldMat
+      );
+      goldCrown.position.set(x + trimOffsetX, 5.05, z + trimOffsetZ);
+      scene.add(goldCrown);
+      const crownBeam = new THREE.Mesh(
+        track(new THREE.BoxGeometry(w + 0.06, 0.14, d + 0.06)),
+        darkWoodMat
+      );
+      crownBeam.position.set(x + trimOffsetX, 5.14, z + trimOffsetZ);
+      scene.add(crownBeam);
       const base = new THREE.Mesh(track(new THREE.BoxGeometry(w + 0.02, 0.12, d + 0.02)), darkWoodMat);
       base.position.set(x + trimOffsetX, 0.06, z + trimOffsetZ);
       scene.add(base);
@@ -887,7 +905,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       scene.add(ring);
     });
 
-    // Ceiling & Beams + Chandelier with 6 Candle Cups
+    // Ceiling & Beams + Grand Connected 10-Arm Velumiratio Castle Chandelier
     const ceiling = new THREE.Mesh(track(new THREE.PlaneGeometry(12, 11.5)), deepCabinetMat);
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.set(0, 5.25, 0);
@@ -899,31 +917,252 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       scene.add(beam);
     });
 
-    const chandRing = new THREE.Mesh(track(new THREE.TorusGeometry(0.9, 0.035, 10, 32)), goldMat);
-    chandRing.rotation.x = Math.PI / 2;
-    chandRing.position.set(0, 4.35, 0);
-    scene.add(chandRing);
-    const chandRod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.025, 0.025, 0.9, 12)), goldMat);
-    chandRod.position.set(0, 4.8, 0);
-    scene.add(chandRod);
+    const chandGroup = new THREE.Group();
+    const crystalMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xfff8eb,
+        emissive: 0xffcf82,
+        emissiveIntensity: 0.28,
+        transparent: true,
+        opacity: 0.82,
+        roughness: 0.06,
+        metalness: 0.14,
+      })
+    );
+    const wickMat = track(new THREE.MeshStandardMaterial({ color: 0x1b1410, roughness: 0.9 }));
+    const flameCoreMat = track(
+      new THREE.MeshBasicMaterial({ color: 0xfff9db })
+    );
+    const waxMat = track(new THREE.MeshStandardMaterial({ color: 0xf4ead2, roughness: 0.72 }));
 
-    const flameMeshes: THREE.Mesh[] = [];
-    const waxMat = track(new THREE.MeshStandardMaterial({ color: 0xf4ead2, roughness: 0.75 }));
-    for (let i = 0; i < 6; i++) {
-      const ang = (i / 6) * Math.PI * 2;
-      const cx = Math.cos(ang) * 0.9;
-      const cz = Math.sin(ang) * 0.9;
-      const cup = new THREE.Mesh(track(new THREE.CylinderGeometry(0.045, 0.035, 0.04, 10)), goldMat);
-      cup.position.set(cx, 4.39, cz);
-      scene.add(cup);
-      const candle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.024, 0.024, 0.14, 10)), waxMat);
-      candle.position.set(cx, 4.48, cz);
-      scene.add(candle);
-      const flame = new THREE.Mesh(track(new THREE.ConeGeometry(0.02, 0.06, 8)), flameMat);
-      flame.position.set(cx, 4.58, cz);
-      scene.add(flame);
-      flameMeshes.push(flame);
+    // Ceiling Medallion / Canopy anchored flush to the beam bottom (y = 5.05..5.10)
+    const canopyTop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.28, 0.24, 0.05, 24)), goldMat);
+    canopyTop.position.set(0, 5.05, 0);
+    chandGroup.add(canopyTop);
+    const canopyRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.24, 0.022, 10, 28)), goldMat);
+    canopyRim.rotation.x = Math.PI / 2;
+    canopyRim.position.set(0, 5.02, 0);
+    chandGroup.add(canopyRim);
+    const canopyDrop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.055, 0.09, 16)), goldMat);
+    canopyDrop.position.set(0, 4.98, 0);
+    chandGroup.add(canopyDrop);
+
+    // Continuous heavy center rod + interlocking brass chain links (y = 4.54..4.98)
+    const chandRod = new THREE.Mesh(track(new THREE.CylinderGeometry(0.028, 0.028, 0.48, 12)), goldMat);
+    chandRod.position.set(0, 4.76, 0);
+    chandGroup.add(chandRod);
+    const chainGeo = track(new THREE.TorusGeometry(0.042, 0.011, 8, 16));
+    for (let li = 0; li < 6; li++) {
+      const link = new THREE.Mesh(chainGeo, goldMat);
+      link.scale.set(0.75, 1.25, 1);
+      link.position.set(0, 4.93 - li * 0.072, 0);
+      link.rotation.y = li % 2 === 0 ? 0 : Math.PI / 2;
+      chandGroup.add(link);
     }
+
+    // Ornate Sculpted Central Hub / Baluster Stem (y = 3.58..4.58)
+    const hubPts = [
+      new THREE.Vector2(0.0, 3.58),
+      new THREE.Vector2(0.085, 3.60),
+      new THREE.Vector2(0.115, 3.66),
+      new THREE.Vector2(0.06, 3.72),
+      new THREE.Vector2(0.145, 3.82),
+      new THREE.Vector2(0.165, 3.90),
+      new THREE.Vector2(0.115, 3.99),
+      new THREE.Vector2(0.075, 4.08),
+      new THREE.Vector2(0.105, 4.22),
+      new THREE.Vector2(0.072, 4.35),
+      new THREE.Vector2(0.125, 4.44),
+      new THREE.Vector2(0.065, 4.52),
+      new THREE.Vector2(0.045, 4.58),
+      new THREE.Vector2(0.0, 4.58),
+    ];
+    const hubMesh = new THREE.Mesh(track(new THREE.LatheGeometry(hubPts, 28)), goldMat);
+    chandGroup.add(hubMesh);
+
+    // Bottom Crystal Finial anchored directly under hub base (y = 3.58 -> 3.30)
+    const finialCap = new THREE.Mesh(track(new THREE.CylinderGeometry(0.065, 0.032, 0.055, 14)), goldMat);
+    finialCap.position.set(0, 3.555, 0);
+    chandGroup.add(finialCap);
+    const finialStem = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 0.08, 8)), goldMat);
+    finialStem.position.set(0, 3.50, 0);
+    chandGroup.add(finialStem);
+    const finialCrystal = new THREE.Mesh(track(new THREE.OctahedronGeometry(0.095, 0)), crystalMat);
+    finialCrystal.scale.set(0.75, 1.55, 0.75);
+    finialCrystal.position.set(0, 3.39, 0);
+    chandGroup.add(finialCrystal);
+
+    // Outer Tier Ring (r = 1.06, y = 4.02) + Filigree Sub-Rings + Upper Crown Ring (r = 0.44, y = 4.44)
+    const outerRadius = 1.06;
+    const outerY = 4.02;
+    const crownRadius = 0.44;
+    const crownY = 4.44;
+
+    const chandRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(outerRadius, 0.036, 14, 56)),
+      goldMat
+    );
+    chandRing.rotation.x = Math.PI / 2;
+    chandRing.position.set(0, outerY, 0);
+    chandGroup.add(chandRing);
+
+    const chandInnerRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(outerRadius - 0.065, 0.015, 10, 48)),
+      goldMat
+    );
+    chandInnerRing.rotation.x = Math.PI / 2;
+    chandInnerRing.position.set(0, outerY + 0.015, 0);
+    chandGroup.add(chandInnerRing);
+
+    const chandLowerRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(outerRadius, 0.016, 10, 48)),
+      goldMat
+    );
+    chandLowerRing.rotation.x = Math.PI / 2;
+    chandLowerRing.position.set(0, outerY - 0.06, 0);
+    chandGroup.add(chandLowerRing);
+
+    const crownRing = new THREE.Mesh(
+      track(new THREE.TorusGeometry(crownRadius, 0.022, 12, 36)),
+      goldMat
+    );
+    crownRing.rotation.x = Math.PI / 2;
+    crownRing.position.set(0, crownY, 0);
+    chandGroup.add(crownRing);
+
+    // Shared geometries for the 10 arms, candles, bobeches, and crystals
+    const flameMeshes: THREE.Mesh[] = [];
+    const cupGeo = track(new THREE.CylinderGeometry(0.065, 0.034, 0.032, 14));
+    const saucerGeo = track(new THREE.TorusGeometry(0.066, 0.008, 8, 16));
+    const collarGeo = track(new THREE.CylinderGeometry(0.036, 0.036, 0.05, 12));
+    const candleGeo = track(new THREE.CylinderGeometry(0.024, 0.026, 0.19, 12));
+    const wickGeo = track(new THREE.CylinderGeometry(0.003, 0.003, 0.024, 6));
+    const flameGeo = track(new THREE.ConeGeometry(0.022, 0.072, 10));
+    const flameCoreGeo = track(new THREE.ConeGeometry(0.011, 0.044, 8));
+    const dropWireGeo = track(new THREE.CylinderGeometry(0.005, 0.005, 0.075, 6));
+    const prismGeo = track(new THREE.OctahedronGeometry(0.036, 0));
+    const beadGeo = track(new THREE.OctahedronGeometry(0.019, 0));
+    const spokeCount = 10;
+
+    for (let i = 0; i < spokeCount; i++) {
+      const ang = (i / spokeCount) * Math.PI * 2;
+      const cosA = Math.cos(ang);
+      const sinA = Math.sin(ang);
+      const nextAng = ((i + 1) / spokeCount) * Math.PI * 2;
+      const midAng = ang + Math.PI / spokeCount;
+
+      // Primary curved S-scroll spoke connecting central hub directly to outer ring + candle bobeche
+      const armCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cosA * 0.125, 3.88, sinA * 0.125),
+        new THREE.Vector3(cosA * 0.36, 3.74, sinA * 0.36),
+        new THREE.Vector3(cosA * 0.68, 3.78, sinA * 0.68),
+        new THREE.Vector3(cosA * 0.94, 3.92, sinA * 0.94),
+        new THREE.Vector3(cosA * outerRadius, outerY, sinA * outerRadius),
+        new THREE.Vector3(cosA * (outerRadius + 0.06), outerY + 0.04, sinA * (outerRadius + 0.06)),
+      ]);
+      const armMesh = new THREE.Mesh(
+        track(new THREE.TubeGeometry(armCurve, 22, 0.018, 8, false)),
+        goldMat
+      );
+      chandGroup.add(armMesh);
+
+      // Upper curved scroll support connecting central hub collar -> crown ring -> outer ring
+      const upperCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cosA * 0.095, crownY, sinA * 0.095),
+        new THREE.Vector3(cosA * crownRadius, crownY, sinA * crownRadius),
+        new THREE.Vector3(cosA * 0.72, 4.30, sinA * 0.72),
+        new THREE.Vector3(cosA * (outerRadius - 0.03), outerY + 0.025, sinA * (outerRadius - 0.03)),
+      ]);
+      const upperArm = new THREE.Mesh(
+        track(new THREE.TubeGeometry(upperCurve, 18, 0.012, 7, false)),
+        goldMat
+      );
+      chandGroup.add(upperArm);
+
+      // Gold collar joining the spoke to the outer ring + lower tie strut
+      const collar = new THREE.Mesh(collarGeo, goldMat);
+      collar.position.set(cosA * outerRadius, outerY - 0.025, sinA * outerRadius);
+      chandGroup.add(collar);
+
+      // Candle bobeche cup flush on top of spoke end
+      const cx = cosA * (outerRadius + 0.06);
+      const cz = sinA * (outerRadius + 0.06);
+      const cup = new THREE.Mesh(cupGeo, goldMat);
+      cup.position.set(cx, outerY + 0.056, cz);
+      chandGroup.add(cup);
+      const saucer = new THREE.Mesh(saucerGeo, goldMat);
+      saucer.rotation.x = Math.PI / 2;
+      saucer.position.set(cx, outerY + 0.072, cz);
+      chandGroup.add(saucer);
+
+      // Beeswax Candle, Wick & Flickering Layered Flame
+      const candle = new THREE.Mesh(candleGeo, waxMat);
+      candle.position.set(cx, outerY + 0.165, cz);
+      chandGroup.add(candle);
+      const wick = new THREE.Mesh(wickGeo, wickMat);
+      wick.position.set(cx, outerY + 0.27, cz);
+      chandGroup.add(wick);
+      const flame = new THREE.Mesh(flameGeo, flameMat);
+      flame.position.set(cx, outerY + 0.312, cz);
+      chandGroup.add(flame);
+      flameMeshes.push(flame);
+      const flameCore = new THREE.Mesh(flameCoreGeo, flameCoreMat);
+      flameCore.position.set(cx, outerY + 0.30, cz);
+      chandGroup.add(flameCore);
+
+      // Faceted hanging crystal drop beneath each candle arm
+      const dropWire = new THREE.Mesh(dropWireGeo, goldMat);
+      dropWire.position.set(cx, outerY - 0.005, cz);
+      chandGroup.add(dropWire);
+      const prism = new THREE.Mesh(prismGeo, crystalMat);
+      prism.scale.set(0.8, 1.85, 0.8);
+      prism.position.set(cx, outerY - 0.105, cz);
+      chandGroup.add(prism);
+
+      // Secondary hanging crystal drop along mid outer ring
+      const mx = Math.cos(midAng) * outerRadius;
+      const mz = Math.sin(midAng) * outerRadius;
+      const midWire = new THREE.Mesh(dropWireGeo, goldMat);
+      midWire.position.set(mx, outerY - 0.095, mz);
+      chandGroup.add(midWire);
+      const midPrism = new THREE.Mesh(prismGeo, crystalMat);
+      midPrism.scale.set(0.7, 1.5, 0.7);
+      midPrism.position.set(mx, outerY - 0.185, mz);
+      chandGroup.add(midPrism);
+
+      // Crystal garland swag draped between adjacent outer ring candle hubs
+      const swagCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cosA * outerRadius, outerY - 0.055, sinA * outerRadius),
+        new THREE.Vector3(mx, outerY - 0.20, mz),
+        new THREE.Vector3(Math.cos(nextAng) * outerRadius, outerY - 0.055, Math.sin(nextAng) * outerRadius),
+      ]);
+      const swagPts = swagCurve.getPoints(6);
+      for (let bi = 1; bi < swagPts.length - 1; bi++) {
+        const bead = new THREE.Mesh(beadGeo, crystalMat);
+        bead.position.copy(swagPts[bi]);
+        chandGroup.add(bead);
+      }
+
+      // Inner crystal bead chain sloping from crown ring to outer ring
+      const innerSwag = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(cosA * crownRadius, crownY - 0.02, sinA * crownRadius),
+        new THREE.Vector3(cosA * 0.74, 4.10, sinA * 0.74),
+        new THREE.Vector3(cosA * outerRadius, outerY + 0.01, sinA * outerRadius),
+      ]);
+      const iPts = innerSwag.getPoints(5);
+      for (let bi = 1; bi < iPts.length - 1; bi++) {
+        const bead = new THREE.Mesh(beadGeo, crystalMat);
+        bead.scale.setScalar(0.82);
+        bead.position.copy(iPts[bi]);
+        chandGroup.add(bead);
+      }
+    }
+
+    // Warm Golden Hall PointLight radiating from the lit chandelier downward
+    const chandGlowLight = new THREE.PointLight(0xffcb74, 3.8, 13.5, 1.25);
+    chandGlowLight.position.set(0, 3.92, 0);
+    chandGroup.add(chandGlowLight);
+    scene.add(chandGroup);
 
     // AUTHENTIC GOTHIC ARCHED WINDOW WITH MULLIONS, SILL, DRAPES & DYNAMIC SKY BACKDROP
     const windowGroup = new THREE.Group();
@@ -1047,18 +1286,115 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     buildWallSconce(5.22, 2.65, -3.45, -Math.PI / 2);
     buildWallSconce(5.22, 2.65, -0.75, -Math.PI / 2);
 
-    // Framed Castle Tapestry above Leather Couch
-    const tapestryTex = track(createTapestryCrestTexture());
-    const tapestryFrame = new THREE.Mesh(track(new THREE.BoxGeometry(0.06, 1.85, 1.48)), darkWoodMat);
-    tapestryFrame.position.set(5.24, 2.65, -2.1);
-    scene.add(tapestryFrame);
-    const tapestryCloth = new THREE.Mesh(
-      track(new THREE.PlaneGeometry(1.32, 1.68)),
-      track(new THREE.MeshStandardMaterial({ map: tapestryTex, roughness: 0.78 }))
+    // Ornate Gold-Framed Velumiratio's Castle Engraving above Royal Chesterfield Couch (4:3 etching)
+    const engravingGroup = new THREE.Group();
+    engravingGroup.position.set(5.26, 2.58, -2.1);
+    engravingGroup.rotation.y = -Math.PI / 2;
+
+    const artW = 2.16;
+    const artH = 1.62;
+    const frameW = 2.42;
+    const frameH = 1.88;
+
+    const engravingTex = track(
+      new THREE.TextureLoader().load('/src/assets/images/castle_engraving_poster_1797799489406.jpg')
     );
-    tapestryCloth.rotation.y = -Math.PI / 2;
-    tapestryCloth.position.set(5.2, 2.65, -2.1);
-    scene.add(tapestryCloth);
+    engravingTex.colorSpace = THREE.SRGBColorSpace;
+    engravingTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+
+    // Mahogany backing plate sitting flush against the right wall
+    const engBacking = new THREE.Mesh(
+      track(new THREE.BoxGeometry(frameW, frameH, 0.05)),
+      darkWoodMat
+    );
+    engBacking.position.set(0, 0, -0.005);
+    engravingGroup.add(engBacking);
+
+    // Dark recessed mat board behind inner gold fillet
+    const engMatBoard = new THREE.Mesh(
+      track(new THREE.BoxGeometry(artW + 0.12, artH + 0.12, 0.015)),
+      deepCabinetMat
+    );
+    engMatBoard.position.set(0, 0, 0.024);
+    engravingGroup.add(engMatBoard);
+
+    // Stepped outer gold molding bars
+    const outerBarThick = 0.08;
+    const outerBarDepth = 0.055;
+    const topOuterBar = new THREE.Mesh(
+      track(new THREE.BoxGeometry(frameW + 0.04, outerBarThick, outerBarDepth)),
+      goldMat
+    );
+    topOuterBar.position.set(0, frameH / 2 - outerBarThick / 2, 0.032);
+    engravingGroup.add(topOuterBar);
+    const botOuterBar = topOuterBar.clone();
+    botOuterBar.position.y = -(frameH / 2 - outerBarThick / 2);
+    engravingGroup.add(botOuterBar);
+    const leftOuterBar = new THREE.Mesh(
+      track(new THREE.BoxGeometry(outerBarThick, frameH, outerBarDepth)),
+      goldMat
+    );
+    leftOuterBar.position.set(-(frameW / 2 - outerBarThick / 2), 0, 0.032);
+    engravingGroup.add(leftOuterBar);
+    const rightOuterBar = leftOuterBar.clone();
+    rightOuterBar.position.x = frameW / 2 - outerBarThick / 2;
+    engravingGroup.add(rightOuterBar);
+
+    // Inner gold fillet lip directly hugging the castle etching
+    const filletT = 0.028;
+    const filletD = 0.026;
+    const topFillet = new THREE.Mesh(
+      track(new THREE.BoxGeometry(artW + filletT * 2, filletT, filletD)),
+      goldMat
+    );
+    topFillet.position.set(0, artH / 2 + filletT / 2, 0.038);
+    engravingGroup.add(topFillet);
+    const botFillet = topFillet.clone();
+    botFillet.position.y = -(artH / 2 + filletT / 2);
+    engravingGroup.add(botFillet);
+    const leftFillet = new THREE.Mesh(
+      track(new THREE.BoxGeometry(filletT, artH, filletD)),
+      goldMat
+    );
+    leftFillet.position.set(-(artW / 2 + filletT / 2), 0, 0.038);
+    engravingGroup.add(leftFillet);
+    const rightFillet = leftFillet.clone();
+    rightFillet.position.x = artW / 2 + filletT / 2;
+    engravingGroup.add(rightFillet);
+
+    // Ornate corner gold rosettes + top crest medallion
+    const cornerRosetteGeo = track(new THREE.SphereGeometry(0.056, 14, 12));
+    [
+      [-frameW / 2 + 0.04, frameH / 2 - 0.04],
+      [frameW / 2 - 0.04, frameH / 2 - 0.04],
+      [-frameW / 2 + 0.04, -frameH / 2 + 0.04],
+      [frameW / 2 - 0.04, -frameH / 2 + 0.04],
+    ].forEach(([rx, ry]) => {
+      const rosette = new THREE.Mesh(cornerRosetteGeo, goldMat);
+      rosette.scale.set(1, 1, 0.45);
+      rosette.position.set(rx, ry, 0.062);
+      engravingGroup.add(rosette);
+    });
+    const topCrest = new THREE.Mesh(track(new THREE.CylinderGeometry(0.095, 0.13, 0.06, 16)), goldMat);
+    topCrest.rotation.x = Math.PI / 2;
+    topCrest.scale.set(1.25, 0.55, 0.85);
+    topCrest.position.set(0, frameH / 2 + 0.015, 0.048);
+    engravingGroup.add(topCrest);
+
+    // Castle etching plane
+    const engravingArt = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(artW, artH)),
+      track(
+        new THREE.MeshStandardMaterial({
+          map: engravingTex,
+          roughness: 0.62,
+          metalness: 0.04,
+        })
+      )
+    );
+    engravingArt.position.set(0, 0, 0.036);
+    engravingGroup.add(engravingArt);
+    scene.add(engravingGroup);
 
     // CENTER SHOP TABLE (Grounded with Plinth Feet, Brass Ferrules, Apron & H-Stretcher)
     makeContactShadow(4.1, 2.4, 0, 0.022, 0.1);
@@ -1561,49 +1897,221 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     gramGroup.add(gramHit);
     scene.add(gramGroup);
 
-    // RIGHT SIDE: TUFTED LEATHER COUCH (With Grounded Mahogany Legs, Cushions & Bolster)
-    makeContactShadow(1.65, 2.75, 3.82, 0.008, -2.1);
+    // RIGHT SIDE: LUXURIOUS BURGUNDY VELVET CHESTERFIELD / ROYAL COUCH
+    makeContactShadow(1.75, 2.9, 3.82, 0.008, -2.1);
     const couchGroup = new THREE.Group();
-    const couchFrame = new THREE.Mesh(track(new THREE.BoxGeometry(1.12, 0.14, 2.34)), darkWoodMat);
-    couchFrame.position.set(3.82, 0.18, -2.1);
-    couchGroup.add(couchFrame);
+    const royalVelvetMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0x4b0a16,
+        roughness: 0.84,
+        metalness: 0.03,
+        sheen: 0.82,
+        sheenRoughness: 0.52,
+        sheenColor: new THREE.Color(0xa62a42),
+      })
+    );
+    const tuftRecessMat = track(
+      new THREE.MeshStandardMaterial({ color: 0x22040a, roughness: 0.92, metalness: 0.04 })
+    );
 
-    const couchFootGeo = track(new THREE.CylinderGeometry(0.06, 0.04, 0.12, 12));
+    // 4 Turned Gold Legs seated flush at y = 0 (height 0.15)
+    const turnedLegPts = [
+      new THREE.Vector2(0.0, 0.0),
+      new THREE.Vector2(0.034, 0.0),
+      new THREE.Vector2(0.038, 0.025),
+      new THREE.Vector2(0.028, 0.055),
+      new THREE.Vector2(0.052, 0.09),
+      new THREE.Vector2(0.04, 0.125),
+      new THREE.Vector2(0.056, 0.15),
+      new THREE.Vector2(0.0, 0.15),
+    ];
+    const goldLegGeo = track(new THREE.LatheGeometry(turnedLegPts, 16));
     [
-      [3.34, -3.14],
-      [4.28, -3.14],
-      [3.34, -1.06],
-      [4.28, -1.06],
+      [3.32, -3.22],
+      [4.30, -3.22],
+      [3.32, -0.98],
+      [4.30, -0.98],
+      [3.81, -2.1],
     ].forEach(([fx, fz]) => {
-      const foot = new THREE.Mesh(couchFootGeo, darkWoodMat);
-      foot.position.set(fx, 0.06, fz);
-      couchGroup.add(foot);
+      const leg = new THREE.Mesh(goldLegGeo, goldMat);
+      leg.position.set(fx, 0, fz);
+      leg.castShadow = true;
+      couchGroup.add(leg);
     });
 
-    [-2.66, -1.54].forEach((cz) => {
-      const cushion = new THREE.Mesh(track(new THREE.BoxGeometry(1.02, 0.19, 1.06)), leatherMat);
-      cushion.position.set(3.78, 0.34, cz);
-      cushion.castShadow = true;
-      couchGroup.add(cushion);
+    // Mahogany + Gold-Trimmed Plinth Base
+    const couchBase = new THREE.Mesh(track(new THREE.BoxGeometry(1.12, 0.14, 2.46)), darkWoodMat);
+    couchBase.position.set(3.82, 0.22, -2.1);
+    couchBase.castShadow = true;
+    couchBase.receiveShadow = true;
+    couchGroup.add(couchBase);
+
+    const baseGoldTrim = new THREE.Mesh(track(new THREE.BoxGeometry(1.15, 0.022, 2.49)), goldMat);
+    baseGoldTrim.position.set(3.82, 0.16, -2.1);
+    couchGroup.add(baseGoldTrim);
+
+    // Lower velvet front apron with antique brass nailhead trim
+    const frontApron = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.12, 2.18)), royalVelvetMat);
+    frontApron.position.set(3.32, 0.26, -2.1);
+    couchGroup.add(frontApron);
+
+    const studGeo = track(new THREE.SphereGeometry(0.011, 8, 6));
+    for (let sz = -3.14; sz <= -1.06; sz += 0.095) {
+      const stud = new THREE.Mesh(studGeo, goldMat);
+      stud.position.set(3.252, 0.225, sz);
+      couchGroup.add(stud);
+    }
+
+    // 3 Plush Rounded Velvet Seat Cushions + Gold Piping Accents
+    [-2.80, -2.10, -1.40].forEach((cz) => {
+      const cushBody = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.84, 0.17, 0.67)),
+        royalVelvetMat
+      );
+      cushBody.position.set(3.73, 0.375, cz);
+      cushBody.castShadow = true;
+      cushBody.receiveShadow = true;
+      couchGroup.add(cushBody);
+
+      const cushRollFront = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.085, 0.085, 0.67, 16)),
+        royalVelvetMat
+      );
+      cushRollFront.rotation.x = Math.PI / 2;
+      cushRollFront.position.set(3.31, 0.375, cz);
+      cushRollFront.castShadow = true;
+      couchGroup.add(cushRollFront);
+
+      const cushTopDome = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.79, 0.036, 0.62)),
+        royalVelvetMat
+      );
+      cushTopDome.position.set(3.73, 0.465, cz);
+      couchGroup.add(cushTopDome);
     });
 
-    const couchBack = new THREE.Mesh(track(new THREE.BoxGeometry(0.28, 0.88, 2.32)), leatherMat);
-    couchBack.position.set(4.24, 0.68, -2.1);
-    couchBack.castShadow = true;
-    couchGroup.add(couchBack);
+    // High Diamond-Tufted Chesterfield Backrest
+    const backCore = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.26, 0.84, 2.38)),
+      royalVelvetMat
+    );
+    backCore.position.set(4.24, 0.69, -2.1);
+    backCore.castShadow = true;
+    couchGroup.add(backCore);
 
-    [-3.16, -1.04].forEach((az) => {
-      const arm = new THREE.Mesh(track(new THREE.CylinderGeometry(0.14, 0.14, 1.08, 12)), leatherMat);
-      arm.rotation.z = Math.PI / 2;
-      arm.position.set(3.8, 0.56, az);
-      couchGroup.add(arm);
+    // Rounded thick velvet top crest rail running full width
+    const backTopRoll = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.145, 0.145, 2.46, 20)),
+      royalVelvetMat
+    );
+    backTopRoll.rotation.x = Math.PI / 2;
+    backTopRoll.position.set(4.24, 1.07, -2.1);
+    backTopRoll.castShadow = true;
+    couchGroup.add(backTopRoll);
+
+    // Decorative gold top crest strip centered behind back roll
+    const backGoldBar = new THREE.Mesh(track(new THREE.BoxGeometry(0.03, 0.035, 1.2)), goldMat);
+    backGoldBar.position.set(4.24, 1.215, -2.1);
+    couchGroup.add(backGoldBar);
+
+    // Diamond-tufted velvet puffs, recessed dimples & buttons on backrest front face
+    const puffGeo = track(new THREE.OctahedronGeometry(0.11, 1));
+    const dimpleGeo = track(new THREE.CylinderGeometry(0.022, 0.016, 0.022, 10));
+    const btnGeo = track(new THREE.SphereGeometry(0.014, 8, 8));
+    const tuftRows = [
+      { y: 0.94, count: 9, zStart: -3.02, zStep: 0.23 },
+      { y: 0.77, count: 8, zStart: -2.905, zStep: 0.23 },
+      { y: 0.60, count: 9, zStart: -3.02, zStep: 0.23 },
+    ];
+    tuftRows.forEach((row) => {
+      for (let i = 0; i < row.count; i++) {
+        const tz = row.zStart + i * row.zStep;
+        const dimple = new THREE.Mesh(dimpleGeo, tuftRecessMat);
+        dimple.rotation.z = Math.PI / 2;
+        dimple.position.set(4.115, row.y, tz);
+        couchGroup.add(dimple);
+
+        const btn = new THREE.Mesh(btnGeo, goldMat);
+        btn.position.set(4.104, row.y, tz);
+        couchGroup.add(btn);
+
+        if (i < row.count - 1) {
+          const puff = new THREE.Mesh(puffGeo, royalVelvetMat);
+          puff.scale.set(0.45, 0.85, 0.98);
+          puff.position.set(4.108, row.y, tz + row.zStep / 2);
+          couchGroup.add(puff);
+        }
+      }
     });
 
-    const bolster = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.11, 0.52, 14)), velvetMat);
-    bolster.rotation.z = Math.PI / 2;
-    bolster.rotation.y = 0.25;
-    bolster.position.set(3.88, 0.52, -2.85);
-    couchGroup.add(bolster);
+    // Lush Rolled Chesterfield Arms with Gold Nailhead Stud Rings
+    [-3.24, -0.96].forEach((az) => {
+      const armBaseWall = new THREE.Mesh(
+        track(new THREE.BoxGeometry(1.06, 0.56, 0.22)),
+        royalVelvetMat
+      );
+      armBaseWall.position.set(3.81, 0.52, az);
+      armBaseWall.castShadow = true;
+      couchGroup.add(armBaseWall);
+
+      const armRoll = new THREE.Mesh(
+        track(new THREE.CylinderGeometry(0.155, 0.155, 1.08, 22)),
+        royalVelvetMat
+      );
+      armRoll.rotation.z = Math.PI / 2;
+      armRoll.position.set(3.81, 0.78, az);
+      armRoll.castShadow = true;
+      couchGroup.add(armRoll);
+
+      // Gold nailhead arc framing the front face of each rolled arm
+      const capCenterZ = az;
+      for (let ai = 0; ai < 11; ai++) {
+        const theta = -0.2 + (ai / 10) * (Math.PI + 0.4);
+        const stud = new THREE.Mesh(studGeo, goldMat);
+        stud.position.set(
+          3.268,
+          0.78 + Math.sin(theta) * 0.145,
+          capCenterZ + Math.cos(theta) * 0.145
+        );
+        couchGroup.add(stud);
+      }
+      // Vertical stud line down front arm edge
+      for (let sy = 0.30; sy <= 0.66; sy += 0.09) {
+        const vStud = new THREE.Mesh(studGeo, goldMat);
+        vStud.position.set(3.268, sy, az + (az < -2 ? -0.10 : 0.10));
+        couchGroup.add(vStud);
+      }
+    });
+
+    // Two Royal Velvet Bolster Pillows with Gold Braid Rings & Tassels
+    const bolsterGeo = track(new THREE.CylinderGeometry(0.115, 0.115, 0.58, 18));
+    const braidGeo = track(new THREE.TorusGeometry(0.116, 0.012, 8, 20));
+    const tasselGeo = track(new THREE.ConeGeometry(0.026, 0.075, 10));
+    [
+      { z: -2.93, rotY: 0.16 },
+      { z: -1.27, rotY: -0.16 },
+    ].forEach(({ z, rotY }) => {
+      const bGroup = new THREE.Group();
+      bGroup.position.set(3.76, 0.56, z);
+      bGroup.rotation.y = rotY;
+      const bBody = new THREE.Mesh(bolsterGeo, royalVelvetMat);
+      bBody.rotation.z = Math.PI / 2;
+      bBody.castShadow = true;
+      bGroup.add(bBody);
+      [-0.24, 0.24].forEach((bx) => {
+        const braid = new THREE.Mesh(braidGeo, goldMat);
+        braid.rotation.y = Math.PI / 2;
+        braid.position.set(bx, 0, 0);
+        bGroup.add(braid);
+        const capBtn = new THREE.Mesh(btnGeo, goldMat);
+        capBtn.position.set(bx > 0 ? bx + 0.055 : bx - 0.055, 0, 0);
+        bGroup.add(capBtn);
+        const tassel = new THREE.Mesh(tasselGeo, goldMat);
+        tassel.position.set(bx > 0 ? bx + 0.07 : bx - 0.07, -0.055, 0);
+        bGroup.add(tassel);
+      });
+      couchGroup.add(bGroup);
+    });
     scene.add(couchGroup);
 
     // RIGHT SIDE: GROUNDED DRAWING DESK + STOOL + WRITING PROPS

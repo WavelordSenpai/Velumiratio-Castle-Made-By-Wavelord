@@ -1231,14 +1231,14 @@ export function buildGardenOutsideMesh(): GardenOutsideScene {
   wall.position.set(-10.2, 0.5, 0);
   group.add(wall);
 
-  // Curved sky backdrop dome facing window (+X looking -X)
+  // Exterior sky backdrop strictly outside the Sanctum left wall (x = -5.4) so it NEVER intersects interior walls
   const skyMat = new THREE.MeshBasicMaterial({
     color: 0x6ca6d9,
     side: THREE.BackSide,
     depthWrite: false,
   });
-  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(18, 24, 16), skyMat);
-  skyDome.position.set(2, 2.5, 0);
+  const skyDome = new THREE.Mesh(new THREE.SphereGeometry(12.2, 28, 18), skyMat);
+  skyDome.position.set(-4.8, 2.5, 0);
   group.add(skyDome);
 
   // Distant moon / sun orb visible above cypresses
@@ -1247,56 +1247,56 @@ export function buildGardenOutsideMesh(): GardenOutsideScene {
   skyOrb.position.set(-13.5, 7.5, -3.2);
   group.add(skyOrb);
 
-  // Dedicated exterior light so garden reads vividly regardless of dark Sanctum interior
-  const extSun = new THREE.DirectionalLight(0xfff5e0, 1.35);
-  extSun.position.set(-4, 10, 6);
+  // Dedicated exterior light kept warm so it never casts blue onto the interior Sanctum walls
+  const extSun = new THREE.DirectionalLight(0xfff1d6, 1.05);
+  extSun.position.set(-14, 10, 4);
   group.add(extSun);
 
-  const extAmb = new THREE.HemisphereLight(0xa8d5ff, 0x355c35, 0.85);
+  const extAmb = new THREE.HemisphereLight(0xf6e6cc, 0x355c35, 0.28);
   group.add(extAmb);
 
   const setMood = (mood: 'day' | 'evening' | 'night') => {
     if (mood === 'day') {
       skyMat.color.setHex(0x6db2e8);
       orbMat.color.setHex(0xfff6b8);
-      skyOrb.position.set(-13.5, 9.2, -3.8);
+      skyOrb.position.set(-13.5, 8.2, -3.2);
       lawnMat.color.setHex(0x3f7a40);
       hedgeMat.color.setHex(0x28542a);
       hedgeTopMat.color.setHex(0x377239);
-      extSun.color.setHex(0xfff8e6);
-      extSun.intensity = 1.55;
-      extAmb.color.setHex(0xbfe3ff);
-      extAmb.intensity = 0.95;
+      extSun.color.setHex(0xfff5dc);
+      extSun.intensity = 1.25;
+      extAmb.color.setHex(0xf6e6cc);
+      extAmb.intensity = 0.34;
       fountainGlow.intensity = 0;
       dropletMat.color.setHex(0xf0fbff);
     } else if (mood === 'evening') {
       skyMat.color.setHex(0x8e4b3c);
       orbMat.color.setHex(0xffb454);
-      skyOrb.position.set(-14.2, 4.1, -1.8);
+      skyOrb.position.set(-13.8, 4.1, -1.8);
       lawnMat.color.setHex(0x344d2a);
       hedgeMat.color.setHex(0x1f361e);
       hedgeTopMat.color.setHex(0x2d4925);
       extSun.color.setHex(0xff9b52);
-      extSun.intensity = 1.2;
+      extSun.intensity = 1.05;
       extAmb.color.setHex(0xd48d6a);
-      extAmb.intensity = 0.65;
+      extAmb.intensity = 0.28;
       fountainGlow.intensity = 1.4;
       fountainGlow.color.setHex(0xffcf86);
       dropletMat.color.setHex(0xffe1b8);
     } else {
       skyMat.color.setHex(0x0b1224);
       orbMat.color.setHex(0xeaf0ff);
-      skyOrb.position.set(-13.8, 7.6, -2.5);
+      skyOrb.position.set(-13.5, 7.6, -2.5);
       lawnMat.color.setHex(0x14261a);
       hedgeMat.color.setHex(0x0f1f14);
       hedgeTopMat.color.setHex(0x183120);
-      extSun.color.setHex(0x7ca2de);
-      extSun.intensity = 0.6;
-      extAmb.color.setHex(0x2c426e);
-      extAmb.intensity = 0.45;
-      fountainGlow.intensity = 4.2;
-      fountainGlow.color.setHex(0x7dd3fc);
-      dropletMat.color.setHex(0xa8e6ff);
+      extSun.color.setHex(0xd8c3a5);
+      extSun.intensity = 0.48;
+      extAmb.color.setHex(0x3e2d24);
+      extAmb.intensity = 0.22;
+      fountainGlow.intensity = 2.6;
+      fountainGlow.color.setHex(0xffe2a8);
+      dropletMat.color.setHex(0xffeed0);
     }
   };
 
