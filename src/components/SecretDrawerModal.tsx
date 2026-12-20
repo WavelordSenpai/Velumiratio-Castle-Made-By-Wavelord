@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Download, Lock, Plus, Trash2, Upload, X } from 'lucide-react';
+import { Download, Plus, Trash2, Upload, X } from 'lucide-react';
+import { AdminPinPad } from './AdminPinPad';
 
 interface SecretPhoto {
   id: number;
@@ -50,12 +51,14 @@ function getDefaultDrawerData(): SecretDrawerData {
 interface SecretDrawerModalProps {
   open: boolean;
   isAdmin: boolean;
+  onUnlockAdmin: () => void;
   onClose: () => void;
 }
 
 export const SecretDrawerModal: React.FC<SecretDrawerModalProps> = ({
   open,
   isAdmin,
+  onUnlockAdmin,
   onClose,
 }) => {
   const [tab, setTab] = useState<'photos' | 'letters' | 'notes'>('photos');
@@ -89,23 +92,11 @@ export const SecretDrawerModal: React.FC<SecretDrawerModalProps> = ({
 
   if (!open) return null;
 
-  // Non-admin guests only see a minimal "Locked" modal
+  // Locked drawer shows ONLY the PIN-only numeric keypad (no email, no hints)
   if (!isAdmin) {
     return (
-      <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4">
-        <div className="w-full max-w-xs bg-[#14110E] border border-[#D4AF37]/30 rounded-2xl p-6 text-center space-y-4 shadow-2xl">
-          <div className="w-12 h-12 rounded-full bg-[#1F1A15] border border-[#D4AF37]/30 flex items-center justify-center mx-auto">
-            <Lock className="w-5 h-5 text-[#D4AF37]" />
-          </div>
-          <p className="font-serif-display text-2xl text-[#F5EFE4] font-semibold">Locked</p>
-          <button
-            type="button"
-            onClick={onClose}
-            className="w-full min-h-[42px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs hover:bg-[#E7C658]"
-          >
-            Close
-          </button>
-        </div>
+      <div className="fixed inset-0 z-50 bg-black/78 flex items-center justify-center p-4">
+        <AdminPinPad compact onSuccess={onUnlockAdmin} onCancel={onClose} />
       </div>
     );
   }

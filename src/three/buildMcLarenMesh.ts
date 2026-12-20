@@ -269,13 +269,25 @@ export function buildMcLarenMesh(options?: {
     roughness: 0.15,
   });
 
-  const underglowMat = new THREE.MeshBasicMaterial({
-    color: new THREE.Color(initialGlow),
-    transparent: true,
-    opacity: 0.0,
-    blending: THREE.AdditiveBlending,
-    depthWrite: false,
-  });
+  // Soft radial floor-glow texture for smooth horizontal underglow spill (no vertical pillars!)
+  const createFloorGlowTexture = (): THREE.CanvasTexture => {
+    const c = document.createElement('canvas');
+    c.width = 128;
+    c.height = 256;
+    const ctx = c.getContext('2d');
+    if (ctx) {
+      const grad = ctx.createRadialGradient(64, 128, 6, 64, 128, 120);
+      grad.addColorStop(0.0, 'rgba(255,255,255,0.82)');
+      grad.addColorStop(0.45, 'rgba(255,255,255,0.34)');
+      grad.addColorStop(1.0, 'rgba(255,255,255,0.0)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 128, 256);
+    }
+    const tex = new THREE.CanvasTexture(c);
+    tex.colorSpace = THREE.SRGBColorSpace;
+    return tex;
+  };
+  const floorGlowTex = createFloorGlowTexture();
 
   // --- 1. Sculpted Main Body Shell (curved ExtrudeGeometry) ---
   const mainBody = new THREE.Mesh(createSideBodyGeometry(), bodyPaintMat);
@@ -749,40 +761,59 @@ export function buildMcLarenMesh(options?: {
     group.add(wGroup);
   });
 
-  // --- 8. HORIZONTAL Underglow LED Edge Strips (NO vertical block/slab under car!) ---
+  // --- 8. HORIZONTAL Thin LED Underglow Strips (Flat under sills + soft horizontal floor spill — NO vertical beams/pillars!) ---
   const underglowStripMat = new THREE.MeshStandardMaterial({
     color: new THREE.Color(initialGlow),
     emissive: new THREE.Color(initialGlow),
     emissiveIntensity: 0.0,
-    roughness: 0.15,
-    metalness: 0.1,
+    roughness: 0.18,
+    metalness: 0.08,
   });
 
   const addHorizontalEdgeStrip = (w: number, d: number, x: number, y: number, z: number) => {
-    const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.022, d), underglowStripMat);
+    const strip = new THREE.Mesh(new THREE.BoxGeometry(w, 0.014, d), underglowStripMat);
     strip.position.set(x, y, z);
     group.add(strip);
     return strip;
   };
-  // Left & Right full-length horizontal side sill strips
-  addHorizontalEdgeStrip(0.05, 2.30, -0.90, 0.132, 0.04);
-  addHorizontalEdgeStrip(0.05, 2.30, 0.90, 0.132, 0.04);
-  // Front splitter lip horizontal edge strip
-  addHorizontalEdgeStrip(1.74, 0.045, 0, 0.128, 2.36);
-  // Rear diffuser horizontal edge strip
-  addHorizontalEdgeStrip(1.62, 0.045, 0, 0.138, -2.28);
+  // 2 main full-length horizontal thin light strips along left & right side sills
+  addHorizontalEdgeStrip(0.042, 2.26, -0.84, 0.118, 0.04);
+  addHorizontalEdgeStrip(0.042, 2.26, 0.84, 0.118, 0.04);
+  // Small flat horizontal front + rear edge strips
+  addHorizontalEdgeStrip(1.42, 0.032, 0, 0.116, 2.28);
+  addHorizontalEdgeStrip(1.34, 0.032, 0, 0.122, -2.21);
 
-  // 4 localized edge PointLights casting soft vibrant perimeter glow onto showroom floor
+  // Soft horizontal floor glow planes (flat on ground beneath each sill, additive blend, NO vertical beams)
+  const floorGlowMat = new THREE.MeshBasicMaterial({
+    color: new THREE.Color(initialGlow),
+    map: floorGlowTex,
+    transparent: true,
+    opacity: 0.0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+  });
+  const addFloorGlowStrip = (w: number, d: number, x: number, z: number, rotZ = 0) => {
+    const plane = new THREE.Mesh(new THREE.PlaneGeometry(w, d), floorGlowMat);
+    plane.rotation.x = -Math.PI / 2;
+    plane.rotation.z = rotZ;
+    plane.position.set(x, 0.008, z);
+    group.add(plane);
+    return plane;
+  };
+  addFloorGlowStrip(0.95, 2.95, -0.82, 0.04);
+  addFloorGlowStrip(0.95, 2.95, 0.82, 0.04);
+  addFloorGlowStrip(0.85, 2.15, 0, 2.18, Math.PI / 2);
+  addFloorGlowStrip(0.85, 2.05, 0, -2.14, Math.PI / 2);
+
+  // Soft diffused underbody ambient lights (no intense close-range point hotspots or vertical streaks)
   const edgeGlowLights: THREE.PointLight[] = [];
   (
     [
-      [-0.95, 0.10, 0.04],
-      [0.95, 0.10, 0.04],
-      [0, 0.10, 2.32],
-      [0, 0.10, -2.24],
+      [-0.65, 0.11, 0.04],
+      [0.65, 0.11, 0.04],
     ] as Array<[number, number, number]>
   ).forEach(([lx, ly, lz]) => {
-    const pl = new THREE.PointLight(initialGlow, 0, 3.6, 1.8);
+    const pl = new THREE.PointLight(initialGlow, 0, 3.8, 2.0);
     pl.position.set(lx, ly, lz);
     group.add(pl);
     edgeGlowLights.push(pl);
@@ -839,6 +870,7 @@ export function buildMcLarenMesh(options?: {
       activeGlowColor.setHex(underglowHex);
       underglowStripMat.color.copy(activeGlowColor);
       underglowStripMat.emissive.copy(activeGlowColor);
+      floorGlowMat.color.copy(activeGlowColor);
       edgeGlowLights.forEach((l) => l.color.copy(activeGlowColor));
       spoilerStripMat.emissive.copy(activeGlowColor);
       dashLightMat.emissive.copy(activeGlowColor);
@@ -903,6 +935,7 @@ export function buildMcLarenMesh(options?: {
       _cycleColor.copy(BEAT_PALETTE[i0]).lerp(BEAT_PALETTE[i1], frac);
       underglowStripMat.color.copy(_cycleColor);
       underglowStripMat.emissive.copy(_cycleColor);
+      floorGlowMat.color.copy(_cycleColor);
       edgeGlowLights.forEach((l) => l.color.copy(_cycleColor));
       spoilerStripMat.emissive.copy(_cycleColor);
       dashLightMat.emissive.copy(_cycleColor);
@@ -912,6 +945,7 @@ export function buildMcLarenMesh(options?: {
       const solidTeal = underglowOn && !reactiveMode ? 0x00e5ff : activeGlowColor.getHex();
       underglowStripMat.color.setHex(solidTeal);
       underglowStripMat.emissive.setHex(solidTeal);
+      floorGlowMat.color.setHex(solidTeal);
       edgeGlowLights.forEach((l) => l.color.setHex(solidTeal));
       spoilerStripMat.emissive.setHex(solidTeal);
       dashLightMat.emissive.setHex(solidTeal);
@@ -925,9 +959,10 @@ export function buildMcLarenMesh(options?: {
     dashLightMat.emissiveIntensity = 0.55 + doorOpenFrac * 1.2 + pulse * 3.0 + talkFlash * 2.8;
     dashPointLight.intensity = 0.3 + doorOpenFrac * 1.0 + pulse * 2.2 + talkFlash * 1.6;
 
-    underglowStripMat.emissiveIntensity = glowActive ? Math.min(5.2, 1.4 + glowStrength * 2.8) : 0;
+    underglowStripMat.emissiveIntensity = glowActive ? Math.min(4.8, 1.3 + glowStrength * 2.5) : 0;
+    floorGlowMat.opacity = glowActive ? Math.min(0.62, 0.22 + glowStrength * 0.28) : 0;
     edgeGlowLights.forEach((l) => {
-      l.intensity = glowActive ? Math.min(4.2, glowStrength * 2.3) : 0;
+      l.intensity = glowActive ? Math.min(1.15, glowStrength * 0.65) : 0;
     });
 
     headlightSpots.forEach((s) => {
@@ -941,6 +976,7 @@ export function buildMcLarenMesh(options?: {
 
   const dispose = () => {
     wBadgeTex.dispose();
+    floorGlowTex.dispose();
     group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;

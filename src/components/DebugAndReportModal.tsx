@@ -6,7 +6,6 @@ import {
   ExternalLink,
   FileText,
   HelpCircle,
-  Lock,
   Minimize2,
   Save,
   Settings,
@@ -23,6 +22,7 @@ import type {
   VoiceSettings,
 } from '../types';
 import { ADMIN_EMAILS } from '../data/catalog';
+import { AdminPinPad } from './AdminPinPad';
 import {
   addDebugLog,
   getDebugSnapshot,
@@ -37,8 +37,8 @@ interface DebugAndReportModalProps {
   onClose: () => void;
   onChangeTab: (tab: ModalTabId) => void;
   isAdmin: boolean;
-  adminEmail: string | null;
-  onUnlockAdmin: (email: string) => boolean;
+  onUnlockAdmin: () => void;
+  onLockAdmin: () => void;
   voiceSettings: VoiceSettings;
   onUpdateVoiceSettings: (next: VoiceSettings) => void;
   lowPowerMode: boolean;
@@ -91,8 +91,8 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
   onClose,
   onChangeTab,
   isAdmin,
-  adminEmail,
   onUnlockAdmin,
+  onLockAdmin,
   voiceSettings,
   onUpdateVoiceSettings,
   lowPowerMode,
@@ -112,8 +112,6 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
   onSavePaymentProfiles,
 }) => {
   const [snapshot, setSnapshot] = useState(getDebugSnapshot);
-  const [adminInput, setAdminInput] = useState('');
-  const [adminStatusMsg, setAdminStatusMsg] = useState<string | null>(null);
   const [overlayNotice, setOverlayNotice] = useState<string | null>(null);
 
   // Admin Payment Links Editor
@@ -163,15 +161,6 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
     }
   };
 
-  const handleAdminUnlock = (e: React.FormEvent) => {
-    e.preventDefault();
-    const ok = onUnlockAdmin(adminInput.trim());
-    setAdminStatusMsg(
-      ok
-        ? 'Admin privileges unlocked.'
-        : `Unauthorized email. Authorized admins: ${ADMIN_EMAILS.join(', ')}`
-    );
-  };
 
   const handleExportProject = () => {
     const htmlSummary = `<!doctype html><html><head><meta charset="utf-8"><title>Velumiratio's Castle Snapshot</title></head><body style="background:#0A0A0A;color:#EAE2D3;font-family:Georgia,serif;padding:24px;"><h1>Velumiratio's Castle — Studio Export</h1><p>Built by WaveLord for Velumiratio Pen Studio (@velumiratio).</p><p>Version: ${snapshot.appVersion}</p><p>Drawings Saved: ${savedDrawingsCount} | Cart Adds: ${cartAddsCount}</p></body></html>`;
@@ -223,7 +212,7 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
     )}&body=${encodeURIComponent(body)}`;
 
     window.location.href = mailtoUrl;
-    setRepFeedback('Thank you! Report sent to Admin (thewavelord33@gmail.com & avinashoreo78@gmail.com).');
+    setRepFeedback('Thank you! Your bug report draft has been prepared.');
     addDebugLog('info', 'BugReport', `Submitted bug report by ${entry.name}`);
   };
 
@@ -406,32 +395,24 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                 </span>
               </div>
 
-              {/* Admin Unlock */}
+              {/* Admin Unlock (PIN Only — zero email leak) */}
               <div className="bg-[#161310] border border-[#D4AF37]/25 rounded-2xl p-4 space-y-3">
-                <div className="flex items-center gap-2 text-xs font-semibold text-[#EBD078]">
-                  <ShieldCheck className="w-4 h-4" />
-                  <span>
-                    {isAdmin
-                      ? `Admin Unlocked (${adminEmail})`
-                      : 'Admin Mode (WaveLord / Velumiratio)'}
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#EBD078]">
+                  <span className="flex items-center gap-2">
+                    <ShieldCheck className="w-4 h-4" />
+                    <span>{isAdmin ? 'Admin Mode Unlocked' : 'Admin Access'}</span>
                   </span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      onClick={onLockAdmin}
+                      className="min-h-[34px] px-3 rounded-lg bg-[#2B1215] border border-[#6B1D24]/60 text-[11px] text-[#F5C2C7] hover:bg-[#3A171B]"
+                    >
+                      Lock Admin
+                    </button>
+                  )}
                 </div>
-                <form onSubmit={handleAdminUnlock} className="flex flex-wrap gap-2">
-                  <input
-                    type="email"
-                    value={adminInput}
-                    onChange={(e) => setAdminInput(e.target.value)}
-                    placeholder="Enter admin email..."
-                    className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[#0A0A0A] border border-white/15 text-xs text-[#F5EFE4]"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
-                  >
-                    Enter Admin
-                  </button>
-                </form>
-                {adminStatusMsg && <p className="text-xs text-[#EBD078]">{adminStatusMsg}</p>}
+                {!isAdmin && <AdminPinPad compact onSuccess={onUnlockAdmin} />}
               </div>
 
               {/* Utilities */}
@@ -480,31 +461,8 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
               </div>
 
               {!isAdmin ? (
-                <div className="bg-[#161310] border border-[#D4AF37]/30 rounded-2xl p-5 space-y-3">
-                  <div className="flex items-center gap-2 text-xs font-semibold text-[#EBD078]">
-                    <Lock className="w-4 h-4" />
-                    <span>Admin Sign-In Required ({ADMIN_EMAILS.join(' or ')})</span>
-                  </div>
-                  <p className="text-xs text-[#BDB2A1]">
-                    Only WaveLord or Avinash can edit studio payment links.
-                  </p>
-                  <form onSubmit={handleAdminUnlock} className="flex flex-wrap gap-2">
-                    <input
-                      type="email"
-                      required
-                      value={adminInput}
-                      onChange={(e) => setAdminInput(e.target.value)}
-                      placeholder="Enter admin email..."
-                      className="flex-1 min-h-[42px] px-3 py-2 rounded-xl bg-[#0A0A0A] border border-white/15 text-xs text-[#F5EFE4]"
-                    />
-                    <button
-                      type="submit"
-                      className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
-                    >
-                      Unlock Payment Settings
-                    </button>
-                  </form>
-                  {adminStatusMsg && <p className="text-xs text-[#EBD078]">{adminStatusMsg}</p>}
+                <div className="py-2">
+                  <AdminPinPad compact onSuccess={onUnlockAdmin} />
                 </div>
               ) : (
                 <form
@@ -728,7 +686,7 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                   Found a bug? Help us make it perfect.
                 </h3>
                 <p className="text-xs text-[#A99E8D] mt-1">
-                  Submitting drafts an email directly to WaveLord ({ADMIN_EMAILS[0]}) and Velumiratio ({ADMIN_EMAILS[1]}) with recent logs attached.
+                  Submitting drafts an email report to the studio team with recent logs attached.
                 </p>
               </div>
 

@@ -41,6 +41,7 @@ import {
   buildGardenOutsideMesh,
   buildGuestbookStand,
   buildWritersTableScene,
+  createFeatherQuillTexture,
 } from '../three/buildSanctumProps';
 import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
 
@@ -65,6 +66,7 @@ interface VirtualDen3DProps {
   isPianoPlaying?: boolean;
   isStatuePlaying?: boolean;
   isModalOpen?: boolean;
+  isSecretDrawerOpen?: boolean;
   onSelectPenForInspector: (pen: PenModel) => void;
   onAddToCart: (pen: PenModel) => void;
   onOpenBookshelf: (bookId?: string) => void;
@@ -86,7 +88,7 @@ const CAMERA_PRESETS: Record<
   table: { pos: [0, 2.04, 2.12], look: [0, 0.94, 0.1] },
   bookshelf: { pos: [0, 2.02, -2.35], look: [0, 2.02, -4.65] },
   desk: { pos: [1.65, 1.82, 1.85], look: [3.55, 0.88, 0.55] },
-  gramophone: { pos: [-1.55, 1.95, -1.35], look: [-3.7, 1.18, -3.5] },
+  gramophone: { pos: [-1.55, 1.88, -1.35], look: [-3.55, 1.18, -3.35] },
   piano: { pos: [-1.75, 1.82, 1.25], look: [-3.45, 0.98, 2.45] },
   statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
   window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
@@ -471,6 +473,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   isPianoPlaying = false,
   isStatuePlaying = false,
   isModalOpen = false,
+  isSecretDrawerOpen = false,
   onSelectPenForInspector,
   onAddToCart,
   onOpenBookshelf,
@@ -520,6 +523,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
   const isModalOpenRef = useRef(isModalOpen);
   isModalOpenRef.current = isModalOpen;
+
+  const isSecretDrawerOpenRef = useRef(isSecretDrawerOpen);
+  isSecretDrawerOpenRef.current = isSecretDrawerOpen;
 
   const hoveredBookIdRef = useRef<string | null>(null);
   const pullingBookIdRef = useRef<string | null>(null);
@@ -988,21 +994,33 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       windowGroup.add(drape);
     });
 
-    // Soft Window Light Shaft Plane (tilted gently into room onto rug)
-    const beamMat = track(
-      new THREE.MeshBasicMaterial({
-        color: initPalette.beamColor,
+    // Single clean transparent window glass pane (no tilted beam plane, no double panes, no floating shard artifact!)
+    const windowGlassMat = track(
+      new THREE.MeshPhysicalMaterial({
+        color: 0xeef5fc,
         transparent: true,
-        opacity: initPalette.beamOpacity,
+        opacity: 0.085,
+        roughness: 0.06,
+        metalness: 0.0,
         depthWrite: false,
-        side: THREE.DoubleSide,
       })
     );
-    const lightBeam = new THREE.Mesh(track(new THREE.PlaneGeometry(2.6, 3.6)), beamMat);
-    lightBeam.position.set(-3.7, 1.85, winZ);
-    lightBeam.rotation.z = -Math.PI / 4.2;
-    lightBeam.rotation.y = Math.PI / 2;
-    windowGroup.add(lightBeam);
+    const windowGlassPane = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(1.74, 2.2)),
+      windowGlassMat
+    );
+    windowGlassPane.rotation.y = Math.PI / 2;
+    windowGlassPane.position.set(-5.18, winSillY + 1.1, winZ);
+    windowGroup.add(windowGlassPane);
+
+    // Arched upper fanlight glass (single flat semi-circle matching arch frame)
+    const archGlassPane = new THREE.Mesh(
+      track(new THREE.CircleGeometry(0.88, 24, 0, Math.PI)),
+      windowGlassMat
+    );
+    archGlassPane.rotation.y = Math.PI / 2;
+    archGlassPane.position.set(-5.18, winSillY + 2.15, winZ);
+    windowGroup.add(archGlassPane);
     scene.add(windowGroup);
 
     // WALL SCONCES (Flanking Bookcase & Couch) + FRAMED VELUMIRATIO TAPESTRY ON RIGHT WALL
@@ -1061,14 +1079,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       tableGroup.add(pull);
     });
 
-    // Hidden Secret Drawer on the right apron — NO label, NO hint, NO icon, NO cursor clue
-    const secretDrawerHit = new THREE.Mesh(
-      track(new THREE.BoxGeometry(0.95, 0.14, 0.08)),
-      track(new THREE.MeshBasicMaterial({ visible: false }))
-    );
-    secretDrawerHit.position.set(0.85, 0.77, 0.93);
-    secretDrawerHit.userData = { action: 'secret-drawer' };
-    tableGroup.add(secretDrawerHit);
+    // Center table apron pulls (decorative only — table tap does NOTHING for the private drawer)
 
     const legGeo = track(new THREE.CylinderGeometry(0.08, 0.055, 0.78, 16));
     const footPlinthGeo = track(new THREE.BoxGeometry(0.18, 0.06, 0.18));
@@ -1146,26 +1157,27 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     tableGroup.add(inkwellCap);
     scene.add(tableGroup);
 
-    // PENS ON TABLE (skipTransmission=true prevents 2x render pass overhead per frame)
-    const clickables: THREE.Object3D[] = [secretDrawerHit];
+    // PENS ON TABLE — realistic fountain pen scale (<1/3 table length), lying flat inside velvet tray
+    const clickables: THREE.Object3D[] = [];
     const penAssemblies: Array<{ dispose: () => void }> = [];
     const displayedPens = pensRef.current.slice(0, 6);
     displayedPens.forEach((p, idx) => {
       const asm = buildPenAssembly({ ...p, isSoftwareGl, skipTransmission: true });
       penAssemblies.push(asm);
       const penContainer = new THREE.Group();
-      asm.root.scale.setScalar(0.175);
+      asm.root.scale.setScalar(0.095);
       asm.root.rotation.x = Math.PI / 2;
-      asm.root.rotation.z = 0.22;
+      asm.root.rotation.z = 0.08;
       penContainer.add(asm.root);
 
       const cols = 3;
       const col = idx % cols;
       const row = Math.floor(idx / cols);
-      penContainer.position.set(-0.45 + col * 0.58, 1.03, -0.05 + row * 0.42);
+      // Neatly spaced flat inside the left/center velvet tray, never blocking car or Latin book
+      penContainer.position.set(-0.56 + col * 0.42, 1.008, -0.04 + row * 0.34);
 
       const hitBox = new THREE.Mesh(
-        track(new THREE.BoxGeometry(0.38, 0.22, 0.65)),
+        track(new THREE.BoxGeometry(0.24, 0.12, 0.36)),
         track(new THREE.MeshBasicMaterial({ visible: false }))
       );
       hitBox.userData = { action: 'pen', pen: p };
@@ -1331,44 +1343,124 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
     scene.add(shelfGroup);
 
-    // ANTIQUE GRAMOPHONE CORNER (Back-Left Corner — Grounded Pedestal Base + Pads)
-    makeContactShadow(1.5, 1.5, -3.7, 0.008, -3.5);
+    // ANTIQUE VINTAGE GRAMOPHONE ON PROPER 4-LEGGED WOODEN STAND (Back-Left Corner — Grounded, Zero Wall Clip)
+    makeContactShadow(1.45, 1.45, -3.55, 0.008, -3.35);
     const gramGroup = new THREE.Group();
-    gramGroup.position.set(-3.7, 0, -3.5);
-    gramGroup.rotation.y = 0.55;
+    gramGroup.position.set(-3.55, 0, -3.35);
+    gramGroup.rotation.y = 0.78; // Facing cleanly diagonally into the room away from both walls
 
-    const gramTableTop = new THREE.Mesh(track(new THREE.CylinderGeometry(0.62, 0.58, 0.08, 24)), darkWoodMat);
-    gramTableTop.position.y = 0.78;
-    gramTableTop.castShadow = true;
-    gramGroup.add(gramTableTop);
-    const gramTablePost = new THREE.Mesh(track(new THREE.CylinderGeometry(0.11, 0.15, 0.76, 16)), darkWoodMat);
-    gramTablePost.position.y = 0.38;
-    gramGroup.add(gramTablePost);
-    const gramTableBase = new THREE.Mesh(track(new THREE.CylinderGeometry(0.36, 0.44, 0.06, 20)), darkWoodMat);
-    gramTableBase.position.y = 0.03;
-    gramGroup.add(gramTableBase);
-    const gramBaseTrim = new THREE.Mesh(track(new THREE.TorusGeometry(0.39, 0.015, 8, 24)), goldMat);
-    gramBaseTrim.rotation.x = Math.PI / 2;
-    gramBaseTrim.position.y = 0.055;
-    gramGroup.add(gramBaseTrim);
+    // 4-legged mahogany gramophone cabinet stand seated flush at y = 0
+    const gramStandTop = new THREE.Mesh(track(new THREE.BoxGeometry(0.78, 0.06, 0.78)), darkWoodMat);
+    gramStandTop.position.y = 0.80;
+    gramStandTop.castShadow = true;
+    gramStandTop.receiveShadow = true;
+    gramGroup.add(gramStandTop);
 
-    const gramBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.56, 0.22, 0.56)), darkWoodMat);
-    gramBox.position.y = 0.93;
+    const gramStandApron = new THREE.Mesh(track(new THREE.BoxGeometry(0.68, 0.09, 0.68)), deepCabinetMat);
+    gramStandApron.position.y = 0.73;
+    gramGroup.add(gramStandApron);
+
+    const gramStandTrim = new THREE.Mesh(track(new THREE.BoxGeometry(0.79, 0.018, 0.79)), goldMat);
+    gramStandTrim.position.y = 0.79;
+    gramGroup.add(gramStandTrim);
+
+    // Lower display shelf for vinyl record sleeves
+    const gramShelf = new THREE.Mesh(track(new THREE.BoxGeometry(0.64, 0.036, 0.64)), darkWoodMat);
+    gramShelf.position.y = 0.24;
+    gramShelf.receiveShadow = true;
+    gramGroup.add(gramShelf);
+
+    // Vintage vinyl sleeve stack resting flat on lower shelf
+    const sleeveColors = [0x3b1018, 0x1c2530, 0x2e2318];
+    sleeveColors.forEach((sc, idx) => {
+      const sleeve = new THREE.Mesh(
+        track(new THREE.BoxGeometry(0.36, 0.016, 0.36)),
+        track(new THREE.MeshStandardMaterial({ color: sc, roughness: 0.75 }))
+      );
+      sleeve.position.set(-0.04, 0.268 + idx * 0.017, 0.02);
+      sleeve.rotation.y = (idx - 1) * 0.14;
+      gramGroup.add(sleeve);
+    });
+
+    // 4 turned tapered legs with square plinth feet seated strictly at y = 0 + brass ferrules
+    const gLegGeo = track(new THREE.CylinderGeometry(0.036, 0.024, 0.71, 14));
+    const gFootGeo = track(new THREE.BoxGeometry(0.075, 0.04, 0.075));
+    const gFerruleGeo = track(new THREE.CylinderGeometry(0.03, 0.028, 0.03, 12));
+    [
+      [-0.31, -0.31],
+      [0.31, -0.31],
+      [-0.31, 0.31],
+      [0.31, 0.31],
+    ].forEach(([lx, lz]) => {
+      const leg = new THREE.Mesh(gLegGeo, darkWoodMat);
+      leg.position.set(lx, 0.395, lz);
+      leg.castShadow = true;
+      gramGroup.add(leg);
+      const foot = new THREE.Mesh(gFootGeo, darkWoodMat);
+      foot.position.set(lx, 0.02, lz);
+      gramGroup.add(foot);
+      const ferrule = new THREE.Mesh(gFerruleGeo, goldMat);
+      ferrule.position.set(lx, 0.055, lz);
+      gramGroup.add(ferrule);
+    });
+
+    // Detailed mahogany gramophone motor box resting flat on stand top (y = 0.83)
+    const gramBaseMolding = new THREE.Mesh(track(new THREE.BoxGeometry(0.60, 0.03, 0.60)), darkWoodMat);
+    gramBaseMolding.position.y = 0.845;
+    gramGroup.add(gramBaseMolding);
+
+    const gramBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.54, 0.21, 0.54)), darkWoodMat);
+    gramBox.position.y = 0.96;
+    gramBox.castShadow = true;
     gramGroup.add(gramBox);
 
+    const gramTopTrim = new THREE.Mesh(track(new THREE.BoxGeometry(0.57, 0.024, 0.57)), goldMat);
+    gramTopTrim.position.y = 1.072;
+    gramGroup.add(gramTopTrim);
+
+    // Ornate brass front speed plaque
+    const gramPlaque = new THREE.Mesh(track(new THREE.BoxGeometry(0.14, 0.06, 0.015)), goldMat);
+    gramPlaque.position.set(0, 0.96, 0.275);
+    gramGroup.add(gramPlaque);
+
+    // Side brass wind-up crank handle with wooden grip knob
+    const crankAxle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.011, 0.011, 0.11, 10)), goldMat);
+    crankAxle.rotation.z = Math.PI / 2;
+    crankAxle.position.set(0.32, 0.95, 0.02);
+    gramGroup.add(crankAxle);
+    const crankArm = new THREE.Mesh(track(new THREE.BoxGeometry(0.018, 0.12, 0.018)), goldMat);
+    crankArm.position.set(0.37, 0.90, 0.02);
+    gramGroup.add(crankArm);
+    const crankKnob = new THREE.Mesh(track(new THREE.CylinderGeometry(0.018, 0.016, 0.075, 10)), deepCabinetMat);
+    crankKnob.rotation.z = Math.PI / 2;
+    crankKnob.position.set(0.41, 0.85, 0.02);
+    gramGroup.add(crankKnob);
+
+    // Brass Turntable Platter + Green Felt + Spinning Black Vinyl Disc
+    const platterRim = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.24, 0.022, 32)), goldMat);
+    platterRim.position.set(0, 1.095, 0.02);
+    gramGroup.add(platterRim);
+
+    const platterFelt = new THREE.Mesh(
+      track(new THREE.CylinderGeometry(0.228, 0.228, 0.008, 32)),
+      track(new THREE.MeshStandardMaterial({ color: 0x184227, roughness: 0.92 }))
+    );
+    platterFelt.position.set(0, 1.109, 0.02);
+    gramGroup.add(platterFelt);
+
     const vinylGroup = new THREE.Group();
-    vinylGroup.position.set(0, 1.055, 0);
+    vinylGroup.position.set(0, 1.119, 0.02);
     const vinylDisc = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.22, 0.22, 0.015, 32)),
-      track(new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: 0.25, clearcoat: 0.9 }))
+      track(new THREE.CylinderGeometry(0.215, 0.215, 0.012, 32)),
+      track(new THREE.MeshPhysicalMaterial({ color: 0x0b0b0c, roughness: 0.22, clearcoat: 0.95 }))
     );
     vinylGroup.add(vinylDisc);
     const vinylLabel = new THREE.Mesh(
-      track(new THREE.CylinderGeometry(0.068, 0.068, 0.018, 24)),
+      track(new THREE.CylinderGeometry(0.068, 0.068, 0.015, 24)),
       track(new THREE.MeshStandardMaterial({ color: 0x7c1c26, roughness: 0.4 }))
     );
     vinylGroup.add(vinylLabel);
-    const spindle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.012, 0.05, 12)), goldMat);
+    const spindle = new THREE.Mesh(track(new THREE.CylinderGeometry(0.01, 0.01, 0.045, 12)), goldMat);
     spindle.position.y = 0.02;
     vinylGroup.add(spindle);
     gramGroup.add(vinylGroup);
@@ -1383,26 +1475,69 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         side: THREE.DoubleSide,
       })
     );
-    const elbow = new THREE.Mesh(track(new THREE.CylinderGeometry(0.035, 0.045, 0.34, 14)), hornGlowMat);
-    elbow.position.set(-0.18, 1.18, -0.18);
-    gramGroup.add(elbow);
 
-    const hornBell = new THREE.Mesh(
-      track(new THREE.ConeGeometry(0.32, 0.62, 24, 1, true)),
+    // Cast brass rear mounting bracket supporting the curved tonearm & horn gooseneck
+    const backBracket = new THREE.Mesh(track(new THREE.BoxGeometry(0.09, 0.20, 0.08)), hornGlowMat);
+    backBracket.position.set(0, 1.16, -0.26);
+    gramGroup.add(backBracket);
+
+    // Curved brass tonearm + reproducer soundbox needle resting on vinyl
+    const toneCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.24, -0.24),
+      new THREE.Vector3(0.08, 1.21, -0.14),
+      new THREE.Vector3(0.14, 1.17, -0.02),
+      new THREE.Vector3(0.13, 1.14, 0.09),
+    ]);
+    const toneArm = new THREE.Mesh(
+      track(new THREE.TubeGeometry(toneCurve, 18, 0.013, 10, false)),
       hornGlowMat
     );
-    hornBell.position.set(0.02, 1.48, -0.02);
-    hornBell.rotation.z = -Math.PI / 3.2;
-    hornBell.rotation.x = Math.PI / 7;
+    gramGroup.add(toneArm);
+    const soundbox = new THREE.Mesh(track(new THREE.CylinderGeometry(0.032, 0.032, 0.018, 16)), hornGlowMat);
+    soundbox.rotation.x = Math.PI / 2;
+    soundbox.position.set(0.13, 1.145, 0.095);
+    gramGroup.add(soundbox);
+
+    // Sweeping Curved Brass Horn Gooseneck + Large Flared Morning-Glory Bell facing FORWARD (+Z)
+    const gooseneckCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.22, -0.25),
+      new THREE.Vector3(0, 1.44, -0.32),
+      new THREE.Vector3(0, 1.66, -0.24),
+      new THREE.Vector3(0, 1.72, -0.06),
+    ]);
+    const gooseneck = new THREE.Mesh(
+      track(new THREE.TubeGeometry(gooseneckCurve, 22, 0.032, 14, false)),
+      hornGlowMat
+    );
+    gooseneck.castShadow = true;
+    gramGroup.add(gooseneck);
+
+    // Curved flared antique brass horn bell (LatheGeometry, facing cleanly FORWARD into room!)
+    const bellPoints: THREE.Vector2[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      const r = 0.032 + Math.pow(t, 2.15) * 0.34;
+      const y = t * 0.56;
+      bellPoints.push(new THREE.Vector2(r, y));
+    }
+    const hornBell = new THREE.Mesh(track(new THREE.LatheGeometry(bellPoints, 32)), hornGlowMat);
+    hornBell.position.set(0, 1.71, -0.07);
+    hornBell.rotation.x = Math.PI / 2 - 0.24; // Flared forward & gently angled upward
+    hornBell.castShadow = true;
     gramGroup.add(hornBell);
+
+    const hornRim = new THREE.Mesh(track(new THREE.TorusGeometry(0.372, 0.012, 10, 36)), goldMat);
+    hornRim.position.set(0, 1.844, 0.474);
+    hornRim.rotation.x = -0.24;
+    gramGroup.add(hornRim);
 
     const notePtsGeo = track(new THREE.BufferGeometry());
     const noteCount = 14;
     const notePositions = new Float32Array(noteCount * 3);
     for (let i = 0; i < noteCount; i++) {
-      notePositions[i * 3] = (Math.random() - 0.5) * 0.65;
-      notePositions[i * 3 + 1] = 1.65 + (i / noteCount) * 1.1;
-      notePositions[i * 3 + 2] = (Math.random() - 0.5) * 0.65;
+      notePositions[i * 3] = (Math.random() - 0.5) * 0.55;
+      notePositions[i * 3 + 1] = 1.85 + (i / noteCount) * 0.95;
+      notePositions[i * 3 + 2] = 0.35 + (Math.random() - 0.5) * 0.4;
     }
     notePtsGeo.setAttribute('position', new THREE.BufferAttribute(notePositions, 3));
     const notePtsMat = track(
@@ -1417,10 +1552,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     gramGroup.add(noteParticles);
 
     const gramHit = new THREE.Mesh(
-      track(new THREE.BoxGeometry(1.15, 1.8, 1.15)),
+      track(new THREE.BoxGeometry(1.05, 2.05, 1.15)),
       track(new THREE.MeshBasicMaterial({ visible: false }))
     );
-    gramHit.position.set(0, 1.0, 0);
+    gramHit.position.set(0, 1.05, 0.06);
     gramHit.userData = { action: 'gramophone' };
     clickables.push(gramHit);
     gramGroup.add(gramHit);
@@ -1485,11 +1620,80 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     deskApron.position.set(3.6, 0.71, 0.55);
     deskGroup.add(deskApron);
 
-    [-0.08, 1.18].forEach((dz) => {
-      const pull = new THREE.Mesh(track(new THREE.SphereGeometry(0.025, 10, 10)), goldMat);
-      pull.position.set(2.98, 0.71, dz);
-      deskGroup.add(pull);
+    // VISIBLE SLIDING PRIVATE DRAWER facing the chair/stool (-X side of desk) with Gold "W" Handle!
+    const deskDrawerGroup = new THREE.Group();
+    deskDrawerGroup.name = 'desk-private-drawer';
+    const drawerBaseX = 0;
+    deskDrawerGroup.position.set(drawerBaseX, 0, 0);
+
+    // Drawer recessed wooden box body that glides outward when opened
+    const drawerBox = new THREE.Mesh(track(new THREE.BoxGeometry(0.56, 0.095, 0.96)), darkWoodMat);
+    drawerBox.position.set(3.26, 0.708, 0.55);
+    deskDrawerGroup.add(drawerBox);
+
+    // Visible raised carved drawer front face on -X side of desk apron facing chair
+    const drawerFront = new THREE.Mesh(track(new THREE.BoxGeometry(0.036, 0.116, 1.04)), darkWoodMat);
+    drawerFront.position.set(2.976, 0.71, 0.55);
+    drawerFront.castShadow = true;
+    deskDrawerGroup.add(drawerFront);
+
+    const drawerGoldBorder = new THREE.Mesh(track(new THREE.BoxGeometry(0.04, 0.10, 0.98)), goldMat);
+    drawerGoldBorder.position.set(2.972, 0.71, 0.55);
+    deskDrawerGroup.add(drawerGoldBorder);
+
+    const drawerInnerPanel = new THREE.Mesh(track(new THREE.BoxGeometry(0.042, 0.084, 0.94)), deepCabinetMat);
+    drawerInnerPanel.position.set(2.970, 0.71, 0.55);
+    deskDrawerGroup.add(drawerInnerPanel);
+
+    // Sculpted 3D GOLD "W" HANDLE centered on drawer front facing chair (-X)
+    const wHandleGroup = new THREE.Group();
+    wHandleGroup.name = 'desk-drawer-w-handle';
+    wHandleGroup.position.set(2.922, 0.71, 0.55);
+
+    const wHandleMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xe5bf46,
+        emissive: 0x70530a,
+        emissiveIntensity: 0.25,
+        metalness: 0.95,
+        roughness: 0.18,
+      })
+    );
+    // Two gold standoff mounts attaching the W handle firmly to the drawer front
+    [-0.085, 0.085].forEach((sz) => {
+      const mount = new THREE.Mesh(track(new THREE.CylinderGeometry(0.011, 0.011, 0.042, 10)), wHandleMat);
+      mount.rotation.z = Math.PI / 2;
+      mount.position.set(0.021, 0.008, sz);
+      wHandleGroup.add(mount);
     });
+    // 4 crisp strokes forming the bold letter "W" in YZ plane facing -X
+    const wBarGeo = track(new THREE.BoxGeometry(0.018, 0.072, 0.018));
+    (
+      [
+        [0.068, 0.26],
+        [0.024, -0.26],
+        [-0.024, 0.26],
+        [-0.068, -0.26],
+      ] as Array<[number, number]>
+    ).forEach(([wz, rotX]) => {
+      const stroke = new THREE.Mesh(wBarGeo, wHandleMat);
+      stroke.position.set(0, 0, wz);
+      stroke.rotation.x = rotX;
+      wHandleGroup.add(stroke);
+    });
+
+    // Dedicated clickable hitbox strictly on the Gold W Handle (tapping table or desk does NOT open drawer!)
+    const wHandleHit = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.14, 0.18, 0.34)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    wHandleHit.position.set(0, 0, 0);
+    wHandleHit.userData = { action: 'secret-drawer' };
+    wHandleGroup.add(wHandleHit);
+    clickables.push(wHandleHit);
+
+    deskDrawerGroup.add(wHandleGroup);
+    deskGroup.add(deskDrawerGroup);
 
     // 4 Full Grounded Desk Legs with Square Plinth Feet flush on y = 0 + Brass Ferrules + Stretchers
     const deskLegGeo = track(new THREE.CylinderGeometry(0.055, 0.04, 0.72, 14));
@@ -1536,11 +1740,20 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     deskInkwell.position.set(3.84, 0.91, 0.08);
     deskGroup.add(deskInkwell);
 
-    const deskQuill = new THREE.Mesh(track(new THREE.CylinderGeometry(0.012, 0.005, 0.34, 10)), goldMat);
-    deskQuill.rotation.z = Math.PI / 2;
-    deskQuill.rotation.y = 0.45;
-    deskQuill.position.set(3.52, 0.892, 0.42);
-    deskGroup.add(deskQuill);
+    const deskFeatherTex = track(createFeatherQuillTexture());
+    const deskQuillGroup = new THREE.Group();
+    deskQuillGroup.position.set(3.52, 0.892, 0.42);
+    deskQuillGroup.rotation.set(0, 0.45, Math.PI / 2 - 0.08);
+    const dqShaft = new THREE.Mesh(track(new THREE.CylinderGeometry(0.003, 0.006, 0.30, 8)), track(new THREE.MeshStandardMaterial({ color: 0xf4ecdc, roughness: 0.4 })));
+    deskQuillGroup.add(dqShaft);
+    const dqVane = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(0.088, 0.24)),
+      track(new THREE.MeshStandardMaterial({ map: deskFeatherTex, alphaTest: 0.22, transparent: true, roughness: 0.85, side: THREE.DoubleSide }))
+    );
+    dqVane.position.set(0, 0.06, 0);
+    dqVane.rotation.y = Math.PI / 2;
+    deskQuillGroup.add(dqVane);
+    deskGroup.add(deskQuillGroup);
 
     const deskCandleDish = new THREE.Mesh(track(new THREE.CylinderGeometry(0.09, 0.1, 0.025, 16)), goldMat);
     deskCandleDish.position.set(3.88, 0.88, 1.15);
@@ -1554,7 +1767,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     flameMeshes.push(deskCandleFlame);
 
     // Grounded Wooden Writing Stool tucked by the Desk (flush at y = 0)
-    const stoolX = 2.74;
+    const stoolX = 2.66;
     const stoolZ = 0.55;
     const stoolSeat = new THREE.Mesh(track(new THREE.CylinderGeometry(0.24, 0.25, 0.06, 18)), darkWoodMat);
     stoolSeat.position.set(stoolX, 0.46, stoolZ);
@@ -1574,11 +1787,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       deskGroup.add(sLeg);
     });
 
+    // Desk click hitbox strictly covers the tabletop surface so it NEVER blocks the gold W drawer handle below
     const deskHit = new THREE.Mesh(
-      track(new THREE.BoxGeometry(1.7, 1.15, 2.1)),
+      track(new THREE.BoxGeometry(1.42, 0.36, 1.94)),
       track(new THREE.MeshBasicMaterial({ visible: false }))
     );
-    deskHit.position.set(3.55, 0.8, 0.55);
+    deskHit.position.set(3.6, 1.02, 0.55);
     deskHit.userData = { action: 'desk' };
     clickables.push(deskHit);
     deskGroup.add(deskHit);
@@ -1685,6 +1899,13 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       pointer.x = ((clientX - rect.left) / rect.width) * 2 - 1;
       pointer.y = -((clientY - rect.top) / rect.height) * 2 + 1;
       raycaster.setFromCamera(pointer, camera);
+      const wHits = raycaster.intersectObject(wHandleHit, false);
+      if (wHits.length > 0) {
+        wHandleMat.emissiveIntensity = 0.85;
+        renderer.domElement.style.cursor = 'pointer';
+        return;
+      }
+      wHandleMat.emissiveIntensity = 0.25;
       const bookHits = raycaster.intersectObjects(
         interactiveBooks.map((b) => b.hitMesh),
         false
@@ -1810,7 +2031,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(clickables, false);
       if (hits.length > 0) {
-        const data = hits[0].object.userData;
+        // Prioritize explicit gold W handle click so tapping it never falls through to desk
+        const drawerHit = hits.find((h) => h.object.userData?.action === 'secret-drawer');
+        const data = (drawerHit ?? hits[0]).object.userData;
         if (data.action === 'book' && data.book) {
           const bk = data.book as LibraryBook;
           hoveredBookIdRef.current = bk.id;
@@ -1864,7 +2087,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setDeskPromptOpen(false);
           callbacksRef.current.onOpenToothless?.();
         } else if (data.action === 'secret-drawer') {
-          // Completely stealth trigger — no label, no highlight, no camera jump
+          // Clicking the visible gold W handle slides the drawer smoothly open/shut & opens archive/PIN modal
           callbacksRef.current.onOpenSecretDrawer?.();
         } else if (data.action === 'guestbook') {
           setSelectedTablePen(null);
@@ -1941,7 +2164,6 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     const _cKey = new THREE.Color();
     const _cWin = new THREE.Color();
     const _cSconce = new THREE.Color();
-    const _cBeam = new THREE.Color();
 
     function afterDraw(cb: () => void) {
       if (disposed || contextIsLost) return;
@@ -2020,8 +2242,14 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       deskCandleLight.color.copy(shelfSconceLight.color);
       deskCandleLight.intensity = pal.sconceIntensity * 0.72 * candleFlicker;
 
-      beamMat.color.lerp(_cBeam.setHex(pal.beamColor), lerpAlpha);
-      beamMat.opacity = THREE.MathUtils.damp(beamMat.opacity, pal.beamOpacity, 3.2, dt);
+      // Smoothly slide visible Desk Private Drawer open/shut along -X axis
+      const targetDrawerSlide = isSecretDrawerOpenRef.current ? -0.34 : 0;
+      deskDrawerGroup.position.x = THREE.MathUtils.damp(
+        deskDrawerGroup.position.x,
+        targetDrawerSlide,
+        7.5,
+        dt
+      );
 
       // Gentle candle flame shimmer
       flameMat.emissiveIntensity = 1.95 + Math.sin(elapsedAtmos * 8.5) * 0.35;

@@ -1,7 +1,14 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { PageFlip } from 'page-flip';
 import {
+  GlobalWorkerOptions,
+  getDocument,
+  type PDFDocumentProxy,
+} from 'pdfjs-dist';
+import pdfWorkerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url';
+import {
   BookmarkCheck,
+  BookOpen,
   ChevronLeft,
   ChevronRight,
   ExternalLink,
@@ -18,6 +25,10 @@ import {
 } from 'lucide-react';
 import type { BookCoverStyle, LibraryBook } from '../types';
 import { BookCoverArt, GothicWMonogram } from './GothicCrest';
+
+GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
+
+const PDF_WINDOW_SIZE = 10;
 
 interface LibraryReaderProps {
   open: boolean;
@@ -236,6 +247,17 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
   const isPeelDraggingRef = useRef(false);
   const peelTrackRef = useRef<HTMLDivElement>(null);
 
+  // PDF Page-Flip / PDF View state (reuses the exact existing PageFlip container)
+  const [pdfViewMode, setPdfViewMode] = useState<'page-flip' | 'pdf'>('page-flip');
+  const [pdfDoc, setPdfDoc] = useState<PDFDocumentProxy | null>(null);
+  const [pdfNumPages, setPdfNumPages] = useState(0);
+  const [pdfWindowStart, setPdfWindowStart] = useState(1);
+  const [pdfPageInput, setPdfPageInput] = useState('1');
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState<string | null>(null);
+  const pdfCanvasMapRef = useRef<Map<number, HTMLCanvasElement>>(new Map());
+  const pdfRenderedSetRef = useRef<Set<number>>(new Set());
+
   // Upload PDF / TXT Modal state
   const [uploadOpen, setUploadOpen] = useState(false);
   const [upTitle, setUpTitle] = useState('');
@@ -254,21 +276,37 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
     [books, selectedBookId]
   );
 
+  const isPdfBook = Boolean(selectedBook?.pdfUrl);
+  const pdfWindowEnd = Math.min(pdfNumPages, pdfWindowStart + PDF_WINDOW_SIZE - 1);
+  const globalPdfPage = isPdfBook ? pdfWindowStart + pageIndex : pageIndex + 1;
+
   const paginatedTextPages = useMemo(() => {
     if (!selectedBook || selectedBook.pdfUrl) return [];
     return paginateBookForFontSize(selectedBook.pages, fontSize);
   }, [selectedBook, fontSize]);
+
+  const initBookOpenState = (target: LibraryBook) => {
+    const saved = Number(localStorage.getItem(`velumiratio_book_${target.id}`) || '0') || 0;
+    setSelectedBookId(target.id);
+    setSavedNotice(null);
+    setPeelProgress(0);
+    if (target.pdfUrl) {
+      setPdfViewMode('page-flip');
+      const winStart = Math.floor(Math.max(0, saved) / PDF_WINDOW_SIZE) * PDF_WINDOW_SIZE + 1;
+      setPdfWindowStart(winStart);
+      setPageIndex(Math.max(0, saved) - (winStart - 1));
+      setPdfPageInput(String(Math.max(1, saved + 1)));
+    } else {
+      setPageIndex(saved);
+    }
+  };
 
   // Open specific book if pulled off the 3D Virtual Den bookshelf
   useEffect(() => {
     if (open && initialBookId) {
       const target = books.find((b) => b.id === initialBookId);
       if (target) {
-        const saved = localStorage.getItem(`velumiratio_book_${target.id}`);
-        setSelectedBookId(target.id);
-        setPageIndex(saved ? Number(saved) || 0 : 0);
-        setSavedNotice(null);
-        setPeelProgress(0);
+        initBookOpenState(target);
       }
     }
   }, [open, initialBookId, books]);
@@ -282,11 +320,98 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
     };
   }, []);
 
-  // Initialize MIT StPageFlip (page-flip) cleanly inside rAF so opening never stutters
+  // Load full PDF document via pdfjs-dist when opening a PDF book in Page-Flip mode
   useEffect(() => {
-    if (!open || !selectedBook || selectedBook.pdfUrl) return;
+    if (!open || !selectedBook?.pdfUrl) {
+      setPdfDoc(null);
+      setPdfNumPages(0);
+      setPdfError(null);
+      setPdfLoading(false);
+      return;
+    }
+
+    let cancelled = false;
+    let activeTask: ReturnType<typeof getDocument> | null = null;
+    setPdfLoading(true);
+    setPdfError(null);
+
+    activeTask = getDocument({ url: selectedBook.pdfUrl });
+    activeTask.promise
+      .then((doc) => {
+        if (cancelled) {
+          void activeTask?.destroy().catch(() => {});
+          return;
+        }
+        setPdfDoc(doc);
+        setPdfNumPages(doc.numPages);
+        setPdfLoading(false);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setPdfError('Could not load pages for Page-Flip — switch to PDF View above to read or download.');
+        setPdfLoading(false);
+      });
+
+    return () => {
+      cancelled = true;
+      if (activeTask) {
+        void activeTask.destroy().catch(() => {});
+      }
+    };
+  }, [open, selectedBook?.pdfUrl]);
+
+  // Keep page jump input synced with current displayed PDF page
+  useEffect(() => {
+    if (isPdfBook && pdfNumPages > 0) {
+      const clamped = Math.max(1, Math.min(pdfNumPages, pdfWindowStart + pageIndex));
+      setPdfPageInput(String(clamped));
+    }
+  }, [isPdfBook, pdfNumPages, pdfWindowStart, pageIndex]);
+
+  // Lazily render PDF pages inside the current PageFlip window
+  const renderPdfPageToCanvas = async (doc: PDFDocumentProxy, pageNum: number) => {
+    if (pdfRenderedSetRef.current.has(pageNum)) return;
+    const canvas = pdfCanvasMapRef.current.get(pageNum);
+    if (!canvas) return;
+    pdfRenderedSetRef.current.add(pageNum);
+    try {
+      const page = await doc.getPage(pageNum);
+      const baseVp = page.getViewport({ scale: 1 });
+      const targetWidth = 700;
+      const scale = Math.min(2.0, Math.max(0.75, targetWidth / Math.max(1, baseVp.width)));
+      const viewport = page.getViewport({ scale });
+      canvas.width = Math.ceil(viewport.width);
+      canvas.height = Math.ceil(viewport.height);
+      await page.render({ canvas, viewport }).promise;
+    } catch {
+      pdfRenderedSetRef.current.delete(pageNum);
+    }
+  };
+
+  useEffect(() => {
+    if (!open || !isPdfBook || pdfViewMode !== 'page-flip' || !pdfDoc) return;
+    const currentGlobal = pdfWindowStart + pageIndex;
+    const targets = [
+      currentGlobal,
+      currentGlobal + 1,
+      currentGlobal - 1,
+      currentGlobal + 2,
+      currentGlobal - 2,
+    ].filter((p) => p >= pdfWindowStart && p <= pdfWindowEnd);
+    targets.forEach((p) => {
+      void renderPdfPageToCanvas(pdfDoc, p);
+    });
+  }, [open, isPdfBook, pdfViewMode, pdfDoc, pdfWindowStart, pdfWindowEnd, pageIndex]);
+
+  // Initialize MIT StPageFlip (page-flip) cleanly for BOTH text folios and full PDF windows
+  useEffect(() => {
+    const isTextMode = Boolean(open && selectedBook && !selectedBook.pdfUrl);
+    const isPdfFlipMode = Boolean(
+      open && selectedBook?.pdfUrl && pdfViewMode === 'page-flip' && pdfDoc && pdfNumPages > 0
+    );
+    if (!isTextMode && !isPdfFlipMode) return;
     const host = bookStageRef.current;
-    if (!host) return;
+    if (!host || !selectedBook) return;
 
     let cancelled = false;
     let initRaf = 0;
@@ -300,6 +425,8 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
       pageFlipRef.current = null;
     }
     host.innerHTML = '';
+    pdfCanvasMapRef.current.clear();
+    pdfRenderedSetRef.current.clear();
 
     initRaf = requestAnimationFrame(() => {
       if (cancelled || !bookStageRef.current) return;
@@ -308,16 +435,65 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
       bookEl.style.touchAction = 'none';
       bookStageRef.current.appendChild(bookEl);
 
-      const pageNodes: HTMLDivElement[] = [
-        buildCoverElement(selectedBook, false),
-        buildTitlePageElement(selectedBook, darkPaper),
-        ...paginatedTextPages.map((txt, idx) =>
-          buildTextPageElement(selectedBook, txt, idx + 1, paginatedTextPages.length, darkPaper, fontSize)
-        ),
-        buildCoverElement(selectedBook, true),
-      ];
+      let pageNodes: HTMLDivElement[] = [];
 
-      const startPg = Math.min(pageIndexRef.current, pageNodes.length - 1);
+      if (isPdfFlipMode && pdfDoc) {
+        const winEnd = Math.min(pdfNumPages, pdfWindowStart + PDF_WINDOW_SIZE - 1);
+        for (let p = pdfWindowStart; p <= winEnd; p++) {
+          const wrapper = document.createElement('div');
+          if (p === 1) wrapper.setAttribute('data-density', 'hard');
+
+          const sheet = document.createElement('div');
+          sheet.style.cssText = [
+            'position:relative',
+            'width:100%',
+            'height:100%',
+            'background:#F7F3EA',
+            'display:flex',
+            'flex-direction:column',
+            'align-items:center',
+            'justify-content:center',
+            'overflow:hidden',
+            'border:1px solid rgba(145,108,34,0.45)',
+            'box-shadow:inset 12px 0 22px -12px rgba(45,28,10,0.35), inset -8px 0 16px -10px rgba(45,28,10,0.18)',
+            'user-select:none',
+            'touch-action:none',
+          ].join(';');
+
+          const canvas = document.createElement('canvas');
+          canvas.style.cssText = [
+            'width:100%',
+            'height:100%',
+            'object-fit:contain',
+            'display:block',
+            darkPaper ? 'filter:invert(0.88) hue-rotate(180deg) sepia(0.16)' : '',
+          ]
+            .filter(Boolean)
+            .join(';');
+          sheet.appendChild(canvas);
+          pdfCanvasMapRef.current.set(p, canvas);
+
+          const badge = document.createElement('div');
+          badge.textContent = `${p} / ${pdfNumPages}`;
+          badge.style.cssText =
+            'position:absolute;bottom:6px;right:10px;font-size:10px;font-family:Georgia,serif;color:rgba(40,28,14,0.75);background:rgba(247,243,234,0.82);padding:2px 6px;border-radius:6px;pointer-events:none;';
+          sheet.appendChild(badge);
+
+          wrapper.appendChild(sheet);
+          pageNodes.push(wrapper);
+        }
+      } else {
+        pageNodes = [
+          buildCoverElement(selectedBook, false),
+          buildTitlePageElement(selectedBook, darkPaper),
+          ...paginatedTextPages.map((txt, idx) =>
+            buildTextPageElement(selectedBook, txt, idx + 1, paginatedTextPages.length, darkPaper, fontSize)
+          ),
+          buildCoverElement(selectedBook, true),
+        ];
+      }
+
+      const startPg = Math.max(0, Math.min(pageIndexRef.current, pageNodes.length - 1));
       setTotalPages(pageNodes.length);
 
       const pf = new PageFlip(bookEl, {
@@ -329,7 +505,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
         maxWidth: 560,
         minHeight: 350,
         maxHeight: 680,
-        showCover: true,
+        showCover: !isPdfFlipMode || pdfWindowStart === 1,
         usePortrait: true,
         mobileScrollSupport: false,
         swipeDistance: 65,
@@ -348,6 +524,17 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
       });
 
       pageFlipRef.current = pf;
+
+      if (isPdfFlipMode && pdfDoc) {
+        const initialGlobal = pdfWindowStart + startPg;
+        const winEnd = Math.min(pdfNumPages, pdfWindowStart + PDF_WINDOW_SIZE - 1);
+        for (let offset = -1; offset <= 2; offset++) {
+          const p = initialGlobal + offset;
+          if (p >= pdfWindowStart && p <= winEnd) {
+            void renderPdfPageToCanvas(pdfDoc, p);
+          }
+        }
+      }
     });
 
     return () => {
@@ -362,7 +549,17 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
         pageFlipRef.current = null;
       }
     };
-  }, [open, selectedBook, paginatedTextPages, darkPaper, fontSize]);
+  }, [
+    open,
+    selectedBook,
+    paginatedTextPages,
+    darkPaper,
+    fontSize,
+    pdfViewMode,
+    pdfDoc,
+    pdfNumPages,
+    pdfWindowStart,
+  ]);
 
   if (!open) return null;
 
@@ -378,12 +575,27 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
     if (pullTimerRef.current) clearTimeout(pullTimerRef.current);
     pullTimerRef.current = window.setTimeout(() => {
       setPullingId(null);
-      setSelectedBookId(book.id);
-      const saved = localStorage.getItem(`velumiratio_book_${book.id}`);
-      setPageIndex(saved ? Number(saved) || 0 : 0);
-      setSavedNotice(null);
-      setPeelProgress(0);
+      initBookOpenState(book);
     }, 340);
+  };
+
+  const jumpToPdfPage = (rawPage: number) => {
+    if (!pdfNumPages) return;
+    const clamped = Math.max(1, Math.min(pdfNumPages, Math.round(rawPage)));
+    const newWinStart = Math.floor((clamped - 1) / PDF_WINDOW_SIZE) * PDF_WINDOW_SIZE + 1;
+    const newLocalIdx = clamped - newWinStart;
+    if (newWinStart === pdfWindowStart && pageFlipRef.current) {
+      setPageIndex(newLocalIdx);
+      try {
+        pageFlipRef.current.turnToPage(newLocalIdx);
+      } catch {
+        // Ignore
+      }
+    } else {
+      setPdfWindowStart(newWinStart);
+      setPageIndex(newLocalIdx);
+    }
+    setPdfPageInput(String(clamped));
   };
 
   // Slow Corner Peel Scrubber: drives PageFlip's FlipController.fold() millimeter-by-millimeter
@@ -465,8 +677,13 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
 
   const handleSaveProgress = () => {
     if (!selectedBook) return;
-    localStorage.setItem(`velumiratio_book_${selectedBook.id}`, String(pageIndex));
-    setSavedNotice('Reading progress saved.');
+    const savedIndex = isPdfBook ? Math.max(0, globalPdfPage - 1) : pageIndex;
+    localStorage.setItem(`velumiratio_book_${selectedBook.id}`, String(savedIndex));
+    setSavedNotice(
+      isPdfBook
+        ? `Reading progress saved at page ${savedIndex + 1}.`
+        : 'Reading progress saved.'
+    );
     setTimeout(() => setSavedNotice(null), 2600);
   };
 
@@ -582,7 +799,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
           <div className="p-4 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D4AF37]/20">
               <p className="text-xs text-[#CFC5B6]">
-                Showing <strong className="text-[#EBD078]">{books.length}</strong> leather-bound folios (Poe, Dostoevsky, Shelley, Wilde, Stoker &amp; your uploads).
+                Showing <strong className="text-[#EBD078]">{books.length}</strong> leather-bound &amp; full PDF folios (Dostoevsky, Poe, Ovid, Shelley, Wilde, Stoker, Austen, Doyle &amp; your uploads).
               </p>
               <button
                 type="button"
@@ -670,11 +887,16 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                           title={book.title}
                           author={book.author}
                           cover={book.cover}
+                          coverImageUrl={book.coverImageUrl}
                           compact
                         />
                       </div>
                       <p className="mt-2 text-[11px] text-[#D4AF37] text-center truncate">
-                        {book.pdfUrl ? 'PDF Folio · Tap to Open' : 'Tap to Pull & Peel'}
+                        {book.pdfUrl
+                          ? book.pageCount
+                            ? `${book.pageCount.toLocaleString()} pp · Page-Flip / PDF`
+                            : 'PDF Folio · Page-Flip / PDF'
+                          : 'Tap to Pull & Peel'}
                       </p>
                     </button>
 
@@ -709,7 +931,61 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                 ← Shelf
               </button>
 
-              {!selectedBook.pdfUrl && (
+              {isPdfBook ? (
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  <div className="flex items-center bg-[#1C1713] border border-[#D4AF37]/35 rounded-xl overflow-hidden">
+                    <button
+                      type="button"
+                      onClick={() => setPdfViewMode('page-flip')}
+                      className={`min-h-[36px] px-2.5 text-[11px] sm:text-xs flex items-center gap-1 transition ${
+                        pdfViewMode === 'page-flip'
+                          ? 'bg-[#D4AF37] text-[#0A0A0A] font-semibold'
+                          : 'text-[#EAE2D3] hover:bg-[#28211B]'
+                      }`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Page-Flip</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPdfViewMode('pdf')}
+                      className={`min-h-[36px] px-2.5 text-[11px] sm:text-xs flex items-center gap-1 transition ${
+                        pdfViewMode === 'pdf'
+                          ? 'bg-[#D4AF37] text-[#0A0A0A] font-semibold'
+                          : 'text-[#EAE2D3] hover:bg-[#28211B]'
+                      }`}
+                    >
+                      <FileText className="w-3.5 h-3.5" />
+                      <span>PDF View</span>
+                    </button>
+                  </div>
+
+                  {pdfViewMode === 'page-flip' && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => setDarkPaper((v) => !v)}
+                        className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[11px] sm:text-xs text-[#EAE2D3] flex items-center gap-1 hover:border-[#D4AF37]"
+                      >
+                        {darkPaper ? (
+                          <Sun className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        ) : (
+                          <Moon className="w-3.5 h-3.5 text-[#D4AF37]" />
+                        )}
+                        <span>{darkPaper ? 'Light' : 'Dark'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={handleSaveProgress}
+                        className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#241B14] border border-[#D4AF37]/45 text-[11px] sm:text-xs text-[#F2DF9F] flex items-center gap-1 hover:bg-[#31241A]"
+                      >
+                        <BookmarkCheck className="w-3.5 h-3.5" />
+                        <span>Save</span>
+                      </button>
+                    </>
+                  )}
+                </div>
+              ) : (
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <button
                     type="button"
@@ -774,7 +1050,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
             )}
 
             {/* PDF Folio Viewer vs MIT StPageFlip Book Canvas */}
-            {selectedBook.pdfUrl ? (
+            {selectedBook.pdfUrl && pdfViewMode === 'pdf' ? (
               <div className="space-y-3">
                 <div className="bg-[#18130E] border border-[#D4AF37]/35 rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2 min-w-0">
@@ -783,7 +1059,10 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                       <p className="text-xs font-semibold text-[#F5EFE4] truncate">
                         {selectedBook.title}
                       </p>
-                      <p className="text-[11px] text-[#A99E8D] truncate">{selectedBook.author}</p>
+                      <p className="text-[11px] text-[#A99E8D] truncate">
+                        {selectedBook.author}
+                        {pdfNumPages > 0 ? ` · ${pdfNumPages.toLocaleString()} pages` : ''}
+                      </p>
                     </div>
                   </div>
                   <a
@@ -805,8 +1084,50 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
               </div>
             ) : (
               <div className="space-y-2.5">
+                {isPdfBook && (
+                  <div className="bg-[#18130E] border border-[#D4AF37]/25 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-[11px] text-[#CFC5B6] truncate">
+                      <strong className="text-[#EBD078]">{selectedBook.title}</strong> · {selectedBook.author}
+                      {pdfNumPages > 0 ? ` · ${pdfNumPages.toLocaleString()} pages total` : ''}
+                    </p>
+                    <a
+                      href={selectedBook.pdfUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      download={`${selectedBook.title}.pdf`}
+                      className="text-[11px] text-[#D4AF37] hover:underline flex items-center gap-1 shrink-0"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      <span>Download PDF</span>
+                    </a>
+                  </div>
+                )}
+
+                {isPdfBook && pdfLoading && (
+                  <div className="bg-[#0B0908] border border-[#D4AF37]/25 rounded-2xl p-10 text-center text-xs text-[#EBD078]">
+                    Opening complete PDF folio inside Page-Flip reader…
+                  </div>
+                )}
+
+                {isPdfBook && pdfError && (
+                  <div className="bg-[#1C1212] border border-red-400/35 rounded-2xl p-6 text-center space-y-2">
+                    <p className="text-xs text-red-200">{pdfError}</p>
+                    <button
+                      type="button"
+                      onClick={() => setPdfViewMode('pdf')}
+                      className="min-h-[36px] px-4 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
+                    >
+                      Open in PDF View
+                    </button>
+                  </div>
+                )}
+
                 {/* StPageFlip Interactive Container (touch-none ensures finger drags curl corners instead of scrolling!) */}
-                <div className="bg-[#0B0908] border border-[#D4AF37]/25 rounded-2xl p-2 sm:p-4 flex justify-center overflow-hidden touch-none select-none">
+                <div
+                  className={`bg-[#0B0908] border border-[#D4AF37]/25 rounded-2xl p-2 sm:p-4 flex justify-center overflow-hidden touch-none select-none ${
+                    isPdfBook && (pdfLoading || pdfError) ? 'hidden' : ''
+                  }`}
+                >
                   <div
                     ref={bookStageRef}
                     className="w-full max-w-[820px] touch-none select-none [&_.stf\_\_parent]:touch-none"
@@ -835,7 +1156,9 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                     />
                     <span className="relative z-10 text-[10px] sm:text-[11px] text-[#C7BCAE] pointer-events-none px-2 truncate">
                       {pageIndex >= totalPages - 1
-                        ? 'Final Folio Reached'
+                        ? isPdfBook && pdfWindowEnd < pdfNumPages
+                          ? 'Tap Next to turn to next chapter spread'
+                          : 'Final Folio Reached'
                         : peelProgress > 0
                         ? `Peeling ${peelProgress}% · Release past 50% to turn`
                         : '← Drag slowly from right to left to peel corner & peek'}
@@ -844,30 +1167,69 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                 </div>
 
                 {/* Page Flip Navigation Bar */}
-                <div className="flex items-center justify-between gap-2 pt-0.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5">
                   <button
                     type="button"
                     onClick={() => {
                       stopSpeech();
-                      pageFlipRef.current?.flipPrev('bottom');
+                      if (isPdfBook && pageIndex <= 0 && pdfWindowStart > 1) {
+                        jumpToPdfPage(pdfWindowStart - 1);
+                      } else {
+                        pageFlipRef.current?.flipPrev('bottom');
+                      }
                     }}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37]"
+                    disabled={isPdfBook && globalPdfPage <= 1}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37] disabled:opacity-40"
                   >
                     <ChevronLeft className="w-4 h-4 text-[#D4AF37]" />
                     <span>Prev</span>
                   </button>
 
-                  <span className="text-[11px] sm:text-xs font-mono-tabular text-[#D4AF37] text-center">
-                    Page {pageIndex + 1} / {totalPages}
-                  </span>
+                  {isPdfBook && pdfNumPages > 0 ? (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const num = Number(pdfPageInput);
+                        if (Number.isFinite(num)) jumpToPdfPage(num);
+                      }}
+                      className="flex items-center gap-1.5 text-[11px] sm:text-xs font-mono-tabular text-[#D4AF37]"
+                    >
+                      <span>Page</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={pdfNumPages}
+                        value={pdfPageInput}
+                        onChange={(e) => setPdfPageInput(e.target.value)}
+                        className="w-16 h-8 px-1.5 text-center rounded-lg bg-[#0A0A0A] border border-[#D4AF37]/40 text-[#F5EFE4]"
+                        aria-label="Jump to page number"
+                      />
+                      <span>/ {pdfNumPages.toLocaleString()}</span>
+                      <button
+                        type="submit"
+                        className="h-8 px-2.5 rounded-lg bg-[#241C14] border border-[#D4AF37]/40 text-[11px] text-[#EBD078] hover:border-[#D4AF37]"
+                      >
+                        Go
+                      </button>
+                    </form>
+                  ) : (
+                    <span className="text-[11px] sm:text-xs font-mono-tabular text-[#D4AF37] text-center">
+                      Page {pageIndex + 1} / {totalPages}
+                    </span>
+                  )}
 
                   <button
                     type="button"
                     onClick={() => {
                       stopSpeech();
-                      pageFlipRef.current?.flipNext('bottom');
+                      if (isPdfBook && pageIndex >= totalPages - 1 && pdfWindowEnd < pdfNumPages) {
+                        jumpToPdfPage(pdfWindowEnd + 1);
+                      } else {
+                        pageFlipRef.current?.flipNext('bottom');
+                      }
                     }}
-                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37]"
+                    disabled={isPdfBook && globalPdfPage >= pdfNumPages}
+                    className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37] disabled:opacity-40"
                   >
                     <span>Next</span>
                     <ChevronRight className="w-4 h-4 text-[#D4AF37]" />

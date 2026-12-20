@@ -9,6 +9,8 @@ import {
   Play,
   Settings,
   ShoppingBag,
+  SkipBack,
+  SkipForward,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -26,7 +28,6 @@ import type {
   VoiceSettings,
 } from './types';
 import {
-  ADMIN_EMAILS,
   DAILY_QUOTES,
   DEFAULT_PAYMENT_PROFILES,
   INITIAL_PENS,
@@ -173,8 +174,8 @@ export default function App() {
     }
   });
 
-  // Admin, Preferences, Tutorial
-  const [adminEmail, setAdminEmail] = useState<string | null>(null);
+  // Admin (in-memory only — forgotten on logout/reload/close), Preferences, Tutorial
+  const [isAdmin, setIsAdmin] = useState(false);
   const [lowPowerMode, setLowPowerMode] = useState(false);
   const [triniMode, setTriniMode] = useState(false);
   const [musicAutoplay, setMusicAutoplay] = useState(false);
@@ -245,17 +246,14 @@ export default function App() {
     }
   }, [currentTrack, isPlaying, volume]);
 
-  const isAdmin = Boolean(adminEmail);
+  const handleUnlockAdmin = () => {
+    setIsAdmin(true);
+    addDebugLog('info', 'Admin', 'Admin mode unlocked.');
+  };
 
-  const handleUnlockAdmin = (email: string) => {
-    const clean = email.trim().toLowerCase();
-    const matched = ADMIN_EMAILS.find((a) => a.toLowerCase() === clean);
-    if (matched) {
-      setAdminEmail(matched);
-      addDebugLog('info', 'Admin', `Unlocked Admin Studio (${matched})`);
-      return true;
-    }
-    return false;
+  const handleLockAdmin = () => {
+    setIsAdmin(false);
+    addDebugLog('info', 'Admin', 'Admin mode locked.');
   };
 
   const handleAddToCart = (pen: PenModel) => {
@@ -771,7 +769,13 @@ export default function App() {
                         className="aspect-[3/4] text-left group focus:outline-none"
                       >
                         <div className="w-full h-full transition-transform duration-300 group-hover:-translate-y-2 group-hover:scale-[1.02]">
-                          <BookCoverArt title={b.title} author={b.author} cover={b.cover} compact />
+                          <BookCoverArt
+                            title={b.title}
+                            author={b.author}
+                            cover={b.cover}
+                            coverImageUrl={b.coverImageUrl}
+                            compact
+                          />
                         </div>
                       </button>
                     ))}
@@ -804,6 +808,7 @@ export default function App() {
                     cartOpen ||
                     modalTab !== null
                   }
+                  isSecretDrawerOpen={secretDrawerOpen}
                   denPosterSrc={DEN_MOOD_IMG}
                   onSelectPenForInspector={(pen) => {
                     setActivePen(pen);
@@ -814,7 +819,12 @@ export default function App() {
                   onOpenDrawingDesk={() => setSection('draw')}
                   onOpenGramophone={() => setGramophoneOpen(true)}
                   onOpenPiano={() => setPianoOpen(true)}
-                  onOpenStatue={() => setStatueOpen(true)}
+                  onOpenStatue={() => {
+                    setStatueOpen(true);
+                    if (!statueAudioEngine.getSnapshot().isPlaying) {
+                      statueAudioEngine.playTrack();
+                    }
+                  }}
                   onOpenToothless={() => setToothlessOpen(true)}
                   onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
                   onOpenGuestbook={() => setGuestbookOpen(true)}
@@ -1091,11 +1101,27 @@ export default function App() {
               <div className="flex items-center gap-1.5 shrink-0">
                 <button
                   type="button"
+                  onClick={() => statueAudioEngine.prev()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Previous statue track"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
                   onClick={() => statueAudioEngine.togglePlay()}
                   className="min-h-[34px] min-w-[34px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center"
                   aria-label="Pause statue"
                 >
                   <Pause className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => statueAudioEngine.next()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Next statue track"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
                 </button>
                 <button
                   type="button"
@@ -1170,6 +1196,7 @@ export default function App() {
       <SecretDrawerModal
         open={secretDrawerOpen}
         isAdmin={isAdmin}
+        onUnlockAdmin={handleUnlockAdmin}
         onClose={() => setSecretDrawerOpen(false)}
       />
 
@@ -1189,8 +1216,8 @@ export default function App() {
         onClose={() => setModalTab(null)}
         onChangeTab={(t) => setModalTab(t)}
         isAdmin={isAdmin}
-        adminEmail={adminEmail}
         onUnlockAdmin={handleUnlockAdmin}
+        onLockAdmin={handleLockAdmin}
         voiceSettings={voiceSettings}
         onUpdateVoiceSettings={setVoiceSettings}
         lowPowerMode={lowPowerMode}

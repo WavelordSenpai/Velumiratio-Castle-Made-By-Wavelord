@@ -116,6 +116,81 @@ export const INITIAL_PENS: PenModel[] = [
 
 export const LIBRARY_BOOKS: LibraryBook[] = [
   {
+    id: 'pdf-crime-and-punishment',
+    title: 'Crime and Punishment',
+    author: 'Fyodor Dostoevsky',
+    editionNote: 'Complete Barnes & Noble Classics PDF (596 pages)',
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'castle',
+    },
+    pages: ['Complete PDF Edition — 596 pages'],
+    pdfUrl:
+      '/assets/aistudio/Crime_and_Punishment__Fyodor_Dostoevsky__Constance_Garnett_etc.___z-library.sk__1lib.sk__z-lib.sk__40934387.pdf',
+    coverImageUrl: '/assets/covers/crime_and_punishment.jpg',
+    pageCount: 596,
+  },
+  {
+    id: 'pdf-brothers-karamazov',
+    title: 'The Brothers Karamazov',
+    author: 'Fyodor Dostoevsky',
+    editionNote: 'Complete Pevear & Volokhonsky PDF (1,240 pages)',
+    cover: {
+      leatherType: 'dark-wood-leather',
+      motif: 'castle',
+    },
+    pages: ['Complete PDF Edition — 1,240 pages'],
+    pdfUrl:
+      '/assets/aistudio/The_Brothers_Karamazov__Fyodor_Dostoevsky___z-library.sk__1lib.sk__z-lib.sk__4a3cd22d.pdf',
+    coverImageUrl: '/assets/covers/brothers_karamazov.jpg',
+    pageCount: 1240,
+  },
+  {
+    id: 'pdf-the-idiot',
+    title: 'The Idiot',
+    author: 'Fyodor Dostoevsky',
+    editionNote: 'Complete Pevear & Volokhonsky PDF (904 pages)',
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'castle',
+    },
+    pages: ['Complete PDF Edition — 904 pages'],
+    pdfUrl:
+      '/assets/aistudio/The_Idiot__Fyodor_Dostoevsky___z-library.sk__1lib.sk__z-lib.sk__bb8ff755.pdf',
+    coverImageUrl: '/assets/covers/the_idiot.jpg',
+    pageCount: 904,
+  },
+  {
+    id: 'pdf-edgar-allan-poe',
+    title: 'The Complete Tales and Poems of Edgar Allan Poe',
+    author: 'Edgar Allan Poe',
+    editionNote: 'Complete Bonded Leather Edition PDF (1,473 pages)',
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'raven',
+    },
+    pages: ['Complete PDF Edition — 1,473 pages'],
+    pdfUrl:
+      '/assets/aistudio/The_Complete_Tales_and_Poems_of_Edgar_Allan_Poe__Bonded_Leather_Edition___Edgar_Allan_Poe__Poe__Edgar_Allan____z-library.sk__1lib.sk__z-lib.sk__328088a8.pdf',
+    coverImageUrl: '/assets/covers/edgar_allan_poe.jpg',
+    pageCount: 1473,
+  },
+  {
+    id: 'pdf-ovid-metamorphoses',
+    title: 'Metamorphoses',
+    author: 'Ovid (A. D. Melville & E. J. Kenney)',
+    editionNote: "Complete Oxford World's Classics PDF (1,644 pages)",
+    cover: {
+      leatherType: 'blood-red-leather',
+      motif: 'castle',
+    },
+    pages: ['Complete PDF Edition — 1,644 pages'],
+    pdfUrl:
+      '/assets/aistudio/Ovid_Metamorphoses__Ovid__A._D._Melville__E._J._Kenney___z-library.sk__1lib.sk__z-lib.sk__aa1828ad.pdf',
+    coverImageUrl: '/assets/covers/ovid_metamorphoses.jpg',
+    pageCount: 1644,
+  },
+  {
     id: 'crime-and-punishment',
     title: 'Crime and Punishment',
     author: 'Fyodor Dostoevsky',

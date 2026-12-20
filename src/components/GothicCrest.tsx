@@ -136,6 +136,7 @@ interface BookCoverCardProps {
   title: string;
   author: string;
   cover: BookCoverStyle;
+  coverImageUrl?: string;
   compact?: boolean;
 }
 
@@ -143,6 +144,7 @@ export const BookCoverArt: React.FC<BookCoverCardProps> = ({
   title,
   author,
   cover,
+  coverImageUrl,
   compact = false,
 }) => {
   const leatherBg =
@@ -151,6 +153,34 @@ export const BookCoverArt: React.FC<BookCoverCardProps> = ({
       : cover.leatherType === 'dark-wood-leather'
       ? 'bg-gradient-to-br from-[#231710] via-[#120D09] to-[#080605]'
       : 'bg-gradient-to-br from-[#171615] via-[#0D0C0B] to-[#050505]';
+
+  if (coverImageUrl) {
+    return (
+      <div
+        className={`relative w-full h-full ${leatherBg} rounded-r-md rounded-l-sm border border-[#D4AF37]/55 shadow-2xl overflow-hidden select-none`}
+        style={{
+          boxShadow:
+            'inset 8px 0 16px rgba(0,0,0,0.45), 0 14px 28px rgba(0,0,0,0.65)',
+        }}
+      >
+        <img
+          src={coverImageUrl}
+          alt={`${title} by ${author}`}
+          loading="lazy"
+          className="w-full h-full object-cover"
+        />
+        {/* Subtle left spine binding crease & gold frame accent */}
+        <div
+          className="absolute inset-y-0 left-0 w-4 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(90deg, rgba(0,0,0,0.52) 0%, rgba(0,0,0,0.16) 45%, rgba(255,255,255,0.08) 65%, rgba(0,0,0,0) 100%)',
+          }}
+        />
+        <div className="absolute inset-1.5 border border-[#D4AF37]/35 pointer-events-none rounded-[2px]" />
+      </div>
+    );
+  }
 
   return (
     <div

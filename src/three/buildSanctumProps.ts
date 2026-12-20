@@ -148,6 +148,161 @@ function createFirstPageParchmentTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+export function createFeatherQuillTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    ctx.clearRect(0, 0, 256, 512);
+    const cx = 128;
+
+    // Soft feathered silhouette (tapered bottom calamus, fuller curved mid vane, delicate arched tip)
+    const getHalfWidth = (t: number, side: number) => {
+      // t = 0 at top tip, 1 at bottom base
+      if (t > 0.92) return 0;
+      const arch = Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const asym = side < 0 ? 0.76 : 1.08;
+      // Subtle natural feather notches
+      let notch = 1;
+      if (t > 0.34 && t < 0.37 && side > 0) notch = 0.62;
+      if (t > 0.56 && t < 0.59 && side < 0) notch = 0.68;
+      if (t > 0.22 && t < 0.24 && side > 0) notch = 0.78;
+      return arch * 82 * asym * notch;
+    };
+
+    // Soft base fill gradient (white/cream -> delicate warm ivory)
+    for (let y = 18; y < 468; y += 2) {
+      const t = (y - 18) / 450;
+      const spineX = cx + Math.sin(t * Math.PI) * 14 - t * 6;
+      const wL = getHalfWidth(t, -1);
+      const wR = getHalfWidth(t, 1);
+
+      const g = ctx.createLinearGradient(spineX - wL, y, spineX + wR, y);
+      g.addColorStop(0, '#DFD5C0');
+      g.addColorStop(0.35, '#F8F4EA');
+      g.addColorStop(0.55, '#FDFBF5');
+      g.addColorStop(0.85, '#EDE3CE');
+      g.addColorStop(1, '#D5C8AF');
+      ctx.strokeStyle = g;
+      ctx.lineWidth = 2.4;
+
+      // Angled feathery barbs sloping softly upward from spine
+      const sweep = -18 * (1 - t * 0.45);
+      if (wL > 2) {
+        ctx.beginPath();
+        ctx.moveTo(spineX, y);
+        ctx.quadraticCurveTo(spineX - wL * 0.55, y + sweep * 0.45, spineX - wL, y + sweep);
+        ctx.stroke();
+      }
+      if (wR > 2) {
+        ctx.beginPath();
+        ctx.moveTo(spineX, y);
+        ctx.quadraticCurveTo(spineX + wR * 0.55, y + sweep * 0.45, spineX + wR, y + sweep);
+        ctx.stroke();
+      }
+    }
+
+    // Fine ivory barb highlights for soft velvety texture
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 1.0;
+    for (let y = 32; y < 430; y += 8) {
+      const t = (y - 18) / 450;
+      const spineX = cx + Math.sin(t * Math.PI) * 14 - t * 6;
+      const wL = getHalfWidth(t, -1) * 0.9;
+      const wR = getHalfWidth(t, 1) * 0.9;
+      const sweep = -18 * (1 - t * 0.45);
+      ctx.beginPath();
+      ctx.moveTo(spineX, y);
+      ctx.lineTo(spineX - wL, y + sweep);
+      ctx.moveTo(spineX, y);
+      ctx.lineTo(spineX + wR, y + sweep);
+      ctx.stroke();
+    }
+
+    // Ink dip stain at lower edge of vane (#3D0A12 / #5C0A1A)
+    const inkGrad = ctx.createLinearGradient(0, 390, 0, 470);
+    inkGrad.addColorStop(0, 'rgba(61, 10, 18, 0)');
+    inkGrad.addColorStop(0.55, 'rgba(92, 10, 26, 0.72)');
+    inkGrad.addColorStop(1, 'rgba(61, 10, 18, 0.96)');
+    ctx.globalCompositeOperation = 'source-atop';
+    ctx.fillStyle = inkGrad;
+    ctx.fillRect(0, 388, 256, 86);
+    ctx.globalCompositeOperation = 'source-over';
+
+    // Crisp central ivory rachis (feather spine)
+    ctx.beginPath();
+    ctx.moveTo(cx - 6, 480);
+    for (let y = 468; y >= 18; y -= 6) {
+      const t = (y - 18) / 450;
+      const spineX = cx + Math.sin(t * Math.PI) * 14 - t * 6;
+      ctx.lineTo(spineX, y);
+    }
+    ctx.strokeStyle = '#EFE6D2';
+    ctx.lineWidth = 4.2;
+    ctx.stroke();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+function createCuppedPetalGeometry(width: number, height: number, curl: number): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(width, height, 6, 8);
+  geo.translate(0, height / 2, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const v = THREE.MathUtils.clamp(y / height, 0, 1); // 0 bottom, 1 top edge
+    const u = THREE.MathUtils.clamp(x / (width / 2), -1, 1); // -1 left, 1 right
+
+    // Taper base narrowly like a real rose petal and widen gracefully near rounded top
+    const widthProfile = 0.28 + Math.sin(Math.pow(v, 0.65) * Math.PI * 0.88) * 0.88;
+    const nx = x * widthProfile;
+
+    // Gentle heart-shaped petal lip contour
+    const topRound = v > 0.7 ? -Math.abs(u) * (v - 0.7) * height * 0.32 : 0;
+    const ny = y + topRound;
+
+    // Cup inward across U + recurve velvety outer lip outward at top (v -> 1)
+    const cupZ = -Math.pow(u, 2) * width * 0.24 * Math.sin(v * Math.PI * 0.9);
+    const flareZ = Math.pow(v, 2.1) * curl * (1 - Math.abs(u) * 0.22);
+    pos.setXYZ(i, nx, ny, cupZ + flareZ);
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+function createBlackBaccaraPetalTexture(): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = 128;
+  c.height = 128;
+  const ctx = c.getContext('2d');
+  if (ctx) {
+    // Authentic Black Baccara velvety gradient: deep blood-burgundy core -> almost black-burgundy edges
+    const vGrad = ctx.createLinearGradient(0, 128, 0, 0);
+    vGrad.addColorStop(0.0, '#1C0206');
+    vGrad.addColorStop(0.35, '#2E030B');
+    vGrad.addColorStop(0.75, '#38050E');
+    vGrad.addColorStop(1.0, '#140104');
+    ctx.fillStyle = vGrad;
+    ctx.fillRect(0, 0, 128, 128);
+
+    // Darken side edges for crisp velvety depth
+    const hGrad = ctx.createLinearGradient(0, 0, 128, 0);
+    hGrad.addColorStop(0.0, 'rgba(12, 1, 3, 0.72)');
+    hGrad.addColorStop(0.24, 'rgba(12, 1, 3, 0.0)');
+    hGrad.addColorStop(0.76, 'rgba(12, 1, 3, 0.0)');
+    hGrad.addColorStop(1.0, 'rgba(12, 1, 3, 0.72)');
+    ctx.fillStyle = hGrad;
+    ctx.fillRect(0, 0, 128, 128);
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 export interface WritersTableScene {
   group: THREE.Group;
   emberLight: THREE.PointLight;
@@ -242,50 +397,82 @@ export function buildWritersTableScene(): WritersTableScene {
   collar.position.y = 0.115;
   inkGroup.add(collar);
 
-  // Feathered Quill dipped inside the Black Baccara Rose ink pot
+  // Real curved White / Cream Feather Quill dipped in Black Baccara Rose Ink (#3D0A12)
+  const featherTex = createFeatherQuillTexture();
   const quillGroup = new THREE.Group();
-  quillGroup.position.set(0.008, 0.095, -0.005);
-  quillGroup.rotation.set(-0.34, 0.25, 0.44);
+  quillGroup.position.set(0.008, 0.092, -0.005);
+  quillGroup.rotation.set(-0.32, 0.28, 0.42);
 
-  const shaftMat = new THREE.MeshStandardMaterial({ color: 0xeae0cd, roughness: 0.45 });
+  // Curved natural ivory quill shaft (calamus + rachis)
+  const quillCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0, -0.025, 0),
+    new THREE.Vector3(0.004, 0.09, 0.008),
+    new THREE.Vector3(0.018, 0.22, 0.024),
+    new THREE.Vector3(0.038, 0.34, 0.048),
+  ]);
+  const shaftMat = new THREE.MeshStandardMaterial({ color: 0xf4ecdc, roughness: 0.4 });
   const shaft = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.004, 0.007, 0.34, 8),
+    new THREE.TubeGeometry(quillCurve, 18, 0.0048, 8, false),
     shaftMat
   );
-  shaft.position.y = 0.16;
   quillGroup.add(shaft);
 
-  // Wet ink-dipped nib tip
+  // Sharp ink-dipped quill nib tip (#3D0A12 Black Baccara Rose Ink)
   const nibTip = new THREE.Mesh(
-    new THREE.ConeGeometry(0.008, 0.04, 8),
-    blackBaccaraInkMat
+    new THREE.ConeGeometry(0.007, 0.042, 8),
+    new THREE.MeshPhysicalMaterial({
+      color: 0x3d0a12,
+      emissive: new THREE.Color(0x270408),
+      emissiveIntensity: 0.4,
+      roughness: 0.14,
+      metalness: 0.35,
+      clearcoat: 1.0,
+    })
   );
   nibTip.rotation.x = Math.PI;
-  nibTip.position.y = -0.015;
+  nibTip.position.set(0, -0.024, 0);
   quillGroup.add(nibTip);
 
-  // Velvety dark burgundy plume feather
-  const plumeMat = new THREE.MeshStandardMaterial({
-    color: 0x5c0a1a,
-    roughness: 0.72,
+  // Sculpted 3D curved white/cream feather vane (soft barbs + notched natural contour)
+  const featherGeo = new THREE.PlaneGeometry(0.115, 0.29, 8, 16);
+  const fPos = featherGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < fPos.count; i++) {
+    const fx = fPos.getX(i);
+    const fy = fPos.getY(i);
+    const t = THREE.MathUtils.clamp((fy + 0.145) / 0.29, 0, 1); // 0 bottom, 1 top
+    const curveX = Math.pow(t, 1.45) * 0.034;
+    const curveZ = Math.pow(t, 1.55) * 0.046 - Math.pow(fx / 0.058, 2) * 0.014;
+    fPos.setXYZ(i, fx + curveX, fy, curveZ);
+  }
+  featherGeo.computeVertexNormals();
+
+  const featherMat = new THREE.MeshStandardMaterial({
+    map: featherTex,
+    alphaTest: 0.22,
+    transparent: true,
+    roughness: 0.84,
+    metalness: 0.0,
     side: THREE.DoubleSide,
   });
-  const plume = new THREE.Mesh(new THREE.PlaneGeometry(0.085, 0.23), plumeMat);
-  plume.position.set(0.016, 0.25, 0);
-  plume.rotation.y = 0.2;
-  quillGroup.add(plume);
-  const plume2 = plume.clone();
-  plume2.rotation.y = -0.5;
-  plume2.scale.set(0.75, 0.85, 1);
-  quillGroup.add(plume2);
+  const featherVane = new THREE.Mesh(featherGeo, featherMat);
+  featherVane.position.set(0.005, 0.215, 0.008);
+  featherVane.rotation.y = 0.25;
+  quillGroup.add(featherVane);
+
+  // Soft secondary crossed barb layer for authentic 3D feather fullness from every orbit angle
+  const featherVane2 = featherVane.clone();
+  featherVane2.rotation.y = 0.62;
+  featherVane2.scale.set(0.88, 0.96, 1);
+  quillGroup.add(featherVane2);
+
   inkGroup.add(quillGroup);
 
   // Two velvety Black Baccara rose petals beside ink pot
   const petalMat = new THREE.MeshStandardMaterial({
-    color: 0x5c0a1a,
-    emissive: new THREE.Color(0x270408),
-    emissiveIntensity: 0.2,
-    roughness: 0.65,
+    color: 0x2b030a,
+    emissive: new THREE.Color(0x0f0104),
+    emissiveIntensity: 0.06,
+    roughness: 0.85,
     side: THREE.DoubleSide,
   });
   const p1 = new THREE.Mesh(new THREE.CircleGeometry(0.042, 12), petalMat);
@@ -300,6 +487,209 @@ export function buildWritersTableScene(): WritersTableScene {
   inkGroup.add(p2);
 
   group.add(inkGroup);
+
+  // 1b. SINGLE BLACK BACCARA ROSE in Small Clear Glass Vase (symbol of Black Baccara Rose Ink)
+  // Flat on main table beside the Ink Pot, completely clear of pens, car, and Latin book!
+  const roseVaseGroup = new THREE.Group();
+  roseVaseGroup.name = 'black-baccara-rose-vase';
+  roseVaseGroup.position.set(-1.06, tableTopY, 0.72);
+
+  // Small clear curved cut-glass bud vase (flat base seated flush at y = 0)
+  const vaseProfile = [
+    new THREE.Vector2(0.0, 0.0),
+    new THREE.Vector2(0.056, 0.0),
+    new THREE.Vector2(0.072, 0.048),
+    new THREE.Vector2(0.068, 0.115),
+    new THREE.Vector2(0.036, 0.185),
+    new THREE.Vector2(0.046, 0.225),
+    new THREE.Vector2(0.042, 0.228),
+    new THREE.Vector2(0.031, 0.184),
+    new THREE.Vector2(0.058, 0.11),
+    new THREE.Vector2(0.052, 0.015),
+    new THREE.Vector2(0.0, 0.015),
+  ];
+  const vaseGlassMat = new THREE.MeshPhysicalMaterial({
+    color: 0xf4f9ff,
+    transparent: true,
+    opacity: 0.32,
+    roughness: 0.06,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const vaseMesh = new THREE.Mesh(new THREE.LatheGeometry(vaseProfile, 28), vaseGlassMat);
+  roseVaseGroup.add(vaseMesh);
+
+  // Delicate gold rim ring on bud vase neck
+  const vaseGoldRim = new THREE.Mesh(new THREE.TorusGeometry(0.044, 0.004, 8, 24), goldMat);
+  vaseGoldRim.rotation.x = Math.PI / 2;
+  vaseGoldRim.position.y = 0.225;
+  roseVaseGroup.add(vaseGoldRim);
+
+  // Clear slightly cool water inside the vase
+  const vaseWaterMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd0ebf5,
+    transparent: true,
+    opacity: 0.42,
+    roughness: 0.08,
+    clearcoat: 0.9,
+    depthWrite: false,
+  });
+  const vaseWater = new THREE.Mesh(new THREE.CylinderGeometry(0.058, 0.052, 0.118, 24), vaseWaterMat);
+  vaseWater.position.y = 0.072;
+  roseVaseGroup.add(vaseWater);
+
+  // Green stem curving down into vase water & rising above rim
+  const stemMat = new THREE.MeshStandardMaterial({ color: 0x1d401e, roughness: 0.72 });
+  const leafMat = new THREE.MeshStandardMaterial({
+    color: 0x1e4721,
+    roughness: 0.56,
+    side: THREE.DoubleSide,
+  });
+  const stemCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.014, 0.022, 0.008),
+    new THREE.Vector3(0.0, 0.14, 0.0),
+    new THREE.Vector3(0.012, 0.26, -0.008),
+    new THREE.Vector3(0.018, 0.355, -0.012),
+  ]);
+  const stemMesh = new THREE.Mesh(new THREE.TubeGeometry(stemCurve, 16, 0.0068, 8, false), stemMat);
+  roseVaseGroup.add(stemMesh);
+
+  // 2 sculpted rose leaves curving gently outward above the vase rim
+  const leafShape = new THREE.Shape();
+  leafShape.moveTo(0, 0);
+  leafShape.quadraticCurveTo(0.036, 0.026, 0.018, 0.078);
+  leafShape.lineTo(0, 0.105);
+  leafShape.lineTo(-0.018, 0.078);
+  leafShape.quadraticCurveTo(-0.036, 0.026, 0, 0);
+  const leafGeo = new THREE.ShapeGeometry(leafShape, 8);
+  const lPos = leafGeo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < lPos.count; i++) {
+    const ly = lPos.getY(i);
+    lPos.setZ(i, -Math.pow(ly / 0.105, 2) * 0.028);
+  }
+  leafGeo.computeVertexNormals();
+
+  const leaf1 = new THREE.Mesh(leafGeo, leafMat);
+  leaf1.position.set(0.011, 0.255, -0.004);
+  leaf1.rotation.set(0.95, 0.45, -0.65);
+  roseVaseGroup.add(leaf1);
+
+  const leaf2 = new THREE.Mesh(leafGeo, leafMat);
+  leaf2.position.set(0.015, 0.295, -0.01);
+  leaf2.scale.setScalar(0.84);
+  leaf2.rotation.set(1.05, -2.1, 0.45);
+  roseVaseGroup.add(leaf2);
+
+  // Green calyx sepals cradling the rose bloom
+  const sepalGeo = new THREE.ConeGeometry(0.012, 0.042, 6);
+  for (let s = 0; s < 5; s++) {
+    const a = (s / 5) * Math.PI * 2;
+    const sepal = new THREE.Mesh(sepalGeo, stemMat);
+    sepal.position.set(0.018 + Math.cos(a) * 0.018, 0.352, -0.012 + Math.sin(a) * 0.018);
+    sepal.rotation.z = Math.cos(a) * 1.15;
+    sepal.rotation.x = -Math.sin(a) * 1.15;
+    roseVaseGroup.add(sepal);
+  }
+
+  // VELVETY BLACK BACCARA ROSE HEAD (deep blood-red to almost-black burgundy edges, zero bright pink)
+  const roseHead = new THREE.Group();
+  roseHead.position.set(0.018, 0.358, -0.012);
+  roseHead.rotation.x = 0.26; // tilted slightly forward toward the room viewer
+  roseHead.rotation.z = -0.14;
+
+  const baccaraPetalTex = createBlackBaccaraPetalTexture();
+
+  const corePetalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xb0a0a3,
+    map: baccaraPetalTex,
+    emissive: new THREE.Color(0x160205),
+    emissiveIntensity: 0.16,
+    roughness: 0.88,
+    metalness: 0.02,
+    sheen: 0.45,
+    sheenRoughness: 0.72,
+    sheenColor: new THREE.Color(0x4a0613),
+    side: THREE.DoubleSide,
+  });
+  const midPetalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xd8c8cb,
+    map: baccaraPetalTex,
+    emissive: new THREE.Color(0x1d0307),
+    emissiveIntensity: 0.14,
+    roughness: 0.85,
+    metalness: 0.02,
+    sheen: 0.55,
+    sheenRoughness: 0.66,
+    sheenColor: new THREE.Color(0x5c0919),
+    side: THREE.DoubleSide,
+  });
+  const outerPetalMat = new THREE.MeshPhysicalMaterial({
+    color: 0xffffff,
+    map: baccaraPetalTex,
+    emissive: new THREE.Color(0x210409),
+    emissiveIntensity: 0.12,
+    roughness: 0.82,
+    metalness: 0.02,
+    sheen: 0.65,
+    sheenRoughness: 0.6,
+    sheenColor: new THREE.Color(0x6b0b1d),
+    side: THREE.DoubleSide,
+  });
+
+  // Inner tight velvety spiral bud
+  const coreCenter = new THREE.Mesh(new THREE.SphereGeometry(0.018, 12, 10), corePetalMat);
+  coreCenter.scale.set(0.95, 1.35, 0.95);
+  coreCenter.position.y = 0.032;
+  roseHead.add(coreCenter);
+
+  const innerGeo = createCuppedPetalGeometry(0.044, 0.068, 0.014);
+  const midGeo = createCuppedPetalGeometry(0.062, 0.082, 0.028);
+  const outerGeo = createCuppedPetalGeometry(0.078, 0.092, 0.046);
+
+  const goldenAngle = 2.3999632;
+  // Ring 1: 5 tight inner petals (#3D0A12)
+  for (let i = 0; i < 5; i++) {
+    const a = i * goldenAngle;
+    const holder = new THREE.Group();
+    holder.rotation.y = a;
+    const p = new THREE.Mesh(innerGeo, corePetalMat);
+    p.position.set(0, 0.008, -0.018);
+    p.rotation.x = -0.18;
+    holder.add(p);
+    roseHead.add(holder);
+  }
+  // Ring 2: 7 velvety mid burgundy petals (#5C0A1A)
+  for (let i = 0; i < 7; i++) {
+    const a = (i + 5) * goldenAngle;
+    const holder = new THREE.Group();
+    holder.rotation.y = a;
+    const p = new THREE.Mesh(midGeo, midPetalMat);
+    p.position.set(0, 0.004, -0.032);
+    p.rotation.x = -0.44 - (i % 2) * 0.08;
+    holder.add(p);
+    roseHead.add(holder);
+  }
+  // Ring 3: 10 gracefully opening outer Black Baccara petals (#8B1A2D velvet sheen)
+  for (let i = 0; i < 10; i++) {
+    const a = (i + 12) * goldenAngle;
+    const holder = new THREE.Group();
+    holder.rotation.y = a;
+    const p = new THREE.Mesh(outerGeo, outerPetalMat);
+    p.position.set(0, 0.0, -0.046);
+    p.rotation.x = -0.78 - (i % 3) * 0.1;
+    holder.add(p);
+    roseHead.add(holder);
+  }
+
+  // Subtle warm highlight right near the rose to define velvet folds without washing it pink
+  const roseAccentLight = new THREE.PointLight(0xdba09a, 0.16, 0.85);
+  roseAccentLight.position.set(0.14, 0.56, 0.18);
+  roseVaseGroup.add(roseAccentLight);
+
+  roseVaseGroup.add(roseHead);
+  group.add(roseVaseGroup);
 
   // 2. Cigar in Crystal & Gold Ashtray (back-right open strip, behind tray)
   const ashtrayGroup = new THREE.Group();
@@ -534,6 +924,8 @@ export function buildWritersTableScene(): WritersTableScene {
   const dispose = () => {
     coverTex.dispose();
     pageTex.dispose();
+    featherTex.dispose();
+    baccaraPetalTex.dispose();
     group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;

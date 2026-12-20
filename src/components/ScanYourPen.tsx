@@ -11,7 +11,7 @@ import {
   Wand2,
 } from 'lucide-react';
 import type { BodyShape, NibColor, PenModel } from '../types';
-import { ADMIN_EMAILS } from '../data/catalog';
+import { AdminPinPad } from './AdminPinPad';
 import {
   applyStudioEnvironment,
   buildPenAssembly,
@@ -31,7 +31,7 @@ export const ADMIN_PEN_PRESET_TEMPLATE: Partial<PenModel> = {
 
 interface ScanYourPenProps {
   isAdmin: boolean;
-  onUnlockAdmin: (email: string) => boolean;
+  onUnlockAdmin: () => void;
   onSaveProduct: (newPen: PenModel) => void;
   onInspectIn3D: (pen: PenModel) => void;
   sampleImageSrc: string;
@@ -125,8 +125,7 @@ export const ScanYourPen: React.FC<ScanYourPenProps> = ({
   onInspectIn3D,
   sampleImageSrc,
 }) => {
-  const [adminEmailInput, setAdminEmailInput] = useState('');
-  const [adminMessage, setAdminMessage] = useState<string | null>(null);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
 
   const [photos, setPhotos] = useState<string[]>([]);
   const [penName, setPenName] = useState('Port of Spain Bespoke');
@@ -267,17 +266,6 @@ export const ScanYourPen: React.FC<ScanYourPenProps> = ({
     assemblyRef.current = asm;
   }, [bodyColor, nibColor, bodyShape, lengthMm]);
 
-  const handleAdminSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const ok = onUnlockAdmin(adminEmailInput.trim());
-    if (ok) {
-      setAdminMessage('Admin Studio unlocked. You can now scan real pens and publish them to the shop.');
-    } else {
-      setAdminMessage(
-        `Email not recognized. Only authorized studio admins (${ADMIN_EMAILS.join(' or ')}) can publish to the shop.`
-      );
-    }
-  };
 
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
@@ -407,7 +395,7 @@ export const ScanYourPen: React.FC<ScanYourPenProps> = ({
         </div>
       </div>
 
-      {/* Admin Gate Bar */}
+      {/* Admin Gate Bar (PIN Only — zero email leak) */}
       {!isAdmin ? (
         <div className="bg-[#14110E] border border-[#D4AF37]/30 rounded-2xl p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -416,23 +404,16 @@ export const ScanYourPen: React.FC<ScanYourPenProps> = ({
               <span>Admin Mode Required to Publish to Shop</span>
             </div>
             <p className="text-xs text-[#A99E8D]">
-              Visitors can test with our sample studio photo, or Admins can unlock full camera/video scanning and publishing.
+              Visitors can test with our sample studio photo, or unlock Admin with your PIN.
             </p>
           </div>
-          <form onSubmit={handleAdminSubmit} className="flex flex-wrap items-center gap-2">
-            <input
-              type="email"
-              value={adminEmailInput}
-              onChange={(e) => setAdminEmailInput(e.target.value)}
-              placeholder="Enter Admin Email"
-              className="min-h-[44px] px-3.5 py-2 rounded-xl bg-[#0A0A0A] border border-[#D4AF37]/30 text-sm text-[#EAE2D3] focus:outline-none focus:border-[#D4AF37]"
-              required
-            />
+          <div className="flex flex-wrap items-center gap-2">
             <button
-              type="submit"
+              type="button"
+              onClick={() => setPinModalOpen(true)}
               className="min-h-[44px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs hover:bg-[#E7C658] transition whitespace-nowrap"
             >
-              Enter Admin
+              Unlock Admin
             </button>
             <button
               type="button"
@@ -441,7 +422,19 @@ export const ScanYourPen: React.FC<ScanYourPenProps> = ({
             >
               Try With Sample Photo
             </button>
-          </form>
+          </div>
+          {pinModalOpen && (
+            <div className="fixed inset-0 z-50 bg-black/78 flex items-center justify-center p-4">
+              <AdminPinPad
+                compact
+                onSuccess={() => {
+                  setPinModalOpen(false);
+                  onUnlockAdmin();
+                }}
+                onCancel={() => setPinModalOpen(false)}
+              />
+            </div>
+          )}
         </div>
       ) : (
         <div className="bg-[#15120D] border border-[#D4AF37]/50 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
@@ -457,12 +450,6 @@ export const ScanYourPen: React.FC<ScanYourPenProps> = ({
             Load Sample Photo
           </button>
         </div>
-      )}
-
-      {adminMessage && (
-        <p className="text-xs text-[#EBD078] bg-[#1A1510] border border-[#D4AF37]/25 rounded-xl px-4 py-2.5">
-          {adminMessage}
-        </p>
       )}
 
       {/* Main Split: Upload + Form on Left, Side-by-Side Photo | 3D Pen on Right */}

@@ -39,6 +39,8 @@ export interface LibraryBook {
   cover: BookCoverStyle;
   pages: string[];
   pdfUrl?: string;
+  coverImageUrl?: string;
+  pageCount?: number;
   isUploaded?: boolean;
 }
 

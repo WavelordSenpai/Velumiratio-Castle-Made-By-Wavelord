@@ -4,12 +4,33 @@ export interface StatueTrack {
   id: string;
   title: string;
   composer: string;
-  kind: 'classical-synth' | 'uploaded-audio';
+  kind: 'bundled-audio' | 'classical-synth' | 'uploaded-audio';
   pieceKey?: 'beethoven' | 'mozart' | 'bach' | 'vivaldi';
   audioUrl?: string;
 }
 
 export const DEFAULT_STATUE_TRACKS: StatueTrack[] = [
+  {
+    id: 'statue-clair-de-lune',
+    title: 'Clair de Lune (Studio Version)',
+    composer: 'Claude Debussy',
+    kind: 'bundled-audio',
+    audioUrl: '/assets/aistudio/Clair_de_Lune__Studio_Version__2cb57098.mp3',
+  },
+  {
+    id: 'statue-swan-lake',
+    title: 'Swan Lake (Swan Theme)',
+    composer: 'Pyotr Ilyich Tchaikovsky',
+    kind: 'bundled-audio',
+    audioUrl: '/assets/aistudio/Tchaikovsky_-_Swan_Lake__Swan_Theme__7672cd66.mp3',
+  },
+  {
+    id: 'statue-caprice-24',
+    title: 'Caprice No. 24',
+    composer: 'Niccolò Paganini',
+    kind: 'bundled-audio',
+    audioUrl: '/assets/aistudio/Niccol__Paganini_-_Caprice_No._24_002b06ef.mp3',
+  },
   {
     id: 'statue-beethoven',
     title: 'Beethoven — Ode to Joy & Romance Strings',
@@ -141,6 +162,7 @@ class ViolinStatueAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private htmlAudio: HTMLAudioElement | null = null;
+  private loadedTrackId: string | null = null;
   private synthTimer: number | null = null;
   private synthStepIdx = 0;
   private listeners = new Set<Listener>();
@@ -308,8 +330,17 @@ class ViolinStatueAudioEngine {
     this.isPlaying = true;
     this.synthStepIdx = 0;
 
-    if (track.kind === 'uploaded-audio' && track.audioUrl && this.htmlAudio) {
-      this.htmlAudio.src = track.audioUrl;
+    if (
+      (track.kind === 'uploaded-audio' || track.kind === 'bundled-audio') &&
+      track.audioUrl &&
+      this.htmlAudio
+    ) {
+      if (this.loadedTrackId !== track.id) {
+        this.htmlAudio.src = track.audioUrl;
+        this.loadedTrackId = track.id;
+      } else {
+        this.htmlAudio.currentTime = 0;
+      }
       this.htmlAudio.volume = this.volume;
       this.htmlAudio.play().catch(() => {
         this.errorNotice = 'Tap Play again to allow browser audio playback.';
@@ -323,11 +354,13 @@ class ViolinStatueAudioEngine {
   }
 
   playClassical() {
-    // Prefer first classical synth piece (or current classical piece if selected)
+    // Prefer bundled studio classical MP3s, falling back to current classical track
     const curr = this.playlist[this.currentIdx];
-    if (curr?.kind !== 'classical-synth') {
+    if (curr?.kind !== 'bundled-audio' && curr?.kind !== 'classical-synth') {
+      const firstBundled = this.playlist.findIndex((t) => t.kind === 'bundled-audio');
       const firstClassic = this.playlist.findIndex((t) => t.kind === 'classical-synth');
-      if (firstClassic !== -1) this.currentIdx = firstClassic;
+      if (firstBundled !== -1) this.currentIdx = firstBundled;
+      else if (firstClassic !== -1) this.currentIdx = firstClassic;
     }
     this.playTrack();
   }
@@ -337,7 +370,12 @@ class ViolinStatueAudioEngine {
       this.pause();
     } else {
       const curr = this.playlist[this.currentIdx];
-      if (curr?.kind === 'uploaded-audio' && curr.audioUrl && this.htmlAudio && this.htmlAudio.src) {
+      if (
+        (curr?.kind === 'uploaded-audio' || curr?.kind === 'bundled-audio') &&
+        curr.audioUrl &&
+        this.htmlAudio &&
+        this.loadedTrackId === curr.id
+      ) {
         this.isPlaying = true;
         this.htmlAudio.play().catch(() => {
           this.isPlaying = false;

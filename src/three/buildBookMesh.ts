@@ -203,6 +203,15 @@ export function buildInteractiveBookMesh(
       emissiveIntensity: 0,
     })
   );
+  if (book.coverImageUrl) {
+    const loader = new THREE.TextureLoader();
+    loader.load(book.coverImageUrl, (loadedTex) => {
+      loadedTex.colorSpace = THREE.SRGBColorSpace;
+      disposables.push(loadedTex);
+      frontMat.map = loadedTex;
+      frontMat.needsUpdate = true;
+    });
+  }
   const spineMat = track(
     new THREE.MeshStandardMaterial({
       map: spineTex,

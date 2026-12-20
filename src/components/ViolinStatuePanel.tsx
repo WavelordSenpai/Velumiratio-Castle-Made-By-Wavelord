@@ -49,7 +49,7 @@ export const ViolinStatuePanel: React.FC<ViolinStatuePanelProps> = ({ open, onCl
                 The Violin Statue
               </h2>
               <p className="text-[11px] text-[#A99E8D]">
-                Carrara Marble Muse · Beethoven, Mozart, Bach, Vivaldi &amp; Your Own MP3 / WAV
+                Carrara Marble Muse · Debussy, Tchaikovsky, Paganini, Beethoven, Mozart, Bach, Vivaldi &amp; Your MP3s
               </p>
             </div>
           </div>
@@ -231,7 +231,11 @@ export const ViolinStatuePanel: React.FC<ViolinStatuePanelProps> = ({ open, onCl
                         </p>
                         <p className="text-[11px] text-[#9E9484] truncate">
                           {track.composer}
-                          {track.kind === 'uploaded-audio' ? ' · Uploaded File' : ' · Pre-Loaded Classical'}
+                          {track.kind === 'uploaded-audio'
+                            ? ' · Uploaded File'
+                            : track.kind === 'bundled-audio'
+                            ? ' · Classical Studio MP3'
+                            : ' · Pre-Loaded Classical'}
                         </p>
                       </div>
                     </button>

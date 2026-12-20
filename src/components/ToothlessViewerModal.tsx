@@ -329,10 +329,10 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
     spot.position.set(0, 6.5, 0.5);
     scene.add(spot);
 
-    // Glossy obsidian turntable floor with gold trim ring
+    // Matte satin obsidian turntable floor with gold trim ring (diffuses horizontal underglow softly)
     const floor = new THREE.Mesh(
       new THREE.CylinderGeometry(4.3, 4.5, 0.12, 64),
-      new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.22, metalness: 0.52 })
+      new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.44, metalness: 0.28 })
     );
     floor.position.y = -0.06;
     floor.receiveShadow = true;
