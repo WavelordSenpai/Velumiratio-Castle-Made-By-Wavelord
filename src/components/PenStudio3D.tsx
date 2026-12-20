@@ -45,6 +45,9 @@ const FINISH_SWATCHES = [
 
 const TABLE_INK_SWATCHES = [
   { label: 'Obsidian', hex: '#141210' },
+  { label: 'Black Baccara Rose', hex: '#3A020D' },
+  { label: 'Baccara Velvet', hex: '#5C0A1A' },
+  { label: 'Baccara Sheen', hex: '#67032D' },
   { label: 'Blood Ink', hex: '#6E1420' },
   { label: 'Gold Leaf', hex: '#B8891E' },
   { label: 'Indigo', hex: '#1A2647' },

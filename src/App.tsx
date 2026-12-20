@@ -47,6 +47,9 @@ import { LibraryReader } from './components/LibraryReader';
 import { GramophonePanel } from './components/GramophonePanel';
 import { PianoPanel } from './components/PianoPanel';
 import { ViolinStatuePanel } from './components/ViolinStatuePanel';
+import { ToothlessViewerModal } from './components/ToothlessViewerModal';
+import { SecretDrawerModal } from './components/SecretDrawerModal';
+import { GuestbookModal } from './components/GuestbookModal';
 import { CartDrawer, getCartItemKey } from './components/CartDrawer';
 import { CommissionsSection } from './components/CommissionsSection';
 import { DebugAndReportModal, type ModalTabId } from './components/DebugAndReportModal';
@@ -150,6 +153,9 @@ export default function App() {
     }
   });
   const [gramophoneOpen, setGramophoneOpen] = useState(false);
+  const [toothlessOpen, setToothlessOpen] = useState(false);
+  const [secretDrawerOpen, setSecretDrawerOpen] = useState(false);
+  const [guestbookOpen, setGuestbookOpen] = useState(false);
   const [modalTab, setModalTab] = useState<ModalTabId | null>(null);
 
   // Payment Links (Separate profiles for WaveLord & Avinash, saved in localStorage)
@@ -407,7 +413,7 @@ export default function App() {
             className="w-24 h-24 rounded-2xl border border-[#D4AF37]/50 object-cover shadow-2xl"
           />
           <p className="font-serif-display text-2xl text-[#EBD078] tracking-wide">
-            Entering The Den...
+            Entering The Sanctum...
           </p>
         </div>
       )}
@@ -461,7 +467,7 @@ export default function App() {
             <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#CEC4B4]">
               {(
                 [
-                  { id: 'den', label: 'The Den' },
+                  { id: 'den', label: 'The Sanctum' },
                   { id: 'pen3d', label: '3D Pen' },
                   { id: 'draw', label: 'Drawing' },
                   { id: 'scanner', label: 'Scan Pen' },
@@ -509,7 +515,7 @@ export default function App() {
               )}
               {(
                 [
-                  { id: 'den', label: 'Den 3D' },
+                  { id: 'den', label: 'Sanctum 3D' },
                   { id: 'pen3d', label: '3D Pen' },
                   { id: 'draw', label: 'Draw' },
                   { id: 'scanner', label: 'Scan' },
@@ -575,7 +581,7 @@ export default function App() {
           {showTutorial && (
             <div className="bg-[#18130D] border-b border-[#D4AF37]/35 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 text-xs">
               <p className="text-[#F3DFA0]">
-                <strong>Quick Castle Guide:</strong> 1. Drag to look around the 3D Den · 2. Tap the Table, Bookshelf, Drawing Desk, or Gramophone · 3. Tap the floating Pen Buddy anytime for voice AI.
+                <strong>Quick Castle Guide:</strong> 1. Drag to look around The Sanctum 3D · 2. Tap the Table, Bookshelf, Grand Piano, Violin Statue, Guestbook, or Toothless · 3. Tap the floating Pen Buddy anytime for voice AI.
               </p>
               <button
                 type="button"
@@ -613,7 +619,7 @@ export default function App() {
                         </h1>
 
                         <p className="text-sm sm:text-base text-[#C9BFB0] leading-relaxed max-w-xl">
-                          {STUDIO_BRAND.motto} Step inside our 3D Renaissance library den, inspect the flagship{' '}
+                          {STUDIO_BRAND.motto} Step inside The Sanctum, inspect the flagship{' '}
                           <strong className="text-[#EBD078]">Ombre Claire</strong>, flip through Dostoevsky and Poe, and draw with responsive fountain ink.
                         </p>
                       </div>
@@ -626,7 +632,7 @@ export default function App() {
                             className="min-h-[48px] px-6 py-3 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-sm flex items-center gap-2 hover:bg-[#E7C658] transition"
                           >
                             <Sparkles className="w-4 h-4" />
-                            <span>Enter The Den (3D)</span>
+                            <span>Enter The Sanctum (3D)</span>
                           </button>
 
                           <button
@@ -776,7 +782,7 @@ export default function App() {
 
             {section === 'den' && (
               <SceneErrorBoundary
-                title="3D Virtual Den"
+                title="The Sanctum 3D"
                 fallbackActionLabel="Inspect 3D Pen Instead"
                 onFallbackAction={() => setSection('pen3d')}
               >
@@ -792,6 +798,9 @@ export default function App() {
                     gramophoneOpen ||
                     pianoOpen ||
                     statueOpen ||
+                    toothlessOpen ||
+                    secretDrawerOpen ||
+                    guestbookOpen ||
                     cartOpen ||
                     modalTab !== null
                   }
@@ -806,6 +815,9 @@ export default function App() {
                   onOpenGramophone={() => setGramophoneOpen(true)}
                   onOpenPiano={() => setPianoOpen(true)}
                   onOpenStatue={() => setStatueOpen(true)}
+                  onOpenToothless={() => setToothlessOpen(true)}
+                  onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
+                  onOpenGuestbook={() => setGuestbookOpen(true)}
                 />
               </SceneErrorBoundary>
             )}
@@ -1152,6 +1164,16 @@ export default function App() {
       <PianoPanel open={pianoOpen} onClose={() => setPianoOpen(false)} />
 
       <ViolinStatuePanel open={statueOpen} onClose={() => setStatueOpen(false)} />
+
+      <ToothlessViewerModal open={toothlessOpen} onClose={() => setToothlessOpen(false)} />
+
+      <SecretDrawerModal
+        open={secretDrawerOpen}
+        isAdmin={isAdmin}
+        onClose={() => setSecretDrawerOpen(false)}
+      />
+
+      <GuestbookModal open={guestbookOpen} onClose={() => setGuestbookOpen(false)} />
 
       <CartDrawer
         open={cartOpen}

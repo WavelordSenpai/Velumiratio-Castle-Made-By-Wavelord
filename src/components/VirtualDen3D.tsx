@@ -36,9 +36,24 @@ import {
 import { buildInteractiveBookMesh, type Book3DAssembly } from '../three/buildBookMesh';
 import { buildGrandPianoMesh } from '../three/buildPianoMesh';
 import { buildViolinStatueMesh } from '../three/buildStatueMesh';
+import { buildMcLarenMesh } from '../three/buildMcLarenMesh';
+import {
+  buildGardenOutsideMesh,
+  buildGuestbookStand,
+  buildWritersTableScene,
+} from '../three/buildSanctumProps';
 import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
 
-type DenTarget = 'overview' | 'table' | 'bookshelf' | 'desk' | 'gramophone' | 'piano' | 'statue';
+type DenTarget =
+  | 'overview'
+  | 'table'
+  | 'bookshelf'
+  | 'desk'
+  | 'gramophone'
+  | 'piano'
+  | 'statue'
+  | 'window'
+  | 'guestbook';
 type TimePreset = 'auto' | 'day' | 'evening' | 'night';
 type ResolvedAtmosphere = 'day' | 'evening' | 'night';
 
@@ -57,6 +72,9 @@ interface VirtualDen3DProps {
   onOpenGramophone: () => void;
   onOpenPiano?: () => void;
   onOpenStatue?: () => void;
+  onOpenToothless?: () => void;
+  onOpenSecretDrawer?: () => void;
+  onOpenGuestbook?: () => void;
   denPosterSrc: string;
 }
 
@@ -71,6 +89,8 @@ const CAMERA_PRESETS: Record<
   gramophone: { pos: [-1.55, 1.95, -1.35], look: [-3.7, 1.18, -3.5] },
   piano: { pos: [-1.75, 1.82, 1.25], look: [-3.45, 0.98, 2.45] },
   statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
+  window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
+  guestbook: { pos: [1.15, 1.92, 2.65], look: [1.75, 1.05, 3.85] },
 };
 
 const OBSTACLES_XZ = [
@@ -86,6 +106,8 @@ const OBSTACLES_XZ = [
   { minX: -4.65, maxX: -2.35, minZ: 1.45, maxZ: 3.55, maxY: 1.75 },
   // Roman Violin Statue + Pedestal (next to Bookshelf)
   { minX: 2.55, maxX: 3.82, minZ: -4.98, maxZ: -3.78, maxY: 2.65 },
+  // Guestbook Pedestal (near entrance)
+  { minX: 1.25, maxX: 2.25, minZ: 3.35, maxZ: 4.35, maxY: 1.55 },
 ];
 
 interface AtmospherePalette {
@@ -456,6 +478,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   onOpenGramophone,
   onOpenPiano,
   onOpenStatue,
+  onOpenToothless,
+  onOpenSecretDrawer,
+  onOpenGuestbook,
   denPosterSrc,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -508,6 +533,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenGramophone,
     onOpenPiano,
     onOpenStatue,
+    onOpenToothless,
+    onOpenSecretDrawer,
+    onOpenGuestbook,
   });
   callbacksRef.current = {
     onOpenBookshelf,
@@ -515,6 +543,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenGramophone,
     onOpenPiano,
     onOpenStatue,
+    onOpenToothless,
+    onOpenSecretDrawer,
+    onOpenGuestbook,
   };
 
   const pensRef = useRef(pens);
@@ -788,10 +819,26 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     frontWall.position.set(0, 2.75, 5.2);
     scene.add(frontWall);
 
-    const leftWall = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 5.5, 12)), wallMat);
-    leftWall.position.set(-5.4, 2.75, 0);
-    leftWall.receiveShadow = true;
-    scene.add(leftWall);
+    // Split left wall around the arched window opening (z in [-1.18, 0.58], y in [1.16, 4.18])
+    // so the real 3D Italian estate garden outside is cleanly visible!
+    const leftWallBack = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 5.5, 4.82)), wallMat);
+    leftWallBack.position.set(-5.4, 2.75, -3.59);
+    leftWallBack.receiveShadow = true;
+    scene.add(leftWallBack);
+
+    const leftWallFront = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 5.5, 5.42)), wallMat);
+    leftWallFront.position.set(-5.4, 2.75, 3.29);
+    leftWallFront.receiveShadow = true;
+    scene.add(leftWallFront);
+
+    const leftWallBottom = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 1.16, 1.76)), wallMat);
+    leftWallBottom.position.set(-5.4, 0.58, -0.3);
+    leftWallBottom.receiveShadow = true;
+    scene.add(leftWallBottom);
+
+    const leftWallTop = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 1.32, 1.76)), wallMat);
+    leftWallTop.position.set(-5.4, 4.84, -0.3);
+    scene.add(leftWallTop);
 
     const rightWall = new THREE.Mesh(track(new THREE.BoxGeometry(0.25, 5.5, 12)), wallMat);
     rightWall.position.set(5.4, 2.75, 0);
@@ -877,19 +924,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     const winZ = -0.3;
     const winSillY = 1.16;
 
-    const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 256;
-    skyCanvas.height = 384;
-    drawSkyWindowCanvas(skyCanvas, initialMood);
-    const skyTex = track(new THREE.CanvasTexture(skyCanvas));
-    skyTex.colorSpace = THREE.SRGBColorSpace;
-    const skyMat = track(new THREE.MeshBasicMaterial({ map: skyTex }));
+    // Real 3D Exterior Italian Estate Garden visible outside the arched window
+    const gardenAsm = buildGardenOutsideMesh();
+    gardenAsm.setMood(initialMood);
+    scene.add(gardenAsm.group);
 
-    const skyArchGeo = track(createArchWindowShapeGeometry(1.72, 2.15));
-    const skyArchMesh = new THREE.Mesh(skyArchGeo, skyMat);
-    skyArchMesh.rotation.y = Math.PI / 2;
-    skyArchMesh.position.set(-5.22, winSillY, winZ);
-    windowGroup.add(skyArchMesh);
+    // Keep lightweight sky canvas ref for mood tracking compatibility
+    const skyCanvas = document.createElement('canvas');
+    skyCanvas.width = 64;
+    skyCanvas.height = 64;
+    const skyTex = track(new THREE.CanvasTexture(skyCanvas));
 
     // Carved Wooden Sill & Jamb Pilasters + Gothic Hood Arch
     const winSill = new THREE.Mesh(track(new THREE.BoxGeometry(0.32, 0.09, 2.18)), darkWoodMat);
@@ -1017,6 +1061,15 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       tableGroup.add(pull);
     });
 
+    // Hidden Secret Drawer on the right apron — NO label, NO hint, NO icon, NO cursor clue
+    const secretDrawerHit = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.95, 0.14, 0.08)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    secretDrawerHit.position.set(0.85, 0.77, 0.93);
+    secretDrawerHit.userData = { action: 'secret-drawer' };
+    tableGroup.add(secretDrawerHit);
+
     const legGeo = track(new THREE.CylinderGeometry(0.08, 0.055, 0.78, 16));
     const footPlinthGeo = track(new THREE.BoxGeometry(0.18, 0.06, 0.18));
     const ferruleGeo = track(new THREE.CylinderGeometry(0.064, 0.064, 0.04, 14));
@@ -1094,7 +1147,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     scene.add(tableGroup);
 
     // PENS ON TABLE (skipTransmission=true prevents 2x render pass overhead per frame)
-    const clickables: THREE.Object3D[] = [];
+    const clickables: THREE.Object3D[] = [secretDrawerHit];
     const penAssemblies: Array<{ dispose: () => void }> = [];
     const displayedPens = pensRef.current.slice(0, 6);
     displayedPens.forEach((p, idx) => {
@@ -1548,6 +1601,30 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     clickables.push(statueAsm.hitMesh);
     scene.add(statueAsm.group);
 
+    // WRITER'S TABLE: BLACK BACCARA ROSE INK SCENE, CIGAR, WHISKEY, LATIN BOOK & CHAIR
+    const writersSceneAsm = buildWritersTableScene();
+    writersSceneAsm.group.traverse((obj) => {
+      if (obj.userData?.action === 'book') {
+        clickables.push(obj as THREE.Mesh);
+      }
+    });
+    scene.add(writersSceneAsm.group);
+
+    // McLAREN 720S MINIATURE ON OPEN RIGHT END OF MAIN TABLE (WAVELORD 2255 plates)
+    const toothlessAsm = buildMcLarenMesh({ scale: 0.125, withLightCones: false });
+    toothlessAsm.group.position.set(1.5, 0.945, 0.08);
+    toothlessAsm.group.rotation.y = -0.22;
+    clickables.push(toothlessAsm.hitBox);
+    scene.add(toothlessAsm.group);
+
+    // ANCIENT TOME GUESTBOOK STAND NEAR ENTRANCE
+    makeContactShadow(0.95, 0.85, 1.75, 0.008, 3.85);
+    const guestbookAsm = buildGuestbookStand();
+    guestbookAsm.group.position.set(1.75, 0, 3.85);
+    guestbookAsm.group.rotation.y = -0.35;
+    clickables.push(guestbookAsm.hitMesh);
+    scene.add(guestbookAsm.group);
+
     if (!isSoftwareGl) {
       try {
         renderer.compile(scene, camera);
@@ -1779,6 +1856,22 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setActiveZone('piano');
           desiredPresetRef.current = 'piano';
           callbacksRef.current.onOpenPiano?.();
+        } else if (data.action === 'book' && data.bookId) {
+          const targetBk = booksRef.current.find((b) => b.id === data.bookId);
+          callbacksRef.current.onOpenBookshelf(targetBk ? targetBk.id : String(data.bookId));
+        } else if (data.action === 'toothless') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          callbacksRef.current.onOpenToothless?.();
+        } else if (data.action === 'secret-drawer') {
+          // Completely stealth trigger — no label, no highlight, no camera jump
+          callbacksRef.current.onOpenSecretDrawer?.();
+        } else if (data.action === 'guestbook') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setActiveZone('guestbook');
+          desiredPresetRef.current = 'guestbook';
+          callbacksRef.current.onOpenGuestbook?.();
         } else if (data.action === 'statue') {
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
@@ -1892,9 +1985,11 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       const activeMood = resolvedMoodRef.current;
       if (activeMood !== drawnSkyMood) {
         drawnSkyMood = activeMood;
-        drawSkyWindowCanvas(skyCanvas, activeMood);
-        skyTex.needsUpdate = true;
+        gardenAsm.setMood(activeMood);
       }
+      gardenAsm.update(elapsedAtmos);
+      writersSceneAsm.emberLight.intensity =
+        0.28 + Math.sin(elapsedAtmos * 4.2) * 0.08 + Math.cos(elapsedAtmos * 9.1) * 0.04;
 
       const pal = ATMOSPHERE_PALETTES[activeMood];
       const lerpAlpha = Math.min(1, dt * 3.2);
@@ -2186,6 +2281,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       interactiveBooks.forEach((b) => b.dispose());
       pianoAsm.dispose();
       statueAsm.dispose();
+      writersSceneAsm.dispose();
+      toothlessAsm.dispose();
+      guestbookAsm.dispose();
+      gardenAsm.dispose();
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
       renderer.renderLists.dispose();
@@ -2220,7 +2319,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       <div className="absolute top-2.5 sm:top-4 left-2.5 sm:left-4 right-2.5 sm:right-4 z-10 flex items-start justify-between gap-2 pointer-events-none">
         <div className="pointer-events-auto bg-[#0C0A08]/88 border border-[#D4AF37]/30 rounded-xl px-3 py-1.5 sm:px-4 sm:py-2.5 max-w-[48%] sm:max-w-md">
           <p className="text-[10px] sm:text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] truncate">
-            Velumiratio&apos;s Castle · The Den
+            Velumiratio&apos;s Castle · The Sanctum
           </p>
           <p className="hidden sm:block text-xs text-[#D6CCBC]">
             Drag to look 360° · Walk with pad/pinch · Tap any book on the shelf to pull &amp; open.
@@ -2266,7 +2365,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       {contextLost && !webglFailed && (
         <div className="absolute inset-0 z-30 bg-[#0A0908]/90 flex flex-col items-center justify-center p-6 text-center gap-3">
           <p className="font-serif-display text-2xl text-[#EBD078]">
-            Restoring 3D Library Den...
+            Restoring The Sanctum 3D...
           </p>
           <p className="text-xs text-[#C7BCAE] max-w-xs">
             Your device paused graphics memory briefly. Tap below to reload immediately right where you are.
@@ -2368,7 +2467,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0A0A0A] via-[#0A0A0A]/45 to-transparent flex flex-col items-center justify-center p-6 text-center">
             <h3 className="font-serif-display text-2xl sm:text-3xl text-[#F5EFE4]">
-              Velumiratio&apos;s Castle Den
+              Velumiratio&apos;s Castle · The Sanctum
             </h3>
             <p className="text-xs sm:text-sm text-[#CEC4B4] max-w-md mt-2">
               Use the navigation dock below to inspect pens on the mahogany table, read classics, draw, or spin records at the Gramophone.
@@ -2467,7 +2566,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
               onClick={() => setDeskPromptOpen(false)}
               className="min-h-[38px] sm:min-h-[42px] px-3 py-1.5 rounded-xl bg-[#241B14] border border-[#D4AF37]/40 text-[#F4E3AE] font-medium text-xs"
             >
-              Stay in Den
+              Stay in Sanctum
             </button>
           </div>
         </div>
@@ -2602,6 +2701,35 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
             >
               <Music2 className={`w-3.5 h-3.5 ${isStatuePlaying ? 'animate-pulse' : ''}`} />
               <span>Violin Statue</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => jumpTo('window')}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'window'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Compass className="w-3.5 h-3.5" />
+              <span>Garden View</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('guestbook');
+                onOpenGuestbook?.();
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'guestbook'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <BookOpen className="w-3.5 h-3.5" />
+              <span>Guestbook</span>
             </button>
           </div>
         )}

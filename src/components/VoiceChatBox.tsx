@@ -29,7 +29,7 @@ const OFFLINE_KNOWLEDGE: Array<{ match: RegExp; reply: string }> = [
   {
     match: /book|dostoevsky|poe|raven|crime|library|shelley|wilde|dracula/i,
     reply:
-      'Walk over to the mahogany Bookshelf in the Virtual Den to pull out Dostoevsky, Edgar Allan Poe, Mary Shelley, Oscar Wilde, or Bram Stoker folios, or upload your own PDFs.',
+      'Walk over to the mahogany Bookshelf in The Sanctum to pull out Dostoevsky, Edgar Allan Poe, Jane Austen, Arthur Conan Doyle, Latin Classics, Mary Shelley, Oscar Wilde, or Bram Stoker folios, or upload your own PDFs.',
   },
   {
     match: /commission|order|buy|instagram|whatsapp/i,

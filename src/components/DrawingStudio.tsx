@@ -30,6 +30,9 @@ interface DrawingStudioProps {
 
 const INK_SWATCHES = [
   { name: 'Obsidian Ink', hex: '#141210' },
+  { name: 'Black Baccara Rose Ink', hex: '#3A020D' },
+  { name: 'Baccara Velvet (#5C0A1A)', hex: '#5C0A1A' },
+  { name: 'Baccara Sheen (#67032D)', hex: '#67032D' },
   { name: 'Oxblood Red', hex: '#6E1420' },
   { name: 'Antique Gold', hex: '#B8891E' },
   { name: 'Midnight Indigo', hex: '#1A2647' },

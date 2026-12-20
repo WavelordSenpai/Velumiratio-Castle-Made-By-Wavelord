@@ -208,7 +208,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
               <div className="py-16 text-center space-y-2">
                 <p className="font-serif-display text-xl text-[#D8CEBE]">Your bag is empty.</p>
                 <p className="text-xs text-[#9E9484]">
-                  Visit the 3D Mahogany Table inside The Den or inspect Ombre Claire to add a handcrafted pen.
+                  Visit the 3D Mahogany Table inside The Sanctum or inspect Ombre Claire to add a handcrafted pen.
                 </p>
               </div>
             ) : (

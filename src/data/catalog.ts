@@ -229,6 +229,48 @@ export const LIBRARY_BOOKS: LibraryBook[] = [
       `I feared to go very far from the station, as we had arrived late and would start as near the correct time as possible. The impression I had was that we were leaving the West and entering the East; the most western of splendid bridges over the Danube, which is here of noble width and depth, took us among the traditions of Turkish rule.`,
     ],
   },
+  {
+    id: 'pride-and-prejudice',
+    title: 'Pride & Prejudice',
+    author: 'Jane Austen',
+    editionNote: "Velumiratio's Castle Classic PDF Folio (Placeholder)",
+    cover: {
+      leatherType: 'dark-wood-leather',
+      motif: 'castle',
+    },
+    pages: [
+      `It is a truth universally acknowledged, that a single man in possession of a good fortune, must be in want of a wife.\n\nHowever little known the feelings or views of such a man may be on his first entering a neighbourhood, this truth is so well fixed in the minds of the surrounding families, that he is considered the rightful property of some one or other of their daughters.`,
+      `“My dear Mr. Bennet,” said his lady to him one day, “have you heard that Netherfield Park is let at last?”\n\nMr. Bennet replied that he had not.\n\n“But it is,” returned she; “for Mrs. Long has just been here, and she told me all about it.”\n\n[Placeholder Edition — Upload full PDF in Library anytime.]`,
+    ],
+  },
+  {
+    id: 'sherlock-holmes',
+    title: 'Sherlock Holmes',
+    author: 'Arthur Conan Doyle',
+    editionNote: "Velumiratio's Castle Detective Archive (Placeholder)",
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'heart-eye',
+    },
+    pages: [
+      `To Sherlock Holmes she is always THE woman. I have seldom heard him mention her under any other name. In his eyes she eclipses and predominates the whole of her sex.\n\nIt was not that he felt any emotion akin to love for Irene Adler. All emotions, and that one particularly, were abhorrent to his cold, precise but admirably balanced mind.`,
+      `He was, I take it, the most perfect reasoning and observing machine that the world has seen, but as a lover he would have placed himself in a false position. He never spoke of the softer passions, save with a gibe and a sneer.\n\n[Placeholder Edition — Upload full PDF in Library anytime.]`,
+    ],
+  },
+  {
+    id: 'latin-classics',
+    title: 'Latin Classics Folio',
+    author: 'Virgil, Seneca & Cicero',
+    editionNote: "Illuminated Gold-Edged Sanctum Tome (Placeholder)",
+    cover: {
+      leatherType: 'blood-red-leather',
+      motif: 'castle',
+    },
+    pages: [
+      `A — Arma virumque cano, Troiae qui primus ab oris\nItaliam, fato profugus, Laviniaque venit\nlitora, multum ille et terris iactatus et alto\nvi superum saevae memorem Iunonis ob iram.\n\n— Publius Vergilius Maro, Aeneis I`,
+      `Non quia difficilia sunt non audemus, sed quia non audemus difficilia sunt.\n\nIt is not because things are difficult that we do not dare; it is because we do not dare that they are difficult.\n\n— Lucius Annaeus Seneca, Epistulae Morales\n\n[Illuminated Black Baccara Ink Placeholder — Replace with full Latin PDF.]`,
+    ],
+  },
 ];
 
 export const DAILY_QUOTES = [
