@@ -1,7 +1,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  ChevronUp,
   DoorOpen,
   Image as ImageIcon,
   Lightbulb,
@@ -10,6 +12,8 @@ import {
   Pause,
   Play,
   RotateCcw,
+  SkipBack,
+  SkipForward,
   Sparkles,
   X,
 } from 'lucide-react';
@@ -18,268 +22,121 @@ import {
   MCLAREN_PAINT_OPTIONS,
   type McLarenAssembly,
 } from '../three/buildMcLarenMesh';
+import {
+  buildMiataMesh,
+  MIATA_PAINT_OPTIONS,
+  type MiataAssembly,
+} from '../three/buildMiataMesh';
+import {
+  CAR_LABELS,
+  UNIVERSAL_CAR_PLAYLIST,
+  universalCarAudioEngine,
+  type CarId,
+  type UniversalCarSnapshot,
+} from '../utils/carUniversalAudio';
 
 interface ToothlessViewerModalProps {
   open: boolean;
+  initialCarId?: CarId;
   onClose: () => void;
 }
 
-const FEATURED_CAR_MP3 = {
-  id: 'hislerim',
-  title: 'Serhat Durmuş — Hislerim (ft. Zerrin)',
-  src: '/assets/aistudio/Serhat_Durmus_-_Hislerim__ft._Zerrin__262034ec.mp3',
-};
-
-const PLACEHOLDER_TUNES = [
-  { id: 'night-drive', title: 'Midnight Cruise (Placeholder)', bpm: 92, freqs: [110, 130.8, 164.8, 146.8] },
-  { id: 'trini-bass', title: 'Port of Spain Drift (Placeholder)', bpm: 108, freqs: [98, 123.5, 146.8, 130.8] },
-  { id: 'baccara-noir', title: 'Black Baccara Noir (Placeholder)', bpm: 78, freqs: [82.4, 110, 123.5, 98] },
-];
-
-const PLACEHOLDER_PHOTOS = [
+const MCLAREN_PHOTOS = [
   { id: 1, title: 'McLaren 720S Front — Teal Blue', img: '/assets/aistudio/images-4_0f7bccff.jpeg' },
   { id: 2, title: 'McLaren 720S Side Profile', img: '/assets/aistudio/images-2_74be8c02.jpeg' },
   { id: 3, title: 'McLaren Dihedral Doors Open', img: '/assets/aistudio/images-3_62b84f07.jpeg' },
   { id: 4, title: 'McLaren Rear Diffuser & Spoiler', img: '/assets/aistudio/images-1_45b7c0e0.jpeg' },
 ];
 
-export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open, onClose }) => {
+export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
+  open,
+  initialCarId = 'miata',
+  onClose,
+}) => {
   const mountRef = useRef<HTMLDivElement>(null);
-  const assemblyRef = useRef<McLarenAssembly | null>(null);
+  const miataRef = useRef<MiataAssembly | null>(null);
+  const mclarenRef = useRef<McLarenAssembly | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
 
-  const [paintId, setPaintId] = useState(MCLAREN_PAINT_OPTIONS[0].id);
-  const [doorsOpen, setDoorsOpen] = useState(false);
-  const [headlightsOn, setHeadlightsOn] = useState(false);
-  const [underglowOn, setUnderglowOn] = useState(true);
-  const [underglowBrightness, setUnderglowBrightness] = useState(0.72);
-  const [musicReactive, setMusicReactive] = useState(true);
+  const [carId, setCarId] = useState<CarId>(initialCarId);
+  const [snap, setSnap] = useState<UniversalCarSnapshot>(() =>
+    universalCarAudioEngine.getSnapshot()
+  );
   const [showPhotos, setShowPhotos] = useState(false);
-  const [playingTuneId, setPlayingTuneId] = useState<string | null>(null);
-  const [volume, setVolume] = useState(0.8);
-  const [audioError, setAudioError] = useState<string | null>(null);
   const [talkStatus, setTalkStatus] = useState<string | null>(null);
 
-  const musicReactiveRef = useRef(musicReactive);
-  musicReactiveRef.current = musicReactive;
-  const playingTuneIdRef = useRef<string | null>(playingTuneId);
-  playingTuneIdRef.current = playingTuneId;
+  const carIdRef = useRef<CarId>(carId);
+  carIdRef.current = carId;
+  const lastTalkRef = useRef<Record<CarId, number>>({
+    miata: snap.cars.miata.talkPulseId,
+    mclaren: snap.cars.mclaren.talkPulseId,
+  });
 
-  // Isolated audio engine + AnalyserNode for real-time beat-reactive lights
-  const mp3AudioRef = useRef<HTMLAudioElement | null>(null);
-  const audioCtxRef = useRef<AudioContext | null>(null);
-  const analyserRef = useRef<AnalyserNode | null>(null);
-  const mediaSourceCreatedRef = useRef(false);
-  const freqDataRef = useRef<Uint8Array<ArrayBuffer> | null>(null);
-  const synthBeatPulseRef = useRef(0);
-  const tuneTimerRef = useRef<number | null>(null);
-
-  const ensureAudioContext = (): AudioContext | null => {
-    try {
-      const AC =
-        window.AudioContext ||
-        (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-      if (!audioCtxRef.current) {
-        audioCtxRef.current = new AC();
-      }
-      const ctx = audioCtxRef.current;
-      if (ctx.state === 'suspended') {
-        void ctx.resume();
-      }
-      if (!analyserRef.current) {
-        const analyser = ctx.createAnalyser();
-        analyser.fftSize = 128;
-        analyser.smoothingTimeConstant = 0.72;
-        analyser.connect(ctx.destination);
-        analyserRef.current = analyser;
-        freqDataRef.current = new Uint8Array(new ArrayBuffer(analyser.frequencyBinCount));
-      }
-      return ctx;
-    } catch {
-      return null;
-    }
-  };
-
-  const connectMp3ToAnalyser = () => {
-    const el = mp3AudioRef.current;
-    if (!el || mediaSourceCreatedRef.current) return;
-    const ctx = ensureAudioContext();
-    if (!ctx || !analyserRef.current) return;
-    try {
-      const srcNode = ctx.createMediaElementSource(el);
-      srcNode.connect(analyserRef.current);
-      mediaSourceCreatedRef.current = true;
-    } catch {
-      // Fallback gracefully if already connected or restricted
-    }
-  };
-
-  const stopMusic = () => {
-    if (tuneTimerRef.current) {
-      window.clearInterval(tuneTimerRef.current);
-      tuneTimerRef.current = null;
-    }
-    if (mp3AudioRef.current) {
-      mp3AudioRef.current.pause();
-    }
-    synthBeatPulseRef.current = 0;
-    setPlayingTuneId(null);
-  };
-
-  const toggleFeaturedMp3 = () => {
-    setAudioError(null);
-    if (playingTuneId === FEATURED_CAR_MP3.id) {
-      stopMusic();
-      return;
-    }
-    stopMusic();
-    const el = mp3AudioRef.current;
-    if (!el) return;
-    ensureAudioContext();
-    connectMp3ToAnalyser();
-    el.volume = volume;
-    const playPromise = el.play();
-    if (playPromise && typeof playPromise.then === 'function') {
-      playPromise
-        .then(() => setPlayingTuneId(FEATURED_CAR_MP3.id))
-        .catch(() => {
-          setAudioError('Tap again to allow audio playback in your browser.');
-          setPlayingTuneId(null);
-        });
-    } else {
-      setPlayingTuneId(FEATURED_CAR_MP3.id);
-    }
-  };
-
-  const toggleTune = (tune: (typeof PLACEHOLDER_TUNES)[number]) => {
-    setAudioError(null);
-    if (playingTuneId === tune.id) {
-      stopMusic();
-      return;
-    }
-    stopMusic();
-    const ctx = ensureAudioContext();
-    if (!ctx || !analyserRef.current) return;
-    const analyser = analyserRef.current;
-    let step = 0;
-    const playNote = () => {
-      if (!audioCtxRef.current) return;
-      const c = audioCtxRef.current;
-      const now = c.currentTime;
-      const f = tune.freqs[step % tune.freqs.length];
-      step += 1;
-      synthBeatPulseRef.current = 1.0;
-
-      const osc = c.createOscillator();
-      const sub = c.createOscillator();
-      const filter = c.createBiquadFilter();
-      const gain = c.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(f * 0.5, now);
-
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(420, now);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.11 * Math.max(0.1, volume), now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-
-      osc.connect(filter);
-      sub.connect(filter);
-      filter.connect(gain);
-      gain.connect(analyser);
-
-      osc.start(now);
-      sub.start(now);
-      osc.stop(now + 0.6);
-      sub.stop(now + 0.6);
-    };
-    playNote();
-    const intervalMs = Math.round((60 / tune.bpm) * 1000);
-    tuneTimerRef.current = window.setInterval(playNote, intervalMs);
-    setPlayingTuneId(tune.id);
-  };
-
-  // [Talk To Car]: friendly dual-tone supercar horn/chirp + double headlight flash light show!
-  const handleTalkToCar = () => {
-    assemblyRef.current?.triggerTalkShow();
-    setTalkStatus('McLaren responded! *beep-beep* ✨');
-    window.setTimeout(() => setTalkStatus(null), 2200);
-
-    const ctx = ensureAudioContext();
-    if (!ctx) return;
-    const playChirp = (offset: number, f1: number, f2: number) => {
-      const now = ctx.currentTime + offset;
-      [f1, f2].forEach((freq) => {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(freq, now);
-        g.gain.setValueAtTime(0.001, now);
-        g.gain.exponentialRampToValueAtTime(0.11, now + 0.02);
-        g.gain.exponentialRampToValueAtTime(0.001, now + 0.16);
-        osc.connect(g);
-        g.connect(ctx.destination);
-        osc.start(now);
-        osc.stop(now + 0.18);
-      });
-    };
-    playChirp(0.0, 440, 554.37);
-    playChirp(0.24, 523.25, 659.25);
-  };
-
+  // Subscribe to the ONE shared Universal Car Audio + Lights engine
   useEffect(() => {
-    if (!open) {
-      stopMusic();
-      setDoorsOpen(false);
-      setHeadlightsOn(false);
+    return universalCarAudioEngine.subscribe(setSnap);
+  }, []);
+
+  // When modal opens, activate the requested car (transferring music seamlessly if already playing!)
+  useEffect(() => {
+    if (open) {
+      setCarId(initialCarId);
+      universalCarAudioEngine.selectCar(initialCarId);
       setShowPhotos(false);
       setTalkStatus(null);
     }
-  }, [open]);
+  }, [open, initialCarId]);
 
+  const handleSelectCar = (nextId: CarId) => {
+    setCarId(nextId);
+    setShowPhotos(false);
+    // Music continues seamlessly on the exact same song & position!
+    universalCarAudioEngine.selectCar(nextId);
+  };
+
+  const activeCarState = snap.cars[carId];
+
+  // Push synced state into active 3D assembly
   useEffect(() => {
-    if (mp3AudioRef.current) {
-      mp3AudioRef.current.volume = volume;
+    const miata = miataRef.current;
+    if (miata) {
+      const s = snap.cars.miata;
+      const opt = MIATA_PAINT_OPTIONS.find((p) => p.id === s.paintId) ?? MIATA_PAINT_OPTIONS[0];
+      miata.setPaintColor(opt);
+      miata.setLeftDoorOpen(s.leftDoorOpen);
+      miata.setRightDoorOpen(s.rightDoorOpen);
+      miata.setRoofOpen(s.roofOpen);
+      miata.setHeadlightsOn(s.headlightsOn);
+      miata.setUnderglowOn(s.underglowOn);
+      miata.setUnderglowBrightness(s.underglowBrightness);
+      if (s.talkPulseId !== lastTalkRef.current.miata) {
+        lastTalkRef.current.miata = s.talkPulseId;
+        miata.triggerTalkShow();
+      }
     }
-  }, [volume]);
 
-  useEffect(() => {
-    return () => {
-      stopMusic();
-      audioCtxRef.current?.close?.().catch(() => {});
-    };
-  }, []);
-
-  useEffect(() => {
-    assemblyRef.current?.setDoorsOpen(doorsOpen);
-  }, [doorsOpen]);
-
-  useEffect(() => {
-    assemblyRef.current?.setHeadlightsOn(headlightsOn);
-  }, [headlightsOn]);
-
-  useEffect(() => {
-    assemblyRef.current?.setUnderglowOn(underglowOn);
-  }, [underglowOn]);
-
-  useEffect(() => {
-    assemblyRef.current?.setUnderglowBrightness(underglowBrightness);
-  }, [underglowBrightness]);
-
-  useEffect(() => {
-    const opt = MCLAREN_PAINT_OPTIONS.find((p) => p.id === paintId);
-    if (opt) {
-      assemblyRef.current?.setPaintColor(opt.hex, opt.underglowHex);
+    const mclaren = mclarenRef.current;
+    if (mclaren) {
+      const s = snap.cars.mclaren;
+      const opt = MCLAREN_PAINT_OPTIONS.find((p) => p.id === s.paintId) ?? MCLAREN_PAINT_OPTIONS[0];
+      mclaren.setPaintColor(opt.hex, opt.underglowHex);
+      mclaren.setLeftDoorOpen(s.leftDoorOpen);
+      mclaren.setRightDoorOpen(s.rightDoorOpen);
+      mclaren.setRoofOpen(s.roofOpen);
+      mclaren.setHeadlightsOn(s.headlightsOn);
+      mclaren.setUnderglowOn(s.underglowOn);
+      mclaren.setUnderglowBrightness(s.underglowBrightness);
+      if (s.talkPulseId !== lastTalkRef.current.mclaren) {
+        lastTalkRef.current.mclaren = s.talkPulseId;
+        mclaren.triggerTalkShow();
+      }
     }
-  }, [paintId]);
+  }, [snap]);
 
+  // Mount interactive 3D turntable scene for the currently selected car
   useEffect(() => {
-    if (!open) return;
+    if (!open || showPhotos) return;
     const host = mountRef.current;
     if (!host) return;
 
@@ -287,11 +144,15 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
     const height = host.clientHeight || 420;
 
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x090a0d);
-    scene.fog = new THREE.Fog(0x090a0d, 13, 28);
+    scene.background = new THREE.Color(0x0b0b0e);
+    scene.fog = new THREE.Fog(0x0b0b0e, 12, 26);
 
-    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 60);
-    camera.position.set(4.85, 2.05, 5.15);
+    const camera = new THREE.PerspectiveCamera(39, width / height, 0.1, 60);
+    if (carId === 'miata') {
+      camera.position.set(4.15, 1.72, 4.45);
+    } else {
+      camera.position.set(4.85, 2.05, 5.15);
+    }
     cameraRef.current = camera;
 
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
@@ -299,68 +160,148 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     renderer.shadowMap.enabled = true;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.32;
+    renderer.toneMappingExposure = 1.24;
     host.appendChild(renderer.domElement);
+
+    const pmremGenerator = new THREE.PMREMGenerator(renderer);
+    const envTarget = pmremGenerator.fromScene(new RoomEnvironment(), 0.04);
+    scene.environment = envTarget.texture;
+    pmremGenerator.dispose();
 
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
     controls.minDistance = 1.35;
-    controls.maxDistance = 12;
+    controls.maxDistance = 11.5;
     controls.maxPolarAngle = Math.PI * 0.495;
-    controls.target.set(0, 0.58, 0);
+    controls.target.set(0, 0.56, 0);
     controls.update();
     controlsRef.current = controls;
 
-    // Showroom studio lighting
-    const keyLight = new THREE.DirectionalLight(0xfff6e5, 2.4);
-    keyLight.position.set(5.5, 8.5, 6);
+    // Balanced studio softbox showroom lighting bringing out curved Soul Red & Deep Purple clearcoat
+    const keyLight = new THREE.DirectionalLight(0xfff6ea, 2.7);
+    keyLight.position.set(5.2, 8.2, 5.8);
     keyLight.castShadow = true;
     scene.add(keyLight);
 
-    const rimLight = new THREE.DirectionalLight(0x00d9ff, 1.1);
-    rimLight.position.set(-6, 4.5, -5);
+    const sideFill = new THREE.DirectionalLight(0xeef2ff, 1.05);
+    sideFill.position.set(-5.8, 3.6, 4.5);
+    scene.add(sideFill);
+
+    const rimLight = new THREE.DirectionalLight(
+      carId === 'miata' ? 0xffe4d6 : 0x67e8f9,
+      1.35
+    );
+    rimLight.position.set(-5.5, 4.8, -5.8);
     scene.add(rimLight);
 
-    const fillLight = new THREE.HemisphereLight(0xdff6ff, 0x16141a, 0.88);
+    const fillLight = new THREE.HemisphereLight(0xf6efe6, 0x221b1d, 1.0);
     scene.add(fillLight);
 
-    const spot = new THREE.SpotLight(0xffffff, 2.6, 20, Math.PI / 3, 0.42, 1.1);
-    spot.position.set(0, 6.5, 0.5);
+    const spot = new THREE.SpotLight(0xfffaf0, 2.1, 20, Math.PI / 3.2, 0.55, 1.2);
+    spot.position.set(0, 6.2, 0.4);
     scene.add(spot);
 
-    // Matte satin obsidian turntable floor with gold trim ring (diffuses horizontal underglow softly)
+    // Satin obsidian turntable floor with antique gold ring
     const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.3, 4.5, 0.12, 64),
-      new THREE.MeshStandardMaterial({ color: 0x111216, roughness: 0.44, metalness: 0.28 })
+      new THREE.CylinderGeometry(4.1, 4.3, 0.12, 64),
+      new THREE.MeshStandardMaterial({
+        color: 0x090a0d,
+        roughness: 0.72,
+        metalness: 0.08,
+        envMapIntensity: 0.16,
+      })
     );
     floor.position.y = -0.06;
     floor.receiveShadow = true;
     scene.add(floor);
 
     const goldRing = new THREE.Mesh(
-      new THREE.TorusGeometry(3.9, 0.025, 12, 96),
+      new THREE.TorusGeometry(3.75, 0.025, 12, 96),
       new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 })
     );
     goldRing.rotation.x = Math.PI / 2;
     goldRing.position.y = 0.005;
     scene.add(goldRing);
 
-    const activeOpt =
-      MCLAREN_PAINT_OPTIONS.find((p) => p.id === paintId) ?? MCLAREN_PAINT_OPTIONS[0];
-    const assembly = buildMcLarenMesh({
-      scale: 1.0,
-      withLightCones: true,
-      initialColorHex: activeOpt.hex,
-      initialUnderglowHex: activeOpt.underglowHex,
-    });
-    assembly.setDoorsOpen(doorsOpen);
-    assembly.setHeadlightsOn(headlightsOn);
-    assembly.setUnderglowOn(underglowOn);
-    assembly.setUnderglowBrightness(underglowBrightness);
-    assembly.group.scale.setScalar(0.75);
-    scene.add(assembly.group);
-    assemblyRef.current = assembly;
+    const curSnap = universalCarAudioEngine.getSnapshot();
+    const clickTargets: THREE.Object3D[] = [];
+    let activeGroup: THREE.Group;
+
+    if (carId === 'miata') {
+      const s = curSnap.cars.miata;
+      const opt = MIATA_PAINT_OPTIONS.find((p) => p.id === s.paintId) ?? MIATA_PAINT_OPTIONS[0];
+      const miata = buildMiataMesh({
+        scale: 1.0,
+        withLightCones: true,
+        initialPaint: opt,
+        hitTagPrefix: 'modal-miata',
+      });
+      miata.setLeftDoorOpen(s.leftDoorOpen);
+      miata.setRightDoorOpen(s.rightDoorOpen);
+      miata.setRoofOpen(s.roofOpen);
+      miata.setHeadlightsOn(s.headlightsOn);
+      miata.setUnderglowOn(s.underglowOn);
+      miata.setUnderglowBrightness(s.underglowBrightness);
+      miataRef.current = miata;
+      mclarenRef.current = null;
+      activeGroup = miata.group;
+      clickTargets.push(miata.roofHit, miata.leftDoorHit, miata.rightDoorHit, ...miata.headlightsHit.children);
+    } else {
+      const s = curSnap.cars.mclaren;
+      const opt = MCLAREN_PAINT_OPTIONS.find((p) => p.id === s.paintId) ?? MCLAREN_PAINT_OPTIONS[0];
+      const mclaren = buildMcLarenMesh({
+        scale: 1.0,
+        withLightCones: true,
+        initialColorHex: opt.hex,
+        initialUnderglowHex: opt.underglowHex,
+      });
+      mclaren.setLeftDoorOpen(s.leftDoorOpen);
+      mclaren.setRightDoorOpen(s.rightDoorOpen);
+      mclaren.setRoofOpen(s.roofOpen);
+      mclaren.setHeadlightsOn(s.headlightsOn);
+      mclaren.setUnderglowOn(s.underglowOn);
+      mclaren.setUnderglowBrightness(s.underglowBrightness);
+      mclarenRef.current = mclaren;
+      miataRef.current = null;
+      activeGroup = mclaren.group;
+      clickTargets.push(mclaren.roofHit, mclaren.leftDoorHit, mclaren.rightDoorHit, ...mclaren.headlightsHit.children);
+    }
+
+    activeGroup.scale.setScalar(0.82);
+    scene.add(activeGroup);
+
+    // Direct 3D clicking on Roof, Doors & Headlights right inside the Inspector viewport!
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    let downX = 0;
+    let downY = 0;
+
+    const onPointerDown = (e: PointerEvent) => {
+      downX = e.clientX;
+      downY = e.clientY;
+    };
+    const onPointerUp = (e: PointerEvent) => {
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 7) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hits = raycaster.intersectObjects(clickTargets, true);
+      if (hits.length === 0) return;
+      const data = hits[0].object.userData;
+      const targetCarId: CarId = data.carId === 'mclaren' ? 'mclaren' : 'miata';
+      if (data.action === 'car-roof') {
+        universalCarAudioEngine.toggleRoof(targetCarId);
+      } else if (data.action === 'car-door' && (data.side === 'left' || data.side === 'right')) {
+        universalCarAudioEngine.toggleDoor(targetCarId, data.side);
+      } else if (data.action === 'car-headlights' && (data.carId === 'miata' || data.carId === 'mclaren')) {
+        universalCarAudioEngine.toggleHeadlights(data.carId);
+      }
+    };
+    renderer.domElement.addEventListener('pointerdown', onPointerDown);
+    renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     let raf = 0;
     let last = performance.now();
@@ -368,36 +309,22 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
 
     const animate = (now: number) => {
       raf = requestAnimationFrame(animate);
-      const dt = Math.min(0.05, (now - last) / 1000);
+      const rawDt = (now - last) / 1000;
+      const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(0.05, rawDt)) : 0;
       last = now;
 
       if (enterProgress < 1) {
-        enterProgress = Math.min(1, enterProgress + dt * 2.4);
+        enterProgress = Math.min(1, enterProgress + dt * 2.5);
         const eased = 1 - Math.pow(1 - enterProgress, 3);
-        assembly.group.scale.setScalar(0.75 + eased * 0.25);
+        activeGroup.scale.setScalar(0.82 + eased * 0.18);
       }
 
-      // Compute real-time beat energy (0..1) from Web Audio AnalyserNode
-      let beatEnergy = 0;
-      if (musicReactiveRef.current && playingTuneIdRef.current) {
-        if (analyserRef.current && freqDataRef.current) {
-          analyserRef.current.getByteFrequencyData(freqDataRef.current);
-          let bassSum = 0;
-          const bins = Math.min(12, freqDataRef.current.length);
-          for (let i = 0; i < bins; i++) {
-            bassSum += freqDataRef.current[i];
-          }
-          const avg = bassSum / (bins * 255);
-          beatEnergy = Math.min(1, Math.pow(avg * 1.45, 1.35));
-        }
-        // Blend fallback pulse for synth tunes
-        if (synthBeatPulseRef.current > 0.01) {
-          beatEnergy = Math.max(beatEnergy, synthBeatPulseRef.current);
-          synthBeatPulseRef.current = Math.max(0, synthBeatPulseRef.current - dt * 2.8);
-        }
-      }
+      const liveSnap = universalCarAudioEngine.getSnapshot();
+      const reactive = liveSnap.musicReactive && liveSnap.isPlaying && liveSnap.activeCarId === carIdRef.current;
+      const beatEnergy = universalCarAudioEngine.getBeatEnergy(carIdRef.current, dt);
 
-      assembly.updateAnimation(dt, beatEnergy, musicReactiveRef.current && Boolean(playingTuneIdRef.current));
+      miataRef.current?.updateAnimation(dt, beatEnergy, reactive);
+      mclarenRef.current?.updateAnimation(dt, beatEnergy, reactive);
       controls.update();
       renderer.render(scene, camera);
     };
@@ -414,55 +341,87 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
 
     return () => {
       window.removeEventListener('resize', onResize);
+      renderer.domElement.removeEventListener('pointerdown', onPointerDown);
+      renderer.domElement.removeEventListener('pointerup', onPointerUp);
       cancelAnimationFrame(raf);
       controls.dispose();
-      assembly.dispose();
+      miataRef.current?.dispose();
+      mclarenRef.current?.dispose();
+      miataRef.current = null;
+      mclarenRef.current = null;
+      envTarget.dispose();
       renderer.dispose();
       if (renderer.domElement.parentNode === host) {
         host.removeChild(renderer.domElement);
       }
-      assemblyRef.current = null;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open]);
+  }, [open, carId, showPhotos]);
 
   if (!open) return null;
+
+  const bothDoorsOpen = activeCarState.leftDoorOpen && activeCarState.rightDoorOpen;
+
+  const handleTalkToCar = () => {
+    universalCarAudioEngine.triggerTalkChirp(carId);
+    setTalkStatus(
+      carId === 'miata' ? 'Miata responded! *chirp-chirp* ✨' : 'McLaren responded! *beep-beep* ✨'
+    );
+    window.setTimeout(() => setTalkStatus(null), 2200);
+  };
 
   return (
     <div className="fixed inset-0 z-50 bg-black/88 flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
       <div className="w-full max-w-4xl bg-[#100D0B] border border-[#D4AF37]/50 rounded-2xl shadow-2xl overflow-hidden my-auto animate-page-turn">
-        {/* Header */}
-        <div className="flex items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#D4AF37]/25 bg-[#0A0807]">
+        {/* Header + Universal Garage Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#D4AF37]/25 bg-[#0A0807]">
           <div className="min-w-0">
             <h2 className="font-serif-display text-xl sm:text-2xl text-[#F5EFE4] font-semibold truncate">
-              McLaren 720S — WAVELORD 2255
+              {CAR_LABELS[carId]} — WAVELORD 2255
             </h2>
             <p className="text-[11px] sm:text-xs text-[#EBD078] truncate">
-              Dihedral Butterfly Doors · Music-Reactive Lights · Front &amp; Rear Plates
+              {carId === 'miata'
+                ? 'Tap Roof to fold · Tap Doors or Headlights · Universal Car Sound System'
+                : 'Spider Top · Dihedral Butterfly Doors · Tap Headlights · Universal Car Sound System'}
             </p>
           </div>
-          <button
-            type="button"
-            onClick={() => {
-              stopMusic();
-              onClose();
-            }}
-            className="min-h-[40px] min-w-[40px] rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37] shrink-0"
-            aria-label="Close McLaren Viewer"
-          >
-            <X className="w-5 h-5" />
-          </button>
+
+          <div className="flex items-center gap-2 shrink-0">
+            <div className="inline-flex rounded-xl bg-[#191410] border border-[#D4AF37]/30 p-0.5">
+              {(['miata', 'mclaren'] as CarId[]).map((id) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => handleSelectCar(id)}
+                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${
+                    carId === id
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                      : 'text-[#CFC5B6] hover:text-[#F5EFE4]'
+                  }`}
+                >
+                  {id === 'miata' ? 'Miata MX-5' : 'McLaren'}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="min-h-[40px] min-w-[40px] rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
+              aria-label="Close Car Viewer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
-        {/* 3D Viewport */}
+        {/* 3D Viewport or Photo Gallery */}
         {!showPhotos ? (
-          <div className="relative w-full h-[340px] sm:h-[430px] bg-[#090A0D]">
+          <div className="relative w-full h-[340px] sm:h-[430px] bg-[#0B0B0E]">
             <div ref={mountRef} className="w-full h-full touch-none" />
-            <div className="pointer-events-none absolute top-3 left-3 bg-black/70 border border-[#D4AF37]/30 rounded-lg px-3 py-1 text-[11px] text-[#EBD078]">
-              Drag to orbit 360° · Pinch / Scroll to zoom
+            <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-104px)] truncate bg-black/75 border border-[#D4AF37]/30 rounded-lg px-2.5 py-1 text-[11px] text-[#EBD078]">
+              Drag to orbit · Tap Roof / Doors / Lights
             </div>
             {talkStatus && (
-              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#0C0E12]/90 border border-[#00E5FF]/60 rounded-xl px-4 py-1.5 text-xs font-semibold text-[#C7F9FF] shadow-xl">
+              <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#0C0E12]/90 border border-[#D4AF37]/60 rounded-xl px-4 py-1.5 text-xs font-semibold text-[#F8E7A6] shadow-xl">
                 {talkStatus}
               </div>
             )}
@@ -470,8 +429,12 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
               type="button"
               onClick={() => {
                 if (cameraRef.current && controlsRef.current) {
-                  cameraRef.current.position.set(4.85, 2.05, 5.15);
-                  controlsRef.current.target.set(0, 0.58, 0);
+                  if (carId === 'miata') {
+                    cameraRef.current.position.set(4.15, 1.72, 4.45);
+                  } else {
+                    cameraRef.current.position.set(4.85, 2.05, 5.15);
+                  }
+                  controlsRef.current.target.set(0, 0.56, 0);
                   controlsRef.current.update();
                 }
               }}
@@ -484,9 +447,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
         ) : (
           <div className="p-4 sm:p-6 bg-[#0E0B09] space-y-4 max-h-[430px] overflow-y-auto">
             <div className="flex items-center justify-between">
-              <p className="text-xs text-[#EBD078] font-medium">
-                McLaren 720S Reference Gallery (Toothless Mazda coming later as Car #2)
-              </p>
+              <p className="text-xs text-[#EBD078] font-medium">McLaren 720S Reference Photos</p>
               <button
                 type="button"
                 onClick={() => setShowPhotos(false)}
@@ -496,7 +457,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
               </button>
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {PLACEHOLDER_PHOTOS.map((p) => (
+              {MCLAREN_PHOTOS.map((p) => (
                 <div
                   key={p.id}
                   className="rounded-xl bg-[#1A1614] border border-[#D4AF37]/30 overflow-hidden"
@@ -520,96 +481,126 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
             <span className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] mr-1">
               Paint:
             </span>
-            {MCLAREN_PAINT_OPTIONS.map((opt) => (
-              <button
-                key={opt.id}
-                type="button"
-                onClick={() => setPaintId(opt.id)}
-                className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition ${
-                  paintId === opt.id
-                    ? 'border-[#D4AF37] bg-[#241C16] text-[#F5EFE4]'
-                    : 'border-white/15 bg-[#171310] text-[#CFC5B6] hover:border-[#D4AF37]/50'
-                }`}
-              >
-                <span
-                  className="w-3.5 h-3.5 rounded-full border border-white/40"
-                  style={{ backgroundColor: opt.hex }}
-                />
-                <span>{opt.label}</span>
-              </button>
-            ))}
+            {carId === 'miata'
+              ? MIATA_PAINT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => universalCarAudioEngine.setPaint('miata', opt.id)}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition ${
+                      activeCarState.paintId === opt.id
+                        ? 'border-[#D4AF37] bg-[#241C16] text-[#F5EFE4]'
+                        : 'border-white/15 bg-[#171310] text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                    }`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-white/40"
+                      style={{ backgroundColor: opt.hex }}
+                    />
+                    <span>{opt.label}</span>
+                  </button>
+                ))
+              : MCLAREN_PAINT_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => universalCarAudioEngine.setPaint('mclaren', opt.id)}
+                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition ${
+                      activeCarState.paintId === opt.id
+                        ? 'border-[#D4AF37] bg-[#241C16] text-[#F5EFE4]'
+                        : 'border-white/15 bg-[#171310] text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                    }`}
+                  >
+                    <span
+                      className="w-3.5 h-3.5 rounded-full border border-white/40"
+                      style={{ backgroundColor: opt.hex }}
+                    />
+                    <span>{opt.label}</span>
+                  </button>
+                ))}
           </div>
 
-          {/* Doors, Lights, Underglow, Music Reactive, Talk To Car, Photos */}
+          {/* Roof / Doors / Lights / Underglow / Music Reactive / Talk */}
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setDoorsOpen((v) => !v)}
+              onClick={() => universalCarAudioEngine.toggleRoof(carId)}
               className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
-                doorsOpen
+                activeCarState.roofOpen
+                  ? carId === 'miata'
+                    ? 'bg-[#9E0B1A] text-[#FFF5F5] border-[#FF5A6E]'
+                    : 'bg-[#007D8A] text-[#F5FFFF] border-[#00E5FF]'
+                  : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/40 hover:border-[#D4AF37]'
+              }`}
+            >
+              <ChevronUp
+                className={`w-4 h-4 transition-transform ${
+                  activeCarState.roofOpen ? 'rotate-180' : ''
+                }`}
+              />
+              <span>
+                {carId === 'miata'
+                  ? activeCarState.roofOpen
+                    ? 'Close Soft-Top'
+                    : 'Fold Soft-Top Down'
+                  : activeCarState.roofOpen
+                    ? 'Close Spider Roof'
+                    : 'Lower Spider Roof'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => universalCarAudioEngine.toggleDoors(carId)}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                bothDoorsOpen
                   ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
                   : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/35 hover:border-[#D4AF37]'
               }`}
             >
               <DoorOpen className="w-4 h-4" />
-              <span>{doorsOpen ? 'Close Doors' : 'Open Doors'}</span>
+              <span>{bothDoorsOpen ? 'Close Doors' : 'Open Doors'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setHeadlightsOn((v) => !v)}
+              onClick={() => universalCarAudioEngine.toggleHeadlights(carId)}
+              title="Steady headlights, taillights, and cabin light only"
               className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
-                headlightsOn
+                activeCarState.headlightsOn
                   ? 'bg-[#F5E092] text-[#0A0A0A] border-[#F5E092]'
                   : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/35 hover:border-[#D4AF37]'
               }`}
             >
               <Lightbulb className="w-4 h-4" />
-              <span>{headlightsOn ? 'Headlights ON' : 'Headlights OFF'}</span>
+              <span>{activeCarState.headlightsOn ? 'Headlights ON' : 'Headlights OFF'}</span>
             </button>
 
             <button
               type="button"
-              onClick={() => setUnderglowOn((v) => !v)}
+              onClick={() => universalCarAudioEngine.toggleUnderglow(carId)}
+              title="Underglow strips under the car only"
               className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
-                underglowOn
+                activeCarState.underglowOn
                   ? 'bg-[#009BB5] text-[#041418] border-[#00E5FF]'
                   : 'bg-[#1D1813] text-[#CFC5B6] border-white/15 hover:border-[#00E5FF]/60'
               }`}
             >
               <Sparkles className="w-4 h-4" />
-              <span>{underglowOn ? 'Underglow ON' : 'Underglow OFF'}</span>
+              <span>{activeCarState.underglowOn ? 'Show Lights ON' : 'Show Lights OFF'}</span>
             </button>
-
-            <label className="min-h-[40px] px-3 py-1.5 rounded-xl bg-[#171310] border border-white/15 flex items-center gap-2 text-[11px] text-[#CFC5B6]">
-              <span className="text-[#EBD078] font-medium whitespace-nowrap">
-                Underglow Brightness:
-              </span>
-              <input
-                type="range"
-                min={0.35}
-                max={1.2}
-                step={0.05}
-                value={underglowBrightness}
-                onChange={(e) => setUnderglowBrightness(Number(e.target.value))}
-                className="w-20 accent-[#00E5FF]"
-                aria-label="Underglow Brightness"
-              />
-              <span className="w-11 text-[10px] text-[#9EF3FF] font-mono-tabular">
-                {underglowBrightness < 0.58 ? 'Low' : underglowBrightness < 0.92 ? 'Med' : 'High'}
-              </span>
-            </label>
 
             <button
               type="button"
-              onClick={() => setMusicReactive((v) => !v)}
+              onClick={() => universalCarAudioEngine.setMusicReactive(!snap.musicReactive)}
+              title="Syncs underglow ONLY to music beat — headlights stay steady"
               className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
-                musicReactive
+                snap.musicReactive
                   ? 'bg-[#5D1E96] text-[#F5EFE4] border-[#C084FC]'
                   : 'bg-[#1D1813] text-[#CFC5B6] border-white/15 hover:border-[#C084FC]/60'
               }`}
             >
-              <span>🎵 Car Responds To Music: {musicReactive ? 'ON' : 'OFF'}</span>
+              <span>Music Lights: {snap.musicReactive ? 'ON' : 'OFF'}</span>
             </button>
 
             <button
@@ -618,93 +609,102 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({ open
               className="min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border bg-[#1B2228] text-[#9EF3FF] border-[#00E5FF]/45 hover:border-[#00E5FF] transition"
             >
               <MessageSquare className="w-4 h-4" />
-              <span>Talk To Car</span>
+              <span>Talk</span>
             </button>
 
-            <button
-              type="button"
-              onClick={() => setShowPhotos((v) => !v)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
-                showPhotos
-                  ? 'bg-[#3A020D] text-[#F5EFE4] border-[#D4AF37]/60'
-                  : 'bg-[#1D1813] text-[#EAE2D3] border-white/15 hover:border-[#D4AF37]'
-              }`}
-            >
-              <ImageIcon className="w-4 h-4" />
-              <span>{showPhotos ? 'Explore 3D' : 'View Photos'}</span>
-            </button>
-          </div>
-
-          {/* McLaren Sound System */}
-          <div className="pt-2 border-t border-white/10 space-y-2.5">
-            <audio
-              ref={mp3AudioRef}
-              src={FEATURED_CAR_MP3.src}
-              preload="metadata"
-              loop
-              onEnded={() => setPlayingTuneId(null)}
-              onError={() => {
-                setAudioError('Could not load Hislerim MP3 audio.');
-                setPlayingTuneId(null);
-              }}
-              className="hidden"
-            />
-
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <p className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] flex items-center gap-1.5">
-                <Music className="w-3.5 h-3.5" />
-                <span>McLaren Sound System</span>
-              </p>
-              <label className="flex items-center gap-2 text-[11px] text-[#CFC5B6]">
-                <span>Vol</span>
-                <input
-                  type="range"
-                  min={0}
-                  max={1}
-                  step={0.05}
-                  value={volume}
-                  onChange={(e) => setVolume(Number(e.target.value))}
-                  className="w-20 accent-[#D4AF37]"
-                  aria-label="McLaren Sound System volume"
-                />
-              </label>
-            </div>
-
-            {audioError && <p className="text-[11px] text-[#F5C2C7]">{audioError}</p>}
-
-            <div className="flex flex-wrap gap-2">
+            {carId === 'mclaren' && (
               <button
                 type="button"
-                onClick={toggleFeaturedMp3}
-                className={`min-h-[38px] px-3.5 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 border transition ${
-                  playingTuneId === FEATURED_CAR_MP3.id
-                    ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
-                    : 'bg-[#3A020D] border-[#D4AF37]/60 text-[#F3DFA0] hover:border-[#D4AF37]'
+                onClick={() => setShowPhotos((v) => !v)}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                  showPhotos
+                    ? 'bg-[#3A020D] text-[#F5EFE4] border-[#D4AF37]/60'
+                    : 'bg-[#1D1813] text-[#EAE2D3] border-white/15 hover:border-[#D4AF37]'
                 }`}
               >
-                {playingTuneId === FEATURED_CAR_MP3.id ? (
-                  <Pause className="w-3.5 h-3.5" />
-                ) : (
-                  <Play className="w-3.5 h-3.5" />
-                )}
-                <span>{FEATURED_CAR_MP3.title}</span>
+                <ImageIcon className="w-4 h-4" />
+                <span>{showPhotos ? 'Explore 3D' : 'Photos'}</span>
               </button>
+            )}
+          </div>
 
-              {PLACEHOLDER_TUNES.map((tune) => {
-                const active = playingTuneId === tune.id;
+          {/* ONE Shared Universal Car Sound System */}
+          <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2 min-w-0">
+                <p className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] flex items-center gap-1.5 whitespace-nowrap">
+                  <Music className="w-3.5 h-3.5" />
+                  <span>Universal Car Sound System · Active: {carId === 'miata' ? 'Miata MX-5' : 'McLaren'}</span>
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.prevTrack()}
+                  className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
+                  aria-label="Previous song"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.togglePlayPause(carId)}
+                  className="min-h-[34px] px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1"
+                  aria-label={snap.isPlaying ? 'Pause car music' : 'Play car music'}
+                >
+                  {snap.isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                  <span>{snap.isPlaying ? 'Pause' : 'Play'}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.nextTrack()}
+                  className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
+                  aria-label="Next song"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+                <label className="flex items-center gap-1.5 text-[11px] text-[#CFC5B6] ml-1">
+                  <span>Vol</span>
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={snap.volume}
+                    onChange={(e) => universalCarAudioEngine.setVolume(Number(e.target.value))}
+                    className="w-20 accent-[#D4AF37]"
+                    aria-label="Universal car sound volume"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {snap.audioError && <p className="text-[11px] text-[#F5C2C7]">{snap.audioError}</p>}
+
+            <div className="flex flex-wrap gap-2">
+              {UNIVERSAL_CAR_PLAYLIST.map((track) => {
+                const isCurrent = snap.currentTrackId === track.id;
+                const active = isCurrent && snap.isPlaying;
                 return (
                   <button
-                    key={tune.id}
+                    key={track.id}
                     type="button"
-                    onClick={() => toggleTune(tune)}
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] flex items-center gap-1.5 border transition ${
+                    onClick={() =>
+                      isCurrent
+                        ? universalCarAudioEngine.togglePlayPause(carId)
+                        : universalCarAudioEngine.playTrack(track.id, carId)
+                    }
+                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border transition ${
                       active
-                        ? 'bg-[#3A020D] border-[#D4AF37] text-[#F3DFA0]'
-                        : 'bg-[#191512] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                        ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
+                        : isCurrent
+                          ? 'bg-[#3A020D] border-[#D4AF37] text-[#F3DFA0]'
+                          : 'bg-[#191512] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
                     }`}
                   >
                     {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    <span>{tune.title}</span>
+                    <span>{track.title}</span>
                   </button>
                 );
               })}

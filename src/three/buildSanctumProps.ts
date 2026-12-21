@@ -691,53 +691,138 @@ export function buildWritersTableScene(): WritersTableScene {
   roseVaseGroup.add(roseHead);
   group.add(roseVaseGroup);
 
-  // 2. Cigar in Crystal & Gold Ashtray (back-right open strip, behind tray)
+  // 2. Fixed Cigar in Crystal & Gold Ashtray (NO gold piece on top, ember locked ON exact tip, faint smoke rising UP)
   const ashtrayGroup = new THREE.Group();
   ashtrayGroup.position.set(0.68, tableTopY, -0.58);
 
-  const trayRim = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.115, 0.1, 0.036, 16),
+  const trayBase = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.115, 0.1, 0.022, 20),
     glassMat
   );
-  trayRim.position.y = 0.018;
+  trayBase.position.y = 0.011;
+  ashtrayGroup.add(trayBase);
+
+  const trayRim = new THREE.Mesh(
+    new THREE.TorusGeometry(0.105, 0.016, 10, 28),
+    glassMat
+  );
+  trayRim.rotation.x = Math.PI / 2;
+  trayRim.position.y = 0.032;
   ashtrayGroup.add(trayRim);
 
   const trayGoldBand = new THREE.Mesh(
-    new THREE.TorusGeometry(0.11, 0.007, 8, 24),
+    new THREE.TorusGeometry(0.108, 0.0045, 8, 28),
     goldMat
   );
   trayGoldBand.rotation.x = Math.PI / 2;
-  trayGoldBand.position.y = 0.036;
+  trayGoldBand.position.y = 0.038;
   ashtrayGroup.add(trayGoldBand);
 
-  const cigarMat = new THREE.MeshStandardMaterial({ color: 0x4a2915, roughness: 0.82 });
-  const cigar = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.016, 0.015, 0.21, 14),
+  // Subtle veined brown wrapper canvas texture (zero external 404s)
+  const cWrap = document.createElement('canvas');
+  cWrap.width = 128;
+  cWrap.height = 128;
+  const cwCtx = cWrap.getContext('2d');
+  if (cwCtx) {
+    cwCtx.fillStyle = '#4e2b16';
+    cwCtx.fillRect(0, 0, 128, 128);
+    for (let i = 0; i < 18; i++) {
+      cwCtx.strokeStyle = i % 2 === 0 ? 'rgba(30,14,6,0.45)' : 'rgba(130,78,42,0.28)';
+      cwCtx.lineWidth = 1 + (i % 2);
+      cwCtx.beginPath();
+      const y = (i / 18) * 128;
+      cwCtx.moveTo(0, y);
+      cwCtx.bezierCurveTo(42, y + 6, 86, y - 6, 128, y + 3);
+      cwCtx.stroke();
+    }
+  }
+  const mainCigarTex = new THREE.CanvasTexture(cWrap);
+  mainCigarTex.colorSpace = THREE.SRGBColorSpace;
+  const cigarMat = new THREE.MeshStandardMaterial({
+    map: mainCigarTex,
+    roughness: 0.88,
+    metalness: 0.02,
+  });
+
+  // Cigar local assembly so ember, ash rim, cap & light are mathematically locked ON exact tip!
+  const cigarLen = 0.195;
+  const cigarR = 0.0155;
+  const cigarGroup = new THREE.Group();
+  cigarGroup.position.set(0.015, 0.048, 0.0);
+  cigarGroup.rotation.y = 0.46;
+  cigarGroup.rotation.z = -0.11; // resting down on ashtray notch, tip slightly lower inside bowl
+
+  const cigarBody = new THREE.Mesh(
+    new THREE.CylinderGeometry(cigarR, cigarR * 0.96, cigarLen, 16),
     cigarMat
   );
-  cigar.rotation.z = Math.PI / 2 - 0.14;
-  cigar.rotation.y = 0.48;
-  cigar.position.set(0.03, 0.048, 0.01);
-  ashtrayGroup.add(cigar);
+  cigarBody.rotation.z = Math.PI / 2;
+  cigarBody.castShadow = true;
+  cigarGroup.add(cigarBody);
 
-  // Gold/crimson cigar band
-  const band = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.0175, 0.0175, 0.024, 14),
-    goldMat
+  // Rounded closed cap on mouth end (+X)
+  const cigarCap = new THREE.Mesh(
+    new THREE.SphereGeometry(cigarR, 14, 10),
+    cigarMat
   );
-  band.rotation.copy(cigar.rotation);
-  band.position.set(0.075, 0.056, -0.012);
-  ashtrayGroup.add(band);
+  cigarCap.scale.set(0.65, 1, 1);
+  cigarCap.position.set(cigarLen * 0.5, 0, 0);
+  cigarGroup.add(cigarCap);
 
-  // Glowing ember tip
-  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5a1f });
-  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.015, 10, 10), emberMat);
-  ember.position.set(-0.055, 0.035, 0.055);
-  ashtrayGroup.add(ember);
+  // Ash ring right at the lit tip (-X)
+  const ashTip = new THREE.Mesh(
+    new THREE.CylinderGeometry(cigarR * 0.94, cigarR * 0.96, 0.016, 14),
+    new THREE.MeshStandardMaterial({ color: 0x5c5854, roughness: 0.96 })
+  );
+  ashTip.rotation.z = Math.PI / 2;
+  ashTip.position.set(-cigarLen * 0.5 - 0.006, 0, 0);
+  cigarGroup.add(ashTip);
 
-  const emberLight = new THREE.PointLight(0xff6b2b, 0.35, 0.9);
-  emberLight.position.set(-0.055, 0.06, 0.055);
-  ashtrayGroup.add(emberLight);
+  // Small glowing orange-red ember locked ON exact tip (-X)
+  const emberMat = new THREE.MeshBasicMaterial({ color: 0xff5a18 });
+  const ember = new THREE.Mesh(new THREE.SphereGeometry(cigarR * 0.72, 12, 10), emberMat);
+  ember.scale.set(0.55, 0.95, 0.95);
+  ember.position.set(-cigarLen * 0.5 - 0.012, 0, 0);
+  cigarGroup.add(ember);
+
+  const emberLight = new THREE.PointLight(0xff6b24, 0.24, 0.65, 2.0);
+  emberLight.position.set(-cigarLen * 0.5 - 0.015, 0.018, 0);
+  cigarGroup.add(emberLight);
+
+  ashtrayGroup.add(cigarGroup);
+
+  // Faint soft smoke wisps rising UP from exact tip
+  const smokeCanvas = document.createElement('canvas');
+  smokeCanvas.width = 64;
+  smokeCanvas.height = 64;
+  const smCtx = smokeCanvas.getContext('2d');
+  if (smCtx) {
+    const g = smCtx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    g.addColorStop(0, 'rgba(225,222,218,0.28)');
+    g.addColorStop(1, 'rgba(225,222,218,0.0)');
+    smCtx.fillStyle = g;
+    smCtx.fillRect(0, 0, 64, 64);
+  }
+  const smokeTex = new THREE.CanvasTexture(smokeCanvas);
+  cigarGroup.updateMatrix();
+  const tipPos = new THREE.Vector3(-cigarLen * 0.5 - 0.012, 0, 0).applyMatrix4(cigarGroup.matrix);
+  for (let i = 0; i < 4; i++) {
+    const wisp = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: smokeTex,
+        transparent: true,
+        opacity: 0.24 - i * 0.045,
+        depthWrite: false,
+      })
+    );
+    wisp.scale.setScalar(0.032 + i * 0.022);
+    wisp.position.set(
+      tipPos.x + (i % 2) * 0.006,
+      tipPos.y + 0.024 + i * 0.046,
+      tipPos.z + (i - 1) * 0.004
+    );
+    ashtrayGroup.add(wisp);
+  }
 
   group.add(ashtrayGroup);
 
@@ -1059,7 +1144,7 @@ export function buildGuestbookStand(): GuestbookStand {
 export interface GardenOutsideScene {
   group: THREE.Group;
   update: (t: number) => void;
-  setMood: (mood: 'day' | 'evening' | 'night') => void;
+  setMood: (mood: 'day' | 'evening' | 'night', isDarkGothic?: boolean) => void;
   dispose: () => void;
 }
 
@@ -1255,7 +1340,23 @@ export function buildGardenOutsideMesh(): GardenOutsideScene {
   const extAmb = new THREE.HemisphereLight(0xf6e6cc, 0x355c35, 0.28);
   group.add(extAmb);
 
-  const setMood = (mood: 'day' | 'evening' | 'night') => {
+  const setMood = (mood: 'day' | 'evening' | 'night', isDarkGothic = false) => {
+    if (isDarkGothic) {
+      skyMat.color.setHex(0x050814);
+      orbMat.color.setHex(0xd6f6ff);
+      skyOrb.position.set(-13.5, 7.9, -2.6);
+      lawnMat.color.setHex(0x0d1a18);
+      hedgeMat.color.setHex(0x091314);
+      hedgeTopMat.color.setHex(0x122628);
+      extSun.color.setHex(0x66c4d6);
+      extSun.intensity = 0.56;
+      extAmb.color.setHex(0x2d2444);
+      extAmb.intensity = 0.28;
+      fountainGlow.intensity = 3.2;
+      fountainGlow.color.setHex(0x2dd4bf);
+      dropletMat.color.setHex(0x9beee8);
+      return;
+    }
     if (mood === 'day') {
       skyMat.color.setHex(0x6db2e8);
       orbMat.color.setHex(0xfff6b8);

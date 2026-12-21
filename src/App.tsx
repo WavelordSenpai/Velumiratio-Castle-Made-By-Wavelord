@@ -58,6 +58,18 @@ import { FloatingBuddy } from './components/FloatingBuddy';
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { pianoAudioEngine, type PianoPlaybackSnapshot } from './utils/pianoAudio';
 import { statueAudioEngine, type StatueAudioSnapshot } from './utils/statueAudio';
+import {
+  CAR_LABELS,
+  universalCarAudioEngine,
+  type CarId,
+  type UniversalCarSnapshot,
+} from './utils/carUniversalAudio';
+import {
+  applyCastleTheme,
+  getStoredTheme,
+  setCastleTheme,
+  type CastleTheme,
+} from './utils/themeManager';
 
 const HERO_OMBRE_IMG = '/src/assets/images/hero_ombre_claire_1795570513429.jpg';
 const DEN_MOOD_IMG = '/src/assets/images/den_library_mood_1795570514154.jpg';
@@ -155,6 +167,7 @@ export default function App() {
   });
   const [gramophoneOpen, setGramophoneOpen] = useState(false);
   const [toothlessOpen, setToothlessOpen] = useState(false);
+  const [activeCarModalId, setActiveCarModalId] = useState<CarId>('miata');
   const [secretDrawerOpen, setSecretDrawerOpen] = useState(false);
   const [guestbookOpen, setGuestbookOpen] = useState(false);
   const [modalTab, setModalTab] = useState<ModalTabId | null>(null);
@@ -179,6 +192,14 @@ export default function App() {
   const [lowPowerMode, setLowPowerMode] = useState(false);
   const [triniMode, setTriniMode] = useState(false);
   const [musicAutoplay, setMusicAutoplay] = useState(false);
+  const [theme, setTheme] = useState<CastleTheme>(() => getStoredTheme());
+  const handleChangeTheme = (next: CastleTheme) => {
+    setTheme(next);
+    setCastleTheme(next);
+  };
+  useEffect(() => {
+    applyCastleTheme(theme);
+  }, [theme]);
   const [showTutorial, setShowTutorial] = useState(false);
   const [aiBackendConnected, setAiBackendConnected] = useState(false);
   const [bugReports, setBugReports] = useState<BugReportEntry[]>([]);
@@ -207,13 +228,16 @@ export default function App() {
   const [statueOpen, setStatueOpen] = useState(false);
   const [pianoSnap, setPianoSnap] = useState<PianoPlaybackSnapshot>(() => pianoAudioEngine.getSnapshot());
   const [statueSnap, setStatueSnap] = useState<StatueAudioSnapshot>(() => statueAudioEngine.getSnapshot());
+  const [carSnap, setCarSnap] = useState<UniversalCarSnapshot>(() => universalCarAudioEngine.getSnapshot());
 
   useEffect(() => {
     const unsubPiano = pianoAudioEngine.subscribe(setPianoSnap);
     const unsubStatue = statueAudioEngine.subscribe(setStatueSnap);
+    const unsubCar = universalCarAudioEngine.subscribe(setCarSnap);
     return () => {
       unsubPiano();
       unsubStatue();
+      unsubCar();
     };
   }, []);
 
@@ -552,6 +576,34 @@ export default function App() {
                 <Disc3 className={`w-3 h-3 text-[#D4AF37] ${isPlaying ? 'animate-spin' : ''}`} />
                 <span>Music</span>
               </button>
+              <div
+                role="group"
+                aria-label="Castle theme switcher"
+                className="flex items-center rounded-lg border border-[#D4AF37]/30 bg-[#1A1612] p-0.5 shrink-0"
+              >
+                <button
+                  type="button"
+                  onClick={() => handleChangeTheme('light-original')}
+                  className={`theme-seg-btn min-h-[28px] sm:min-h-[32px] px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium whitespace-nowrap transition ${
+                    theme === 'light-original'
+                      ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                      : 'text-[#CFC5B6] hover:text-[#F5EFE4]'
+                  }`}
+                >
+                  Light Original
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleChangeTheme('dark-gothic')}
+                  className={`theme-seg-btn min-h-[28px] sm:min-h-[32px] px-2 py-0.5 rounded-md text-[10px] sm:text-[11px] font-medium whitespace-nowrap transition ${
+                    theme === 'dark-gothic'
+                      ? 'theme-seg-active border border-[#D4AF37]'
+                      : 'text-[#CFC5B6] hover:text-[#F5EFE4]'
+                  }`}
+                >
+                  Dark Gothic
+                </button>
+              </div>
               <button
                 type="button"
                 onClick={() => setModalTab('settings')}
@@ -794,6 +846,7 @@ export default function App() {
                   pens={pens}
                   books={allBooks}
                   lowPowerMode={lowPowerMode}
+                  theme={theme}
                   isMusicPlaying={isPlaying}
                   isPianoPlaying={pianoSnap.isPlaying}
                   isStatuePlaying={statueSnap.isPlaying}
@@ -825,7 +878,15 @@ export default function App() {
                       statueAudioEngine.playTrack();
                     }
                   }}
-                  onOpenToothless={() => setToothlessOpen(true)}
+                  onOpenToothless={() => {
+                    setActiveCarModalId('miata');
+                    setToothlessOpen(true);
+                  }}
+                  onOpenCar={(carId) => {
+                    setActiveCarModalId(carId);
+                    universalCarAudioEngine.selectCar(carId);
+                    setToothlessOpen(true);
+                  }}
                   onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
                   onOpenGuestbook={() => setGuestbookOpen(true)}
                 />
@@ -1134,6 +1195,64 @@ export default function App() {
               </div>
             </div>
           )}
+
+          {carSnap.isPlaying && !toothlessOpen && (
+            <div className="bg-[#14110E]/95 border border-[#D4AF37]/45 rounded-2xl px-4 py-2 shadow-2xl flex items-center justify-between gap-3">
+              <button
+                type="button"
+                onClick={() => {
+                  setCollapsedToBubble(false);
+                  setActiveCarModalId(carSnap.activeCarId);
+                  setToothlessOpen(true);
+                }}
+                className="flex items-center gap-2.5 min-w-0 text-left flex-1"
+              >
+                <Disc3 className="w-4 h-4 text-[#D4AF37] animate-spin shrink-0" />
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[#F5EFE4] truncate">
+                    {carSnap.currentTrack.title}
+                  </p>
+                  <p className="text-[10px] text-[#A39A8B] truncate">
+                    {CAR_LABELS[carSnap.activeCarId]} Sound System
+                  </p>
+                </div>
+              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.prevTrack()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Previous car track"
+                >
+                  <SkipBack className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.togglePlayPause()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center"
+                  aria-label="Pause car music"
+                >
+                  <Pause className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.nextTrack()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Next car track"
+                >
+                  <SkipForward className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.stop()}
+                  className="min-h-[34px] min-w-[34px] rounded-xl bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center"
+                  aria-label="Stop car music"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -1191,7 +1310,11 @@ export default function App() {
 
       <ViolinStatuePanel open={statueOpen} onClose={() => setStatueOpen(false)} />
 
-      <ToothlessViewerModal open={toothlessOpen} onClose={() => setToothlessOpen(false)} />
+      <ToothlessViewerModal
+        open={toothlessOpen}
+        initialCarId={activeCarModalId}
+        onClose={() => setToothlessOpen(false)}
+      />
 
       <SecretDrawerModal
         open={secretDrawerOpen}
@@ -1239,6 +1362,8 @@ export default function App() {
         aiBackendConnected={aiBackendConnected}
         paymentProfiles={paymentProfiles}
         onSavePaymentProfiles={handleSavePaymentProfiles}
+        theme={theme}
+        onChangeTheme={handleChangeTheme}
       />
 
       {/* Always-on Draggable Fountain Pen Bubble Companion */}

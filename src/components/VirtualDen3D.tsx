@@ -36,14 +36,25 @@ import {
 import { buildInteractiveBookMesh, type Book3DAssembly } from '../three/buildBookMesh';
 import { buildGrandPianoMesh } from '../three/buildPianoMesh';
 import { buildViolinStatueMesh } from '../three/buildStatueMesh';
-import { buildMcLarenMesh } from '../three/buildMcLarenMesh';
+import { buildMcLarenMesh, MCLAREN_PAINT_OPTIONS } from '../three/buildMcLarenMesh';
+import { buildMiataMesh, MIATA_PAINT_OPTIONS } from '../three/buildMiataMesh';
+import { universalCarAudioEngine, type CarId } from '../utils/carUniversalAudio';
 import {
   buildGardenOutsideMesh,
   buildGuestbookStand,
   buildWritersTableScene,
   createFeatherQuillTexture,
 } from '../three/buildSanctumProps';
+import { buildCigarLounge, type CigarLoungeAssembly } from '../three/buildCigarLounge';
+import { LoungeInfoModal } from './LoungeInfoModal';
+import {
+  CIGAR_CUTTER_INFO,
+  type BottleInfo,
+  type CigarInfo,
+  type LoungeModalPayload,
+} from '../data/loungeCatalog';
 import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
+import type { CastleTheme } from '../utils/themeManager';
 
 type DenTarget =
   | 'overview'
@@ -62,6 +73,7 @@ interface VirtualDen3DProps {
   pens: PenModel[];
   books: LibraryBook[];
   lowPowerMode: boolean;
+  theme?: CastleTheme;
   isMusicPlaying: boolean;
   isPianoPlaying?: boolean;
   isStatuePlaying?: boolean;
@@ -75,6 +87,7 @@ interface VirtualDen3DProps {
   onOpenPiano?: () => void;
   onOpenStatue?: () => void;
   onOpenToothless?: () => void;
+  onOpenCar?: (carId: CarId) => void;
   onOpenSecretDrawer?: () => void;
   onOpenGuestbook?: () => void;
   denPosterSrc: string;
@@ -110,6 +123,10 @@ const OBSTACLES_XZ = [
   { minX: 2.55, maxX: 3.82, minZ: -4.98, maxZ: -3.78, maxY: 2.65 },
   // Guestbook Pedestal (near entrance)
   { minX: 1.25, maxX: 2.25, minZ: 3.35, maxZ: 4.35, maxY: 1.55 },
+  // Cigar Lounge Coffee Table (right in front of leather couch)
+  { minX: 2.08, maxX: 2.84, minZ: -2.9, maxZ: -1.34, maxY: 0.95 },
+  // Castle Mini Bar (front-right open corner facing -X)
+  { minX: 4.02, maxX: 4.76, minZ: 2.42, maxZ: 4.18, maxY: 1.95 },
 ];
 
 interface AtmospherePalette {
@@ -178,6 +195,23 @@ const ATMOSPHERE_PALETTES: Record<ResolvedAtmosphere, AtmospherePalette> = {
     beamColor: 0xebb978,
     beamOpacity: 0.11,
   },
+};
+
+const DARK_GOTHIC_PALETTE: AtmospherePalette = {
+  bg: 0x050508,
+  fog: 0x08070f,
+  fogDensity: 0.030,
+  hemiSky: 0x453a66,
+  hemiGround: 0x160f0e,
+  hemiIntensity: 0.64,
+  keyColor: 0xffd27a,
+  keyIntensity: 1.72,
+  windowColor: 0x46b8cc,
+  windowIntensity: 2.65,
+  sconceColor: 0xffc158,
+  sconceIntensity: 2.95,
+  beamColor: 0x72d8e4,
+  beamOpacity: 0.13,
 };
 
 function resolveTimeAtmosphere(preset: TimePreset, date = new Date()): ResolvedAtmosphere {
@@ -469,6 +503,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   pens,
   books,
   lowPowerMode,
+  theme = 'light-original',
   isMusicPlaying,
   isPianoPlaying = false,
   isStatuePlaying = false,
@@ -482,6 +517,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   onOpenPiano,
   onOpenStatue,
   onOpenToothless,
+  onOpenCar,
   onOpenSecretDrawer,
   onOpenGuestbook,
   denPosterSrc,
@@ -512,6 +548,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const resolvedMoodRef = useRef<ResolvedAtmosphere>(resolveTimeAtmosphere('auto'));
   resolvedMoodRef.current = resolvedAtmosphere;
 
+  const themeRef = useRef<CastleTheme>(theme);
+  themeRef.current = theme;
+
   const isMusicPlayingRef = useRef(isMusicPlaying);
   isMusicPlayingRef.current = isMusicPlaying;
 
@@ -531,6 +570,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const pullingBookIdRef = useRef<string | null>(null);
   const pullTimerRef = useRef<number | null>(null);
 
+  const [loungeModal, setLoungeModal] = useState<LoungeModalPayload | null>(null);
+  const cigarLoungeRef = useRef<CigarLoungeAssembly | null>(null);
+
   const moveInputRef = useRef({ forward: 0, strafe: 0 });
 
   const callbacksRef = useRef({
@@ -540,6 +582,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenPiano,
     onOpenStatue,
     onOpenToothless,
+    onOpenCar,
     onOpenSecretDrawer,
     onOpenGuestbook,
   });
@@ -550,6 +593,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenPiano,
     onOpenStatue,
     onOpenToothless,
+    onOpenCar,
     onOpenSecretDrawer,
     onOpenGuestbook,
   };
@@ -1171,7 +1215,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
     // Real 3D Exterior Italian Estate Garden visible outside the arched window
     const gardenAsm = buildGardenOutsideMesh();
-    gardenAsm.setMood(initialMood);
+    gardenAsm.setMood(initialMood, themeRef.current === 'dark-gothic');
     scene.add(gardenAsm.group);
 
     // Keep lightweight sky canvas ref for mood tracking compatibility
@@ -2295,12 +2339,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       deskGroup.add(sLeg);
     });
 
-    // Desk click hitbox strictly covers the tabletop surface so it NEVER blocks the gold W drawer handle below
+    // Desk click hitbox strictly covers the parchment writing area so it NEVER blocks the gold W drawer handle below OR McLaren on the front desk corner
     const deskHit = new THREE.Mesh(
-      track(new THREE.BoxGeometry(1.42, 0.36, 1.94)),
+      track(new THREE.BoxGeometry(1.42, 0.36, 1.32)),
       track(new THREE.MeshBasicMaterial({ visible: false }))
     );
-    deskHit.position.set(3.6, 1.02, 0.55);
+    deskHit.position.set(3.6, 1.02, 0.82);
     deskHit.userData = { action: 'desk' };
     clickables.push(deskHit);
     deskGroup.add(deskHit);
@@ -2332,12 +2376,36 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     });
     scene.add(writersSceneAsm.group);
 
-    // McLAREN 720S MINIATURE ON OPEN RIGHT END OF MAIN TABLE (WAVELORD 2255 plates)
-    const toothlessAsm = buildMcLarenMesh({ scale: 0.125, withLightCones: false });
-    toothlessAsm.group.position.set(1.5, 0.945, 0.08);
-    toothlessAsm.group.rotation.y = -0.22;
-    clickables.push(toothlessAsm.hitBox);
-    scene.add(toothlessAsm.group);
+    // MAZDA MIATA MX-5 ND ON OPEN RIGHT END OF MAIN TABLE (where McLaren was!)
+    const miataAsm = buildMiataMesh({ scale: 0.138, withLightCones: false, hitTagPrefix: 'den-miata' });
+    miataAsm.group.position.set(1.5, 0.945, 0.08);
+    miataAsm.group.rotation.y = -0.22;
+    clickables.push(
+      miataAsm.roofHit,
+      miataAsm.leftDoorHit,
+      miataAsm.rightDoorHit,
+      ...miataAsm.headlightsHit.children,
+      miataAsm.hitBox
+    );
+    scene.add(miataAsm.group);
+
+    // McLAREN 720S MOVED OFF MAIN TABLE -> ONTO DRAWING DESK (front-left corner, clear of parchment & inkwell)
+    const mclarenAsm = buildMcLarenMesh({ scale: 0.105, withLightCones: false });
+    mclarenAsm.group.position.set(3.38, 0.867, -0.14);
+    mclarenAsm.group.rotation.y = -Math.PI * 0.36;
+    clickables.push(
+      mclarenAsm.roofHit,
+      mclarenAsm.leftDoorHit,
+      mclarenAsm.rightDoorHit,
+      ...mclarenAsm.headlightsHit.children,
+      mclarenAsm.hitBox
+    );
+    scene.add(mclarenAsm.group);
+
+    const lastCarTalkId: Record<CarId, number> = {
+      miata: universalCarAudioEngine.getSnapshot().cars.miata.talkPulseId,
+      mclaren: universalCarAudioEngine.getSnapshot().cars.mclaren.talkPulseId,
+    };
 
     // ANCIENT TOME GUESTBOOK STAND NEAR ENTRANCE
     makeContactShadow(0.95, 0.85, 1.75, 0.008, 3.85);
@@ -2346,6 +2414,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     guestbookAsm.group.rotation.y = -0.35;
     clickables.push(guestbookAsm.hitMesh);
     scene.add(guestbookAsm.group);
+
+    // CIGAR LOUNGE (Coffee Table + Interactive Humidor + Cigars + Cutter + Fixed Ashtray) & MINI BAR
+    makeContactShadow(0.86, 1.62, 2.46, 0.008, -2.12);
+    makeContactShadow(0.76, 1.82, 4.38, 0.008, 3.30);
+    const cigarLoungeAsm = buildCigarLounge();
+    cigarLoungeAsm.setDarkGothic(themeRef.current === 'dark-gothic');
+    clickables.push(...cigarLoungeAsm.clickables);
+    scene.add(cigarLoungeAsm.loungeTableGroup);
+    scene.add(cigarLoungeAsm.miniBarGroup);
+    cigarLoungeRef.current = cigarLoungeAsm;
 
     if (!isSoftwareGl) {
       try {
@@ -2539,9 +2617,31 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       raycaster.setFromCamera(pointer, camera);
       const hits = raycaster.intersectObjects(clickables, false);
       if (hits.length > 0) {
-        // Prioritize explicit gold W handle click so tapping it never falls through to desk
+        // Prioritize explicit gold W handle, lounge items, and car interactive parts
         const drawerHit = hits.find((h) => h.object.userData?.action === 'secret-drawer');
-        const data = (drawerHit ?? hits[0]).object.userData;
+        const humidorCurrentlyOpen = cigarLoungeAsm.isHumidorOpen();
+        const loungeItemHit = hits.find((h) => {
+          const act = h.object.userData?.action;
+          return (
+            (humidorCurrentlyOpen && act === 'lounge-cigar') ||
+            act === 'lounge-cutter' ||
+            act === 'lounge-bottle'
+          );
+        });
+        const loungeHumidorHit = hits.find((h) => h.object.userData?.action === 'lounge-humidor');
+        const carPartHit = hits.find((h) => {
+          const act = h.object.userData?.action;
+          return act === 'car-roof' || act === 'car-door' || act === 'car-headlights';
+        });
+        const carOpenHit = hits.find((h) => h.object.userData?.action === 'car-open');
+        const data = (
+          drawerHit ??
+          loungeItemHit ??
+          loungeHumidorHit ??
+          carPartHit ??
+          carOpenHit ??
+          hits[0]
+        ).object.userData;
         if (data.action === 'book' && data.book) {
           const bk = data.book as LibraryBook;
           hoveredBookIdRef.current = bk.id;
@@ -2590,6 +2690,28 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         } else if (data.action === 'book' && data.bookId) {
           const targetBk = booksRef.current.find((b) => b.id === data.bookId);
           callbacksRef.current.onOpenBookshelf(targetBk ? targetBk.id : String(data.bookId));
+        } else if (data.action === 'car-roof' && (data.carId === 'miata' || data.carId === 'mclaren')) {
+          universalCarAudioEngine.toggleRoof(data.carId);
+        } else if (
+          data.action === 'car-door' &&
+          (data.carId === 'miata' || data.carId === 'mclaren') &&
+          (data.side === 'left' || data.side === 'right')
+        ) {
+          universalCarAudioEngine.toggleDoor(data.carId, data.side);
+        } else if (
+          data.action === 'car-headlights' &&
+          (data.carId === 'miata' || data.carId === 'mclaren')
+        ) {
+          universalCarAudioEngine.toggleHeadlights(data.carId);
+        } else if (data.action === 'car-open' && (data.carId === 'miata' || data.carId === 'mclaren')) {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          universalCarAudioEngine.selectCar(data.carId);
+          if (callbacksRef.current.onOpenCar) {
+            callbacksRef.current.onOpenCar(data.carId);
+          } else {
+            callbacksRef.current.onOpenToothless?.();
+          }
         } else if (data.action === 'toothless') {
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
@@ -2609,6 +2731,26 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setActiveZone('statue');
           desiredPresetRef.current = 'statue';
           callbacksRef.current.onOpenStatue?.();
+        } else if (data.action === 'lounge-humidor') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          cigarLoungeAsm.toggleHumidor();
+        } else if (data.action === 'lounge-cigar' && data.cigar) {
+          const cigar = data.cigar as CigarInfo;
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          cigarLoungeAsm.setSelectedCigarId(cigar.id);
+          setLoungeModal({ kind: 'cigar', data: cigar });
+        } else if (data.action === 'lounge-cutter') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          cigarLoungeAsm.triggerCutterSnip();
+          setLoungeModal(CIGAR_CUTTER_INFO);
+        } else if (data.action === 'lounge-bottle' && data.bottle) {
+          const bottle = data.bottle as BottleInfo;
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setLoungeModal({ kind: 'bottle', data: bottle });
         }
       }
     };
@@ -2630,6 +2772,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     let disposed = false;
     let contextIsLost = false;
     let drawnSkyMood: ResolvedAtmosphere = initialMood;
+    let drawnGothicTheme = themeRef.current === 'dark-gothic';
     let elapsedAtmos = 0;
 
     const onContextLost = (e: Event) => {
@@ -2672,6 +2815,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     const _cKey = new THREE.Color();
     const _cWin = new THREE.Color();
     const _cSconce = new THREE.Color();
+    const _cWall = new THREE.Color();
+    const _cCrystal = new THREE.Color();
+    const _cCrystalPurple = new THREE.Color(0x7c3aed);
+    const _cCrystalTeal = new THREE.Color(0x06b6d4);
 
     function afterDraw(cb: () => void) {
       if (disposed || contextIsLost) return;
@@ -2713,15 +2860,19 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
       // Time-of-Day Sky Backdrop + Smooth Lighting Interpolation
       const activeMood = resolvedMoodRef.current;
-      if (activeMood !== drawnSkyMood) {
+      const isGothic = themeRef.current === 'dark-gothic';
+      if (activeMood !== drawnSkyMood || isGothic !== drawnGothicTheme) {
         drawnSkyMood = activeMood;
-        gardenAsm.setMood(activeMood);
+        drawnGothicTheme = isGothic;
+        gardenAsm.setMood(activeMood, isGothic);
+        cigarLoungeAsm.setDarkGothic(isGothic);
       }
       gardenAsm.update(elapsedAtmos);
+      cigarLoungeAsm.update(elapsedAtmos, dt);
       writersSceneAsm.emberLight.intensity =
         0.28 + Math.sin(elapsedAtmos * 4.2) * 0.08 + Math.cos(elapsedAtmos * 9.1) * 0.04;
 
-      const pal = ATMOSPHERE_PALETTES[activeMood];
+      const pal = isGothic ? DARK_GOTHIC_PALETTE : ATMOSPHERE_PALETTES[activeMood];
       const lerpAlpha = Math.min(1, dt * 3.2);
       if (scene.background instanceof THREE.Color) {
         scene.background.lerp(_cBg.setHex(pal.bg), lerpAlpha);
@@ -2735,6 +2886,23 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
       chandelierLight.color.lerp(_cKey.setHex(pal.keyColor), lerpAlpha);
       chandelierLight.intensity = THREE.MathUtils.damp(chandelierLight.intensity, pal.keyIntensity, 3.2, dt);
+
+      // Theme-reactive walls (almost black-charcoal stone in Dark Gothic vs warm stone in Original)
+      wallMat.color.lerp(_cWall.setHex(isGothic ? 0x1b1821 : 0x462c24), lerpAlpha);
+      goldMat.roughness = THREE.MathUtils.damp(goldMat.roughness, isGothic ? 0.17 : 0.22, 3.2, dt);
+
+      // Chandelier glow & crystal magic shimmer (purple + turquoise in Dark Gothic, warm gold in Original)
+      const targetChandGlow = isGothic ? 5.25 : 3.8;
+      chandGlowLight.intensity = THREE.MathUtils.damp(chandGlowLight.intensity, targetChandGlow, 3.2, dt);
+      if (isGothic) {
+        const crystalMix = 0.5 + 0.5 * Math.sin(elapsedAtmos * 0.85);
+        _cCrystal.copy(_cCrystalPurple).lerp(_cCrystalTeal, crystalMix);
+        crystalMat.emissive.lerp(_cCrystal, lerpAlpha);
+        crystalMat.emissiveIntensity = THREE.MathUtils.damp(crystalMat.emissiveIntensity, 0.44, 3.2, dt);
+      } else {
+        crystalMat.emissive.lerp(_cCrystal.setHex(0xffcf82), lerpAlpha);
+        crystalMat.emissiveIntensity = THREE.MathUtils.damp(crystalMat.emissiveIntensity, 0.28, 3.2, dt);
+      }
 
       windowMoonLight.color.lerp(_cWin.setHex(pal.windowColor), lerpAlpha);
       windowMoonLight.intensity = THREE.MathUtils.damp(windowMoonLight.intensity, pal.windowIntensity, 3.2, dt);
@@ -2892,6 +3060,50 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         statueAsm.notePtsMat.opacity = THREE.MathUtils.damp(statueAsm.notePtsMat.opacity, 0.0, 5, dt);
       }
 
+      // Live Universal Car Music + Lights sync for BOTH Miata MX-5 (Main Table) & McLaren 720S (Drawing Desk)
+      const carSnapLive = universalCarAudioEngine.getSnapshot();
+      const miataState = carSnapLive.cars.miata;
+      const miataPaint =
+        MIATA_PAINT_OPTIONS.find((p) => p.id === miataState.paintId) ?? MIATA_PAINT_OPTIONS[0];
+      miataAsm.setPaintColor(miataPaint);
+      miataAsm.setLeftDoorOpen(miataState.leftDoorOpen);
+      miataAsm.setRightDoorOpen(miataState.rightDoorOpen);
+      miataAsm.setRoofOpen(miataState.roofOpen);
+      miataAsm.setHeadlightsOn(miataState.headlightsOn);
+      miataAsm.setUnderglowOn(miataState.underglowOn);
+      miataAsm.setUnderglowBrightness(miataState.underglowBrightness);
+      if (miataState.talkPulseId !== lastCarTalkId.miata) {
+        lastCarTalkId.miata = miataState.talkPulseId;
+        miataAsm.triggerTalkShow();
+      }
+      const miataBeat = universalCarAudioEngine.getBeatEnergy('miata', dt);
+      miataAsm.updateAnimation(
+        dt,
+        miataBeat,
+        carSnapLive.musicReactive && carSnapLive.isPlaying && carSnapLive.activeCarId === 'miata'
+      );
+
+      const mclarenState = carSnapLive.cars.mclaren;
+      const mclarenPaint =
+        MCLAREN_PAINT_OPTIONS.find((p) => p.id === mclarenState.paintId) ?? MCLAREN_PAINT_OPTIONS[0];
+      mclarenAsm.setPaintColor(mclarenPaint.hex, mclarenPaint.underglowHex);
+      mclarenAsm.setLeftDoorOpen(mclarenState.leftDoorOpen);
+      mclarenAsm.setRightDoorOpen(mclarenState.rightDoorOpen);
+      mclarenAsm.setRoofOpen(mclarenState.roofOpen);
+      mclarenAsm.setHeadlightsOn(mclarenState.headlightsOn);
+      mclarenAsm.setUnderglowOn(mclarenState.underglowOn);
+      mclarenAsm.setUnderglowBrightness(mclarenState.underglowBrightness);
+      if (mclarenState.talkPulseId !== lastCarTalkId.mclaren) {
+        lastCarTalkId.mclaren = mclarenState.talkPulseId;
+        mclarenAsm.triggerTalkShow();
+      }
+      const mclarenBeat = universalCarAudioEngine.getBeatEnergy('mclaren', dt);
+      mclarenAsm.updateAnimation(
+        dt,
+        mclarenBeat,
+        carSnapLive.musicReactive && carSnapLive.isPlaying && carSnapLive.activeCarId === 'mclaren'
+      );
+
       // Smooth Preset Glide or Walk D-Pad + WASD/Arrows
       const presetKey = desiredPresetRef.current;
       if (presetKey) {
@@ -3018,8 +3230,11 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       pianoAsm.dispose();
       statueAsm.dispose();
       writersSceneAsm.dispose();
-      toothlessAsm.dispose();
+      miataAsm.dispose();
+      mclarenAsm.dispose();
       guestbookAsm.dispose();
+      cigarLoungeAsm.dispose();
+      cigarLoungeRef.current = null;
       gardenAsm.dispose();
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
@@ -3470,6 +3685,14 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           </div>
         )}
       </div>
+
+      <LoungeInfoModal
+        payload={loungeModal}
+        onClose={() => {
+          setLoungeModal(null);
+          cigarLoungeRef.current?.setSelectedCigarId(null);
+        }}
+      />
     </div>
   );
 };

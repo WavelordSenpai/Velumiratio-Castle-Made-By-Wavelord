@@ -1,0 +1,262 @@
+/* ==========================================================================
+   VELUMIRATIO'S CASTLE — DARK GOTHIC THEME (SAFE ISOLATED OVERLAY)
+   Scoped strictly under html[data-theme="dark-gothic"].
+   When data-theme="light-original" (default), ZERO rules below match,
+   guaranteeing an exact, lossless revert to /themes/theme-light-original.css.
+   ========================================================================== */
+
+html[data-theme="dark-gothic"] {
+  --bg-obsidian: #050505;
+  --bg-mahogany: #0A0A0F;
+  --bg-surface: #0B0B12;
+  --bg-elevated: #0E0E17;
+
+  /* Dominant antique gold palette */
+  --gold-antique: #D4AF37;
+  --gold-royal: #C9A227;
+  --gold-dark: #B8860B;
+  --gold-glow: rgba(212, 175, 55, 0.28);
+
+  /* Restrained secondary jewel accents */
+  --accent-teal: #00B8A9;
+  --accent-teal-soft: #2DD4BF;
+  --accent-purple: #7C3AED;
+  --accent-purple-soft: #8B5CF6;
+  --accent-blue: #2563EB;
+  --accent-blue-deep: #1E40AF;
+  --accent-turquoise: #06B6D4;
+
+  /* High-readability warm gold-white ink on obsidian */
+  --text-parchment: #F3ECDA;
+  --text-muted: #B6AD9B;
+  --oxblood: #5C0A1A;
+
+  color-scheme: dark;
+  background-color: #050505;
+  color: #F3ECDA;
+}
+
+html[data-theme="dark-gothic"] body {
+  background-color: #050505;
+  background-image:
+    radial-gradient(ellipse 70% 42% at 50% 0%, rgba(124, 58, 237, 0.085), transparent 65%),
+    radial-gradient(ellipse 55% 38% at 10% 18%, rgba(0, 184, 169, 0.06), transparent 60%),
+    radial-gradient(ellipse 50% 35% at 92% 72%, rgba(30, 64, 175, 0.065), transparent 60%);
+  color: #F3ECDA;
+}
+
+/* Deep obsidian header, secondary strip & footer with antique gold rules */
+html[data-theme="dark-gothic"] header {
+  background-color: rgba(5, 5, 8, 0.96);
+  border-bottom-color: rgba(212, 175, 55, 0.38);
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.72), inset 0 -1px 0 rgba(212, 175, 55, 0.14);
+}
+
+html[data-theme="dark-gothic"] footer {
+  background-color: #050505;
+  border-top-color: rgba(212, 175, 55, 0.36);
+  box-shadow: inset 0 1px 0 rgba(201, 162, 39, 0.12);
+}
+
+/* Elegant gothic serif titles & dividers in warm antique gold-white */
+html[data-theme="dark-gothic"] h1,
+html[data-theme="dark-gothic"] h2,
+html[data-theme="dark-gothic"] h3,
+html[data-theme="dark-gothic"] .font-serif-display {
+  color: #F5E6B8;
+  text-shadow: 0 1px 16px rgba(212, 175, 55, 0.14);
+  letter-spacing: 0.015em;
+}
+
+/* Map warm-brown dark surfaces strictly to rich black / midnight obsidian.
+   Solid gold primary buttons (bg-[#D4AF37]) are intentionally NOT touched so
+   dark-on-gold contrast stays razor sharp. */
+html[data-theme="dark-gothic"] .bg-\[\#0A0A0A\],
+html[data-theme="dark-gothic"] .bg-\[\#0A0A0A\]\/95,
+html[data-theme="dark-gothic"] .bg-\[\#0A0807\],
+html[data-theme="dark-gothic"] .bg-\[\#0A0908\],
+html[data-theme="dark-gothic"] .bg-\[\#090807\],
+html[data-theme="dark-gothic"] .bg-\[\#080706\],
+html[data-theme="dark-gothic"] .bg-\[\#0B0908\],
+html[data-theme="dark-gothic"] .bg-\[\#0C0A08\],
+html[data-theme="dark-gothic"] .bg-\[\#0D0B09\]\/88,
+html[data-theme="dark-gothic"] .bg-\[\#0D0B09\]\/80,
+html[data-theme="dark-gothic"] .bg-\[\#0E0C0A\] {
+  background-color: #050508;
+}
+
+html[data-theme="dark-gothic"] .bg-\[\#100D0A\],
+html[data-theme="dark-gothic"] .bg-\[\#100D0B\],
+html[data-theme="dark-gothic"] .bg-\[\#110E0B\],
+html[data-theme="dark-gothic"] .bg-\[\#120F0C\],
+html[data-theme="dark-gothic"] .bg-\[\#12100E\],
+html[data-theme="dark-gothic"] .bg-\[\#14110E\],
+html[data-theme="dark-gothic"] .bg-\[\#14110E\]\/95,
+html[data-theme="dark-gothic"] .bg-\[\#15120F\]\/90,
+html[data-theme="dark-gothic"] .bg-\[\#161310\],
+html[data-theme="dark-gothic"] .bg-\[\#18130D\],
+html[data-theme="dark-gothic"] .bg-\[\#181412\],
+html[data-theme="dark-gothic"] .bg-\[\#181411\],
+html[data-theme="dark-gothic"] .bg-\[\#19140E\]\/95,
+html[data-theme="dark-gothic"] .bg-\[\#191510\],
+html[data-theme="dark-gothic"] .bg-\[\#191511\],
+html[data-theme="dark-gothic"] .bg-\[\#191512\] {
+  background-color: #0A0A0F;
+}
+
+html[data-theme="dark-gothic"] .bg-\[\#1A1510\],
+html[data-theme="dark-gothic"] .bg-\[\#1A1511\],
+html[data-theme="dark-gothic"] .bg-\[\#1A1612\],
+html[data-theme="dark-gothic"] .bg-\[\#1B1612\],
+html[data-theme="dark-gothic"] .bg-\[\#1B1713\],
+html[data-theme="dark-gothic"] .bg-\[\#1C1610\],
+html[data-theme="dark-gothic"] .bg-\[\#1C1712\],
+html[data-theme="dark-gothic"] .bg-\[\#1C1713\],
+html[data-theme="dark-gothic"] .bg-\[\#1D1711\]\/95,
+html[data-theme="dark-gothic"] .bg-\[\#1D1813\],
+html[data-theme="dark-gothic"] .bg-\[\#1E1914\],
+html[data-theme="dark-gothic"] .bg-\[\#1F1A15\],
+html[data-theme="dark-gothic"] .bg-\[\#221A10\],
+html[data-theme="dark-gothic"] .bg-\[\#221A13\],
+html[data-theme="dark-gothic"] .bg-\[\#221D17\],
+html[data-theme="dark-gothic"] .bg-\[\#241B14\],
+html[data-theme="dark-gothic"] .bg-\[\#241C14\],
+html[data-theme="dark-gothic"] .bg-\[\#2A2218\] {
+  background-color: #0B0B12;
+}
+
+/* Deep Baccara rose destructive buttons gain a richer midnight wine sheen */
+html[data-theme="dark-gothic"] .bg-\[\#2B1215\],
+html[data-theme="dark-gothic"] .bg-\[\#2B1014\] {
+  background-color: #240811;
+  border-color: rgba(158, 22, 46, 0.58);
+}
+
+/* Crisp antique gold borders & subtle gothic shadow on cards/modals/panels */
+html[data-theme="dark-gothic"] .rounded-2xl.border,
+html[data-theme="dark-gothic"] .rounded-3xl.border {
+  border-color: rgba(201, 162, 39, 0.34);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.62);
+}
+
+html[data-theme="dark-gothic"] .border-\[\#D4AF37\]\/15,
+html[data-theme="dark-gothic"] .border-\[\#D4AF37\]\/20,
+html[data-theme="dark-gothic"] .border-\[\#D4AF37\]\/25,
+html[data-theme="dark-gothic"] .border-\[\#D4AF37\]\/30 {
+  border-color: rgba(212, 175, 55, 0.42);
+}
+
+html[data-theme="dark-gothic"] .border-white\/10,
+html[data-theme="dark-gothic"] .border-white\/15 {
+  border-color: rgba(184, 134, 11, 0.32);
+}
+
+/* Secondary dark buttons: rich black surface, gold border, warm gold text,
+   soft antique gold glow on hover (restrained jewel ring on focus-visible). */
+html[data-theme="dark-gothic"] button:not(.bg-\[\#D4AF37\]):not(.theme-seg-btn) {
+  transition: border-color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              box-shadow 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              color 180ms cubic-bezier(0.16, 1, 0.3, 1),
+              background-color 180ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-theme="dark-gothic"] button.border:not(.bg-\[\#D4AF37\]):not(.theme-seg-btn) {
+  border-color: rgba(212, 175, 55, 0.4);
+  color: #F0D98A;
+}
+
+html[data-theme="dark-gothic"] button.border:not(.bg-\[\#D4AF37\]):not(.theme-seg-btn):hover {
+  border-color: #D4AF37;
+  color: #FAE8A6;
+  box-shadow: 0 0 14px rgba(212, 175, 55, 0.28), inset 0 0 8px rgba(212, 175, 55, 0.08);
+}
+
+/* Solid antique gold primary buttons: glowing obsidian-on-gold bevel */
+html[data-theme="dark-gothic"] button.bg-\[\#D4AF37\] {
+  background-image: linear-gradient(135deg, #D4AF37 0%, #C9A227 55%, #B8860B 100%);
+  color: #050505;
+  box-shadow: 0 4px 18px rgba(201, 162, 39, 0.28);
+}
+
+html[data-theme="dark-gothic"] button.bg-\[\#D4AF37\]:hover {
+  box-shadow: 0 4px 24px rgba(212, 175, 55, 0.45);
+}
+
+/* Accessible jewel-toned focus rings (restrained teal + gold) */
+html[data-theme="dark-gothic"] button:focus-visible,
+html[data-theme="dark-gothic"] input:focus-visible,
+html[data-theme="dark-gothic"] textarea:focus-visible,
+html[data-theme="dark-gothic"] select:focus-visible {
+  outline: 2px solid #2DD4BF;
+  outline-offset: 2px;
+}
+
+/* Inputs & textareas: obsidian well with crisp gold edge & turquoise focus */
+html[data-theme="dark-gothic"] input,
+html[data-theme="dark-gothic"] textarea,
+html[data-theme="dark-gothic"] select {
+  background-color: #07070C;
+  border-color: rgba(201, 162, 39, 0.36);
+  color: #F3ECDA;
+}
+
+html[data-theme="dark-gothic"] input:focus,
+html[data-theme="dark-gothic"] textarea:focus,
+html[data-theme="dark-gothic"] select:focus {
+  border-color: #06B6D4;
+  box-shadow: 0 0 0 1px rgba(6, 182, 212, 0.32), 0 0 12px rgba(45, 212, 191, 0.14);
+}
+
+/* Nav link active glint: subtle antique gold + teal underline */
+html[data-theme="dark-gothic"] header nav button:hover {
+  color: #F3D97C;
+  text-shadow: 0 0 10px rgba(212, 175, 55, 0.32);
+}
+
+/* Subtle secondary teal/purple accent strictly on links & theme toggle */
+html[data-theme="dark-gothic"] footer a:hover {
+  color: #2DD4BF;
+}
+
+/* Dark Gothic theme toggle active styling */
+html[data-theme="dark-gothic"] .theme-seg-active {
+  background: linear-gradient(135deg, rgba(212, 175, 55, 0.24), rgba(124, 58, 237, 0.22));
+  border-color: #D4AF37;
+  color: #F9E7A8;
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.26), inset 0 0 6px rgba(212, 175, 55, 0.18);
+}
+
+/* Subtle obsidian + gold/turquoise scrollbar */
+html[data-theme="dark-gothic"] ::-webkit-scrollbar-track {
+  background: #050505;
+}
+
+html[data-theme="dark-gothic"] ::-webkit-scrollbar-thumb {
+  background: linear-gradient(180deg, #B8860B 0%, #2C2138 100%);
+  border-radius: 3px;
+}
+
+html[data-theme="dark-gothic"] ::-webkit-scrollbar-thumb:hover {
+  background: linear-gradient(180deg, #D4AF37 0%, #00B8A9 100%);
+}
+
+/* Text selection tint with restrained purple-gold elegance */
+html[data-theme="dark-gothic"] ::selection {
+  background-color: rgba(124, 58, 237, 0.42);
+  color: #F8E7A6;
+}
+
+/* Subtle shadow vignette around full-page cards in Dark Gothic without blocking clicks */
+html[data-theme="dark-gothic"] section > div > .rounded-3xl {
+  box-shadow:
+    0 18px 48px rgba(0, 0, 0, 0.8),
+    inset 0 1px 0 rgba(212, 175, 55, 0.2);
+}
+
+/* Keep Baccara accent text readable and rich */
+html[data-theme="dark-gothic"] .text-\[\#A39A8B\],
+html[data-theme="dark-gothic"] .text-\[\#A99E8D\],
+html[data-theme="dark-gothic"] .text-\[\#9E9484\],
+html[data-theme="dark-gothic"] .text-\[\#BDB2A1\] {
+  color: #C2B8A3;
+}

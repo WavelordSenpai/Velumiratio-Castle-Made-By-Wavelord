@@ -29,6 +29,7 @@ import {
   setOverlayPermissionStatus,
   subscribeDebug,
 } from '../utils/errorLogger';
+import type { CastleTheme } from '../utils/themeManager';
 
 export type ModalTabId = 'settings' | 'payments' | 'debug' | 'report';
 
@@ -56,6 +57,8 @@ interface DebugAndReportModalProps {
   aiBackendConnected: boolean;
   paymentProfiles: PaymentProfilesState;
   onSavePaymentProfiles: (next: PaymentProfilesState) => void;
+  theme?: CastleTheme;
+  onChangeTheme?: (next: CastleTheme) => void;
 }
 
 const PAYMENT_LINK_FIELDS: Array<{
@@ -110,6 +113,8 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
   aiBackendConnected,
   paymentProfiles,
   onSavePaymentProfiles,
+  theme = 'light-original',
+  onChangeTheme,
 }) => {
   const [snapshot, setSnapshot] = useState(getDebugSnapshot);
   const [overlayNotice, setOverlayNotice] = useState<string | null>(null);
@@ -260,6 +265,48 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
           {/* SETTINGS TAB */}
           {openTab === 'settings' && (
             <div className="space-y-5">
+              {/* Safe Theme Switcher */}
+              {onChangeTheme && (
+                <div className="bg-[#161310] border border-[#D4AF37]/30 rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h3 className="text-sm font-semibold text-[#F5EFE4]">
+                      Castle Visual Theme
+                    </h3>
+                    <p className="text-xs text-[#A99E8D]">
+                      Switch colors and 3D midnight mood anytime. Layout, books, cars, and songs stay identical.
+                    </p>
+                  </div>
+                  <div
+                    role="group"
+                    aria-label="Castle theme preference"
+                    className="flex items-center rounded-xl border border-[#D4AF37]/35 bg-[#0A0A0A] p-1 shrink-0"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => onChangeTheme('light-original')}
+                      className={`theme-seg-btn min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
+                        theme === 'light-original'
+                          ? 'bg-[#D4AF37] text-[#0A0A0A]'
+                          : 'text-[#CFC5B6] hover:text-[#F5EFE4]'
+                      }`}
+                    >
+                      Light Original
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onChangeTheme('dark-gothic')}
+                      className={`theme-seg-btn min-h-[36px] px-3 py-1.5 rounded-lg text-xs font-medium whitespace-nowrap transition ${
+                        theme === 'dark-gothic'
+                          ? 'theme-seg-active border border-[#D4AF37]'
+                          : 'text-[#CFC5B6] hover:text-[#F5EFE4]'
+                      }`}
+                    >
+                      Dark Gothic
+                    </button>
+                  </div>
+                </div>
+              )}
+
               {/* Floating Bubble & Android Overlay Section */}
               <div className="bg-[#161310] border border-[#D4AF37]/30 rounded-2xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
