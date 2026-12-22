@@ -18,8 +18,7 @@ import {
 } from '../bells/bellsMath';
 import { adminApplyPreset } from '../bells/bellsFirebaseService';
 import {
-  TEST_BANNER_TEXT,
-  TEST_BUILD,
+  ADMIN_TEST_CREDITS_BADGE,
   TEST_WATERMARK_TEXT,
   type BellsTestMode,
   type GiftTreePreviewItem,
@@ -27,6 +26,7 @@ import {
   type SandboxSpinLog,
   type SeasonalEventItem,
 } from '../config/testBuild';
+import { requireAdmin } from '../utils/adminPin';
 
 export interface BellsAdminPanelProps {
   config: MachineConfig;
@@ -156,6 +156,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
   }, [seasonalEvents]);
 
   const handlePreset = async (preset: Exclude<PresetId, 'custom'>) => {
+    if (!requireAdmin(() => setMsg('Admin access required - unlock with passcode'))) return;
     if (!isMachineIdle) {
       setMsg('Machine must be idle (no active spin or bonus) before changing presets.');
       return;
@@ -163,13 +164,13 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
     setBusy(true);
     setMsg(null);
     try {
-      // Always sandbox locally in TEST_BUILD so real pool/config is never touched.
+      // Sandboxed locally so real pools/configs are never touched from preview/admin test mode.
       const next = await adminApplyPreset(
         preset,
         config,
         undefined,
         `1-click preset switch to ${preset} (next spin, sandboxed)`,
-        !TEST_BUILD
+        false
       );
       onConfigChanged(next);
       onAddAdminLog('RTP_PRESET', `Switched to ${next.modeLabel} (applies next spin)`);
@@ -182,6 +183,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
   };
 
   const handleSaveCustom = async () => {
+    if (!requireAdmin(() => setMsg('Admin access required - unlock with passcode'))) return;
     if (!isMachineIdle) {
       setMsg('Wait until the machine is idle before applying custom tuning.');
       return;
@@ -203,7 +205,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
           activeBuyers7d: Math.max(1, Math.floor(Number(custom.activeBuyers7d))),
         },
         `Custom test tuning: Buyer RTP ${custom.targetRtpBuyer}%`,
-        !TEST_BUILD
+        false
       );
       onConfigChanged(next);
       onAddAdminLog('CUSTOM_TUNING', `RTP ${custom.targetRtpDemo}/${custom.targetRtpBuyer}%, Trig 1/${custom.triggerOdds}`);
@@ -216,6 +218,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
   };
 
   const toggleParkEvent = (id: string) => {
+    if (!requireAdmin(() => setMsg('Admin access required - unlock with passcode'))) return;
     setSeasonalEvents((prev) =>
       prev.map((ev) => {
         if (ev.id !== id) return ev;
@@ -230,6 +233,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
   };
 
   const cloneEvent = (ev: SeasonalEventItem) => {
+    if (!requireAdmin(() => setMsg('Admin access required - unlock with passcode'))) return;
     const clone: SeasonalEventItem = {
       ...ev,
       id: `evt-clone-${Date.now()}`,
@@ -262,12 +266,10 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
         className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#100D12] border-2 border-red-500/80 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {TEST_BUILD && (
-          <div className="bg-red-600 text-white px-4 py-2.5 text-center text-[11px] font-bold tracking-wide flex items-center justify-center gap-2 border-b border-red-300/70">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{TEST_BANNER_TEXT}</span>
-          </div>
-        )}
+        <div className="bg-red-600 text-white px-4 py-2.5 text-center text-[11px] font-bold tracking-wide flex items-center justify-center gap-2 border-b border-red-300/70">
+          <AlertTriangle className="w-4 h-4 shrink-0" />
+          <span>{ADMIN_TEST_CREDITS_BADGE}</span>
+        </div>
 
         <div className="sticky top-0 flex items-center justify-between px-5 py-3.5 bg-[#150E1E] border-b border-[#7C3AED]/40 z-10">
           <div className="min-w-0">

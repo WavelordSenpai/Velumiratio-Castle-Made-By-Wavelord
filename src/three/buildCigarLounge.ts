@@ -886,8 +886,8 @@ export function buildCigarLounge(): CigarLoungeAssembly {
      -------------------------------------------------------------------------- */
   const miniBarGroup = new THREE.Group();
   miniBarGroup.name = 'castle-mini-bar';
-  miniBarGroup.position.set(4.38, 0, 3.30);
-  miniBarGroup.rotation.y = -Math.PI / 2; // Front faces -X into room!
+  miniBarGroup.position.set(-5.06, 0, 4.30);
+  miniBarGroup.rotation.y = Math.PI / 2; // Flush against left wall, front faces +X into room!
 
   const bW = 1.62;
   const bD = 0.52;
@@ -1012,6 +1012,57 @@ export function buildCigarLounge(): CigarLoungeAssembly {
     );
     bowl.position.set(gx, counterH + 0.142, 0.14);
     miniBarGroup.add(bowl);
+  });
+
+  // Two matching mahogany & brass bar stools positioned neatly in front of the bar
+  const stoolLeatherMat = new THREE.MeshStandardMaterial({
+    color: 0x5c141d,
+    roughness: 0.62,
+    metalness: 0.08,
+  });
+  [-0.42, 0.42].forEach((sx) => {
+    const stool = new THREE.Group();
+    stool.position.set(sx, 0, 0.56);
+
+    const baseDisc = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.16, 0.19, 0.04, 18),
+      goldMat
+    );
+    baseDisc.position.y = 0.02;
+    stool.add(baseDisc);
+
+    const post = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.032, 0.04, 0.60, 12),
+      darkWoodMat
+    );
+    post.position.y = 0.34;
+    stool.add(post);
+
+    const footRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.145, 0.012, 8, 20),
+      goldMat
+    );
+    footRing.rotation.x = Math.PI / 2;
+    footRing.position.y = 0.23;
+    stool.add(footRing);
+
+    const cushion = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.165, 0.155, 0.068, 20),
+      stoolLeatherMat
+    );
+    cushion.position.y = 0.66;
+    cushion.castShadow = true;
+    stool.add(cushion);
+
+    const seatRim = new THREE.Mesh(
+      new THREE.TorusGeometry(0.162, 0.011, 8, 20),
+      goldMat
+    );
+    seatRim.rotation.x = Math.PI / 2;
+    seatRim.position.y = 0.635;
+    stool.add(seatRim);
+
+    miniBarGroup.add(stool);
   });
 
   /* --------------------------------------------------------------------------

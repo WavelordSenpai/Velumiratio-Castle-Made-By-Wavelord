@@ -19,7 +19,8 @@ import {
   redeemQrCode,
   type LeaderboardEntry,
 } from '../bells/bellsFirebaseService';
-import { TEST_BANNER_TEXT, TEST_BUILD } from '../config/testBuild';
+import { ADMIN_TEST_CREDITS_BADGE } from '../config/testBuild';
+import { isAdminSessionActive } from '../utils/adminPin';
 import { AdminPinPad } from './AdminPinPad';
 
 export const LEGAL_DISCLAIMER =
@@ -264,7 +265,7 @@ export const RedeemPenModal: React.FC<{
     setBusy(true);
     setStatus(null);
     try {
-      if (TEST_BUILD && !user) {
+      if (isAdminSessionActive() && !user) {
         if (cleaned.startsWith('VELU-')) {
           setStatus({
             kind: 'ok',
@@ -275,7 +276,7 @@ export const RedeemPenModal: React.FC<{
         } else {
           setStatus({
             kind: 'err',
-            text: 'Test Build: enter a code starting with VELU- (e.g. VELU-TEST-2026).',
+            text: 'Admin test mode: enter a code starting with VELU- (e.g. VELU-TEST-2026).',
           });
         }
         return;
@@ -308,10 +309,10 @@ export const RedeemPenModal: React.FC<{
         className="w-full max-w-md rounded-2xl bg-[#100D12] border border-[#2DD4BF]/50 overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {TEST_BUILD && (
+        {isAdminSessionActive() && (
           <div className="bg-red-600 text-white px-3 py-1.5 text-[10px] font-bold text-center flex items-center justify-center gap-1.5">
             <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>{TEST_BANNER_TEXT}</span>
+            <span>{ADMIN_TEST_CREDITS_BADGE}</span>
           </div>
         )}
         <div className="flex items-center justify-between px-5 py-3.5 bg-[#09181A] border-b border-[#2DD4BF]/30">
@@ -330,8 +331,8 @@ export const RedeemPenModal: React.FC<{
 
         <div className="p-5 space-y-4 text-xs">
           <p className="text-[#CFC5B6]">
-            {TEST_BUILD
-              ? 'Test Build mode: Phone Auth is deferred until launch. Enter a test code like VELU-TEST-2026 to add sandboxed test credits.'
+            {isAdminSessionActive()
+              ? 'Admin test mode: enter a test code like VELU-TEST-2026 to add sandboxed test credits.'
               : 'Enter your handcrafted Velumiratio pen QR code to unlock promotional credits.'}
           </p>
 
@@ -349,7 +350,7 @@ export const RedeemPenModal: React.FC<{
               disabled={busy || code.trim().length < 6}
               className="w-full min-h-[44px] rounded-xl bg-[#D4AF37] text-[#0A080C] font-bold hover:bg-[#E8C85B] disabled:opacity-50"
             >
-              {busy ? 'Checking...' : TEST_BUILD ? 'Redeem Test Code' : 'Redeem One-Time Code'}
+              {busy ? 'Checking...' : isAdminSessionActive() ? 'Redeem Test Code' : 'Redeem One-Time Code'}
             </button>
           </form>
 
@@ -372,9 +373,7 @@ export const RedeemPenModal: React.FC<{
 };
 
 /**
- * Unified Admin Gate — uses the EXACT SAME AdminPinPad as Settings, Crown 3-tap & Gold Pen hold.
- * When TEST_BUILD = true: PIN 0000 unlocks unified Test Admin mode in AI Studio preview & dev.
- * When TEST_BUILD = false: 0000 is disabled automatically.
+ * Unified Admin Gate — verifies server-side against ADMIN_ONLY env var.
  */
 export const AdminAuthGateModal: React.FC<{
   onUnlocked: () => void;
@@ -384,7 +383,7 @@ export const AdminAuthGateModal: React.FC<{
     <div onClick={(e) => e.stopPropagation()}>
       <AdminPinPad
         compact
-        headingOverride="Unified Admin PIN"
+        headingOverride="Enter Passcode"
         onSuccess={onUnlocked}
         onCancel={onClose}
       />

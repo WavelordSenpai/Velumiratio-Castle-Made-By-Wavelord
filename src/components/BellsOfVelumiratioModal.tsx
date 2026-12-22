@@ -49,13 +49,13 @@ import {
 } from '../bells/bellsFirebaseService';
 import { auth } from '../firebase/client';
 import {
-  TEST_BANNER_TEXT,
-  TEST_BUILD,
+  ADMIN_TEST_CREDITS_BADGE,
   TEST_WATERMARK_TEXT,
   type BellsTestMode,
   type SandboxAdminLog,
   type SandboxSpinLog,
 } from '../config/testBuild';
+import { isAdminSessionActive } from '../utils/adminPin';
 import {
   AdminAuthGateModal,
   AgeGateModal,
@@ -140,13 +140,14 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
   const [showLeaderboard, setShowLeaderboard] = useState(false);
   const [showRedeem, setShowRedeem] = useState(false);
   const [showAdmin, setShowAdmin] = useState(false);
-  const [localAdminUnlocked, setLocalAdminUnlocked] = useState(false);
-  const [adminTestSpinMode, setAdminTestSpinMode] = useState(false);
+  const [localAdminUnlocked, setLocalAdminUnlocked] = useState<boolean>(() => isAdminSessionActive());
+  const [adminTestSpinMode, setAdminTestSpinMode] = useState<boolean>(() => isAdminSessionActive());
   const [bellsTestMode, setBellsTestMode] = useState<BellsTestMode>('normal');
   const [sandboxSpinLogs, setSandboxSpinLogs] = useState<SandboxSpinLog[]>([]);
   const [sandboxAdminLogs, setSandboxAdminLogs] = useState<SandboxAdminLog[]>([]);
 
-  const isUnifiedAdmin = isAdmin || localAdminUnlocked;
+  const isUnifiedAdmin = isAdmin || localAdminUnlocked || isAdminSessionActive();
+  const isInfiniteAdminMode = isUnifiedAdmin || adminTestSpinMode;
 
   const timersRef = useRef<number[]>([]);
   const pendingSpinRef = useRef<{
@@ -249,8 +250,8 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
       ].slice(0, 40)
     );
 
-    // ADMIN TEST SPIN: NEVER touch real wallet, pool, prize stock, lastWinner, logs, or leaderboard!
-    if (adminTestSpinMode) {
+    // ADMIN TEST MODE: NEVER touch real wallet, pool, prize stock, lastWinner, logs, or leaderboard!
+    if (isInfiniteAdminMode) {
       if (grandWonNow) {
         triggerGrandCelebration(
           Math.round(cfgAfterPool.grandPoolSeed * 0.5),
@@ -335,7 +336,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
 
   const handleSpin = async (overrideTestMode?: BellsTestMode, forceTestSpin = false) => {
     if (!isIdle) return;
-    const isTestSpin = forceTestSpin || adminTestSpinMode;
+    const isTestSpin = forceTestSpin || isInfiniteAdminMode;
     if (!isTestSpin && activeBalance < spinCost) {
       setStatusBanner(
         mode === 'buyer'
@@ -355,7 +356,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
     }
     bellsAudio.playSpinStart();
 
-    // Deduct spin cost cleanly first (never deduct in Admin Test Spin mode)
+    // Deduct spin cost cleanly first (never deduct in Admin Infinite Credits Test Mode)
     const spentWallet: PlayerWallet = isTestSpin
       ? wallet
       : {
@@ -369,7 +370,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
       setWallet(spentWallet);
     }
 
-    // Feed Buyer spend into live Grand/Major promotional pools (NEVER in Demo or Admin Test Spin!)
+    // Feed Buyer spend into live Grand/Major promotional pools (NEVER in Demo or Admin Test Mode!)
     let cfgAfterPool = config;
     if (mode === 'buyer' && !isTestSpin) {
       cfgAfterPool = await applyBuyerPoolContribution(spinCost, config);
@@ -377,9 +378,9 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
       onConfigSync?.(cfgAfterPool);
     }
 
-    // Result decided at moment of SPIN by cryptographically secure PRNG (or TEST_BUILD testMode override in sandbox)
+    // Result decided at moment of SPIN by cryptographically secure PRNG (or admin sandbox testMode override)
     const activeTestMode: BellsTestMode =
-      TEST_BUILD && isTestSpin ? (overrideTestMode ?? bellsTestMode) : 'normal';
+      isTestSpin ? (overrideTestMode ?? bellsTestMode) : 'normal';
     const outcome = runBaseSpin(cfgAfterPool, bet, mode, boostOn, activeTestMode);
 
     setSpinningCols([true, true, true, true, true]);
@@ -532,11 +533,11 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
         <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-[#2DD4BF] via-[#7C3AED] to-[#D4AF37]" />
         <div className="absolute inset-y-0 right-0 w-1 bg-gradient-to-b from-[#2DD4BF] via-[#7C3AED] to-[#D4AF37]" />
 
-        {/* Bright RED TEST BANNER whenever in TEST_BUILD Admin or Test Spin mode */}
-        {(TEST_BUILD && isUnifiedAdmin || adminTestSpinMode) && (
+        {/* Bright badge whenever Admin Test Mode (Infinite Credits) is active */}
+        {isInfiniteAdminMode && (
           <div className="bg-red-600 text-white px-4 py-2 text-center text-[11px] font-bold tracking-wide flex items-center justify-center gap-2 border-b border-red-300/70">
             <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{TEST_BANNER_TEXT}</span>
+            <span>{ADMIN_TEST_CREDITS_BADGE}</span>
           </div>
         )}
 
@@ -623,7 +624,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
                 {mode === 'buyer' ? 'BUYER MODE' : 'DEMO MODE'}
               </button>
               <span className="font-mono text-white font-bold">
-                Bal: {activeBalance.toFixed(activeBalance % 1 === 0 ? 0 : 1)} cr
+                Bal: {isInfiniteAdminMode ? 'INFINITE' : `${activeBalance.toFixed(activeBalance % 1 === 0 ? 0 : 1)} cr`}
               </span>
               <span className="text-[#9E9484]">|</span>
               <span className="font-mono text-[#F7E5A8]">Bet: {bet} cr</span>
@@ -668,7 +669,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
               background: 'linear-gradient(180deg, #F3E5C5 0%, #E7D2A4 50%, #D9BE89 100%)',
             }}
           >
-            {(adminTestSpinMode || (TEST_BUILD && isUnifiedAdmin)) && (
+            {isInfiniteAdminMode && (
               <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
                 <span className="rotate-[-12deg] px-4 py-1.5 rounded-lg bg-red-700/20 border-2 border-red-600/35 text-red-900/55 font-mono text-sm sm:text-lg font-black tracking-[0.22em]">
                   {TEST_WATERMARK_TEXT}
@@ -944,7 +945,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
               {
                 id: `adm-${Date.now()}`,
                 action: 'UNLOCK',
-                detail: TEST_BUILD ? 'Unified Test Admin unlocked (PIN 0000)' : 'Admin unlocked',
+                detail: 'Admin Unlocked',
                 timestamp: new Date().toLocaleTimeString(),
               },
               ...prev,

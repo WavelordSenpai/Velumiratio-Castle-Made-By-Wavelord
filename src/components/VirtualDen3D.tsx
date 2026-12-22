@@ -11,12 +11,14 @@ import {
   Clock,
   Compass,
   Disc3,
+  DoorOpen,
   Eye,
   Maximize2,
   Minimize2,
   Moon,
   Music,
   Music2,
+  PartyPopper,
   PenTool,
   RefreshCw,
   Rotate3d,
@@ -24,6 +26,7 @@ import {
   Sparkles,
   Sun,
   Sunrise,
+  Trees,
 } from 'lucide-react';
 import type { LibraryBook, PenModel } from '../types';
 import {
@@ -57,6 +60,8 @@ import {
 } from '../data/loungeCatalog';
 import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
 import type { CastleTheme } from '../utils/themeManager';
+import { buildGiftTreeMesh, type GiftTreeAssembly } from '../three/buildGiftTreeMesh';
+import type { GiftTreeConfig, GiftWrapping, SeasonalEventConfig } from '../seasonal/seasonalTypes';
 
 const BellsOfVelumiratioModal = lazy(() =>
   import('./BellsOfVelumiratioModal').then((m) => ({ default: m.BellsOfVelumiratioModal }))
@@ -97,6 +102,15 @@ interface VirtualDen3DProps {
   onOpenCar?: (carId: CarId) => void;
   onOpenSecretDrawer?: () => void;
   onOpenGuestbook?: () => void;
+  onOpenExploreCastle?: () => void;
+  exploreCastleCoins?: number;
+  visibleSeasonalTrees?: Array<{
+    event: SeasonalEventConfig;
+    tree: GiftTreeConfig;
+    wrappings: GiftWrapping[];
+    unlocked: boolean;
+  }>;
+  onOpenGiftTree?: (eventId: string) => void;
   isAdmin?: boolean;
   onUnlockAdmin?: () => void;
   onLockAdmin?: () => void;
@@ -107,7 +121,7 @@ const CAMERA_PRESETS: Record<
   DenTarget,
   { pos: [number, number, number]; look: [number, number, number] }
 > = {
-  overview: { pos: [0, 2.32, 3.85], look: [0, 1.42, -1.2] },
+  overview: { pos: [0, 2.38, 4.52], look: [0, 1.32, -1.2] },
   table: { pos: [0, 2.04, 2.12], look: [0, 0.94, 0.1] },
   bookshelf: { pos: [0, 2.02, -2.35], look: [0, 2.02, -4.65] },
   desk: { pos: [1.65, 1.82, 1.85], look: [3.55, 0.88, 0.55] },
@@ -115,31 +129,31 @@ const CAMERA_PRESETS: Record<
   piano: { pos: [-1.75, 1.82, 1.25], look: [-3.45, 0.98, 2.45] },
   statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
   window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
-  guestbook: { pos: [1.15, 1.92, 2.65], look: [1.75, 1.05, 3.85] },
-  bells: { pos: [2.62, 1.72, 2.55], look: [3.16, 1.42, 4.44] },
+  guestbook: { pos: [1.92, 1.85, 3.05], look: [1.92, 1.05, 4.55] },
+  bells: { pos: [2.65, 1.72, 3.60], look: [4.96, 1.48, 3.60] },
 };
 
 const OBSTACLES_XZ = [
-  // Center mahogany shop table
+  // Center mahogany shop table (untouched)
   { minX: -1.98, maxX: 1.98, minZ: -1.02, maxZ: 1.2, maxY: 1.75 },
-  // Drawing desk + stool (right)
+  // Drawing desk + stool (right, untouched)
   { minX: 2.52, maxX: 4.72, minZ: -0.68, maxZ: 1.78, maxY: 1.65 },
-  // Leather couch (back-right)
+  // Leather couch (back-right, untouched)
   { minX: 3.0, maxX: 4.72, minZ: -3.48, maxZ: -0.75, maxY: 1.55 },
-  // Gramophone corner table (back-left)
+  // Gramophone corner table (back-left, untouched)
   { minX: -4.62, maxX: -2.75, minZ: -4.42, maxZ: -2.6, maxY: 1.85 },
-  // Grand Piano (front-left opposite Gramophone, near window)
+  // Grand Piano (front-left, untouched)
   { minX: -4.65, maxX: -2.35, minZ: 1.45, maxZ: 3.55, maxY: 1.75 },
-  // Roman Violin Statue + Pedestal (next to Bookshelf)
+  // Roman Violin Statue + Pedestal (next to Bookshelf, untouched)
   { minX: 2.55, maxX: 3.82, minZ: -4.98, maxZ: -3.78, maxY: 2.65 },
-  // Guestbook Pedestal (near entrance)
-  { minX: 1.25, maxX: 2.25, minZ: 3.35, maxZ: 4.35, maxY: 1.55 },
-  // Cigar Lounge Coffee Table (right in front of leather couch)
+  // Guestbook Pedestal (front-right beside door, clear of middle walkway)
+  { minX: 1.48, maxX: 2.36, minZ: 4.14, maxZ: 4.96, maxY: 1.55 },
+  // Cigar Lounge Coffee Table + Humidor (untouched)
   { minX: 2.08, maxX: 2.84, minZ: -2.9, maxZ: -1.34, maxY: 0.95 },
-  // Castle Mini Bar (front-right open corner facing -X)
-  { minX: 4.02, maxX: 4.76, minZ: 2.42, maxZ: 4.18, maxY: 1.95 },
-  // Bells of Velumiratio upright cabinet (Lounge corner beside Mini Bar)
-  { minX: 2.64, maxX: 3.68, minZ: 4.02, maxZ: 4.86, maxY: 2.45 },
+  // Castle Rum Section / Mini Bar + stools (flush against left wall, facing +X)
+  { minX: -5.36, maxX: -4.22, minZ: 3.48, maxZ: 5.12, maxY: 1.95 },
+  // Bells of Velumiratio upright cabinet (flush against right wall, facing -X)
+  { minX: 4.54, maxX: 5.34, minZ: 3.08, maxZ: 4.12, maxY: 2.45 },
 ];
 
 interface AtmospherePalette {
@@ -533,6 +547,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   onOpenCar,
   onOpenSecretDrawer,
   onOpenGuestbook,
+  onOpenExploreCastle,
+  exploreCastleCoins = 0,
+  visibleSeasonalTrees = [],
+  onOpenGiftTree,
   isAdmin = false,
   onUnlockAdmin,
   onLockAdmin,
@@ -590,6 +608,11 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const cigarLoungeRef = useRef<CigarLoungeAssembly | null>(null);
   const [bellsOpen, setBellsOpen] = useState(false);
   const bellsCabinetRef = useRef<BellsCabinetAssembly | null>(null);
+  const seasonalTreeGroupRef = useRef<THREE.Group | null>(null);
+  const seasonalTreeClickablesRef = useRef<THREE.Object3D[] | null>(null);
+  const seasonalTreeAsmsRef = useRef<GiftTreeAssembly[]>([]);
+  const visibleSeasonalTreesRef = useRef(visibleSeasonalTrees);
+  visibleSeasonalTreesRef.current = visibleSeasonalTrees;
 
   const moveInputRef = useRef({ forward: 0, strafe: 0 });
 
@@ -603,6 +626,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenCar,
     onOpenSecretDrawer,
     onOpenGuestbook,
+    onOpenExploreCastle,
+    onOpenGiftTree,
   });
   callbacksRef.current = {
     onOpenBookshelf,
@@ -614,6 +639,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     onOpenCar,
     onOpenSecretDrawer,
     onOpenGuestbook,
+    onOpenExploreCastle,
+    onOpenGiftTree,
   };
 
   const pensRef = useRef(pens);
@@ -960,12 +987,47 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       track(new THREE.MeshStandardMaterial({ color: 0x24130b, roughness: 0.65 }))
     );
     doorPanel.position.set(0, 1.72, 4.98);
+    doorPanel.userData = { action: 'grounds-portal' };
     scene.add(doorPanel);
     [-0.22, 0.22].forEach((rx) => {
       const ring = new THREE.Mesh(track(new THREE.TorusGeometry(0.08, 0.018, 10, 24)), goldMat);
       ring.position.set(rx, 1.48, 4.89);
+      ring.userData = { action: 'grounds-portal' };
       scene.add(ring);
     });
+
+    // Brass & teal portal plaque above entrance door inviting guests outside to Explore Castle
+    const plaqueCanvas = document.createElement('canvas');
+    plaqueCanvas.width = 512;
+    plaqueCanvas.height = 128;
+    const pCtx = plaqueCanvas.getContext('2d');
+    if (pCtx) {
+      pCtx.fillStyle = '#0e242a';
+      pCtx.fillRect(0, 0, 512, 128);
+      pCtx.strokeStyle = '#d4af37';
+      pCtx.lineWidth = 8;
+      pCtx.strokeRect(6, 6, 500, 116);
+      pCtx.strokeStyle = '#2dd4bf';
+      pCtx.lineWidth = 2;
+      pCtx.strokeRect(16, 16, 480, 96);
+      pCtx.fillStyle = '#f4dfa0';
+      pCtx.font = 'bold 34px Georgia, serif';
+      pCtx.textAlign = 'center';
+      pCtx.fillText('EXPLORE CASTLE', 256, 64);
+      pCtx.fillStyle = '#5eead4';
+      pCtx.font = '20px Georgia, serif';
+      pCtx.fillText('Tap Door to Step Outside', 256, 96);
+    }
+    const plaqueTex = track(new THREE.CanvasTexture(plaqueCanvas));
+    plaqueTex.colorSpace = THREE.SRGBColorSpace;
+    const groundsPlaque = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(1.52, 0.38)),
+      track(new THREE.MeshBasicMaterial({ map: plaqueTex }))
+    );
+    groundsPlaque.position.set(0, 2.58, 4.91);
+    groundsPlaque.rotation.y = Math.PI;
+    groundsPlaque.userData = { action: 'grounds-portal' };
+    scene.add(groundsPlaque);
 
     // Ceiling & Beams + Grand Connected 10-Arm Velumiratio Castle Chandelier
     const ceiling = new THREE.Mesh(track(new THREE.PlaneGeometry(12, 11.5)), deepCabinetMat);
@@ -2425,17 +2487,18 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       mclaren: universalCarAudioEngine.getSnapshot().cars.mclaren.talkPulseId,
     };
 
-    // ANCIENT TOME GUESTBOOK STAND NEAR ENTRANCE
-    makeContactShadow(0.95, 0.85, 1.75, 0.008, 3.85);
+    // ANCIENT TOME GUESTBOOK STAND (tucked beside front-right wall, clear of middle walkway)
+    makeContactShadow(0.92, 0.82, 1.92, 0.008, 4.55);
     const guestbookAsm = buildGuestbookStand();
-    guestbookAsm.group.position.set(1.75, 0, 3.85);
-    guestbookAsm.group.rotation.y = -0.35;
+    guestbookAsm.group.position.set(1.92, 0, 4.55);
+    guestbookAsm.group.rotation.y = Math.PI;
     clickables.push(guestbookAsm.hitMesh);
+    clickables.push(doorPanel, groundsPlaque);
     scene.add(guestbookAsm.group);
 
-    // CIGAR LOUNGE (Coffee Table + Interactive Humidor + Cigars + Cutter + Fixed Ashtray) & MINI BAR
+    // CIGAR LOUNGE (Coffee Table + Humidor untouched) & RUM SECTION / MINI BAR (flush against left wall)
     makeContactShadow(0.86, 1.62, 2.46, 0.008, -2.12);
-    makeContactShadow(0.76, 1.82, 4.38, 0.008, 3.30);
+    makeContactShadow(0.92, 1.82, -4.85, 0.008, 4.30);
     const cigarLoungeAsm = buildCigarLounge();
     cigarLoungeAsm.setDarkGothic(themeRef.current === 'dark-gothic');
     clickables.push(...cigarLoungeAsm.clickables);
@@ -2443,13 +2506,57 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     scene.add(cigarLoungeAsm.miniBarGroup);
     cigarLoungeRef.current = cigarLoungeAsm;
 
-    // BELLS OF VELUMIRATIO 3D CABINET (Lounge corner beside Mini Bar, clear of cars/humidor/books/door)
-    makeContactShadow(1.12, 0.85, 3.16, 0.008, 4.44);
+    // BELLS OF VELUMIRATIO 3D CABINET (flush against right wall facing -X, dedicated spotlight)
+    makeContactShadow(0.86, 1.12, 4.96, 0.008, 3.60);
     const bellsAsm = buildBellsCabinet(loadLocalConfig());
     bellsAsm.setDarkGothic(themeRef.current === 'dark-gothic');
     clickables.push(bellsAsm.hitMesh);
     scene.add(bellsAsm.group);
     bellsCabinetRef.current = bellsAsm;
+
+    const bellsSpot = new THREE.SpotLight(0xffe7b3, 12, 9.5, Math.PI / 5.2, 0.55, 1.4);
+    bellsSpot.position.set(3.35, 4.25, 3.60);
+    bellsSpot.target.position.set(4.96, 1.48, 3.60);
+    scene.add(bellsSpot, bellsSpot.target);
+
+    // SEASONAL GIFT TREE(S) — Zone 1: Back-left corner by window, compact footprint, clear of walkway
+    const seasonalGroup = new THREE.Group();
+    scene.add(seasonalGroup);
+    seasonalTreeGroupRef.current = seasonalGroup;
+    seasonalTreeClickablesRef.current = clickables;
+
+    const rebuildInlineTrees = () => {
+      seasonalTreeAsmsRef.current.forEach((asm) => {
+        const idx = clickables.indexOf(asm.hitMesh);
+        if (idx >= 0) clickables.splice(idx, 1);
+        seasonalGroup.remove(asm.group);
+        asm.dispose();
+      });
+      seasonalTreeAsmsRef.current = [];
+
+      const items = visibleSeasonalTreesRef.current.slice(0, 2);
+      items.forEach((item) => {
+        const asm = buildGiftTreeMesh(item.tree, {
+          giftCount: item.wrappings.length,
+          wrappings: item.wrappings,
+          unlocked: item.unlocked,
+          scale: items.length > 1 ? 0.58 : 0.66,
+          compact: true,
+        });
+        // Back-left corner beside window — out of walkway, clear of Gramophone, Piano, Bar, Bells & Table
+        if (items.length === 1 || item.event.type === 'christmas') {
+          asm.group.position.set(-4.55, 0, -1.85);
+        } else {
+          asm.group.position.set(-3.55, 0, -1.92);
+        }
+        asm.hitMesh.userData = { action: 'seasonal-tree', eventId: item.event.id };
+        seasonalGroup.add(asm.group);
+        clickables.push(asm.hitMesh);
+        seasonalTreeAsmsRef.current.push(asm);
+      });
+    };
+    rebuildInlineTrees();
+    seasonalGroup.userData.rebuild = rebuildInlineTrees;
 
     // Avoid blocking main thread with synchronous full-scene shader pre-compilation on mount;
     // WebGL compiles visible shaders naturally on the first animation frame.
@@ -2748,6 +2855,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setActiveZone('guestbook');
           desiredPresetRef.current = 'guestbook';
           callbacksRef.current.onOpenGuestbook?.();
+        } else if (data.action === 'grounds-portal') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          callbacksRef.current.onOpenExploreCastle?.();
         } else if (data.action === 'statue') {
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
@@ -2780,6 +2891,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setActiveZone('bells');
           desiredPresetRef.current = 'bells';
           setBellsOpen(true);
+        } else if (data.action === 'seasonal-tree' && typeof data.eventId === 'string') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          callbacksRef.current.onOpenGiftTree?.(data.eventId);
         }
       }
     };
@@ -2900,6 +3015,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       gardenAsm.update(elapsedAtmos);
       cigarLoungeAsm.update(elapsedAtmos, dt);
       bellsAsm.update(elapsedAtmos);
+      for (let ti = 0; ti < seasonalTreeAsmsRef.current.length; ti++) {
+        seasonalTreeAsmsRef.current[ti].update(elapsedAtmos);
+      }
       writersSceneAsm.emberLight.intensity =
         0.28 + Math.sin(elapsedAtmos * 4.2) * 0.08 + Math.cos(elapsedAtmos * 9.1) * 0.04;
 
@@ -3268,6 +3386,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       cigarLoungeRef.current = null;
       bellsAsm.dispose();
       bellsCabinetRef.current = null;
+      seasonalTreeAsmsRef.current.forEach((asm) => asm.dispose());
+      seasonalTreeAsmsRef.current = [];
+      seasonalTreeGroupRef.current = null;
+      seasonalTreeClickablesRef.current = null;
       gardenAsm.dispose();
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
@@ -3275,6 +3397,14 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       renderer.dispose();
     };
   }, [lowPowerMode, pens.length, books.length, sceneEpoch]);
+
+  // Live-sync inline 3D Seasonal Tree(s) whenever visibility, style, gifts, or unlock changes
+  useEffect(() => {
+    const grp = seasonalTreeGroupRef.current;
+    if (grp && typeof grp.userData.rebuild === 'function') {
+      grp.userData.rebuild();
+    }
+  }, [visibleSeasonalTrees]);
 
   const setWalk = (forward: number, strafe: number) => {
     desiredPresetRef.current = null;
@@ -3567,6 +3697,21 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
             {dockCollapsed ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
             <span>{dockCollapsed ? 'Room Nav' : 'Hide Nav'}</span>
           </button>
+          {onOpenExploreCastle && (
+            <button
+              type="button"
+              onClick={onOpenExploreCastle}
+              className="px-2.5 py-1 rounded-t-lg bg-[#16333B] border border-b-0 border-[#D9A93C]/70 text-[10px] sm:text-[11px] font-semibold text-[#FFE2A6] flex items-center gap-1 hover:bg-[#1D3F49] transition"
+            >
+              <DoorOpen className="w-3 h-3 text-[#2DD4BF]" />
+              <span>Explore Castle</span>
+              {exploreCastleCoins > 0 && (
+                <span className="ml-1 text-[#FFD34D] font-mono-tabular">
+                  · {exploreCastleCoins}
+                </span>
+              )}
+            </button>
+          )}
           {activeZone === 'bookshelf' && (
             <button
               type="button"
@@ -3700,6 +3845,17 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
               <span>Garden View</span>
             </button>
 
+            {onOpenExploreCastle && (
+              <button
+                type="button"
+                onClick={onOpenExploreCastle}
+                className="min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 border bg-[#16333B] text-[#FFE2A6] border-[#D9A93C]/70 hover:bg-[#1D3F49] transition whitespace-nowrap shrink-0"
+              >
+                <DoorOpen className="w-3.5 h-3.5 text-[#2DD4BF]" />
+                <span>Explore Castle</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {
@@ -3731,6 +3887,27 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
               <Sparkles className="w-3.5 h-3.5" />
               <span>Bells Game</span>
             </button>
+
+            {onOpenGiftTree &&
+              visibleSeasonalTrees.map((item) => {
+                const isBday = item.event.type === 'birthday';
+                const Icon = isBday ? PartyPopper : Trees;
+                return (
+                  <button
+                    key={item.event.id}
+                    type="button"
+                    onClick={() => onOpenGiftTree(item.event.id)}
+                    className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-semibold flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                      isBday
+                        ? 'bg-[#261438] text-[#FBCFE8] border-[#F472B6]/60 hover:bg-[#331B4C]'
+                        : 'bg-[#0F2622] text-[#99F6E4] border-[#2DD4BF]/60 hover:bg-[#15352F]'
+                    }`}
+                  >
+                    <Icon className={`w-3.5 h-3.5 ${isBday ? 'text-[#F472B6]' : 'text-[#2DD4BF]'}`} />
+                    <span>{item.event.title}</span>
+                  </button>
+                );
+              })}
           </div>
         )}
       </div>

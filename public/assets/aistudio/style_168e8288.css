@@ -1,0 +1,8 @@
+body{margin:0;overflow:hidden;background:#4d7580;font:14px Georgia,serif;color:#ffe2a6;touch-action:none;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.pop{position:fixed;right:20px;top:52px;font-size:24px;color:#ffd34d;pointer-events:none;animation:up .9s forwards}@keyframes up{to{transform:translateY(40px);opacity:0}}
+.p{position:fixed;background:#16333bdd;border:1px solid #d9a93c;border-radius:8px;padding:8px 10px}
+button{font:inherit;color:#ffe2a6;background:#1d3f49;border:1px solid #d9a93c;border-radius:6px;padding:9px}
+#q{left:8px;top:8px;line-height:1.5}#coins{right:8px;top:8px;font-size:18px}#bar{position:fixed;left:138px;right:6px;bottom:8px;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:5px;font-size:12px}
+#joy{position:fixed;left:16px;bottom:24px;width:110px;height:110px;border-radius:50%;background:#16333b88;border:2px solid #d9a93c;touch-action:none}
+#nub{position:absolute;left:33px;top:33px;width:44px;height:44px;border-radius:50%;background:#d9a93c;pointer-events:none}
+#msg{left:50%;top:38%;transform:translateX(-50%);width:70%;text-align:center}

@@ -59,6 +59,7 @@ interface DebugAndReportModalProps {
   onSavePaymentProfiles: (next: PaymentProfilesState) => void;
   theme?: CastleTheme;
   onChangeTheme?: (next: CastleTheme) => void;
+  onOpenSeasonalAdmin?: () => void;
 }
 
 const PAYMENT_LINK_FIELDS: Array<{
@@ -115,6 +116,7 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
   onSavePaymentProfiles,
   theme = 'light-original',
   onChangeTheme,
+  onOpenSeasonalAdmin,
 }) => {
   const [snapshot, setSnapshot] = useState(getDebugSnapshot);
   const [overlayNotice, setOverlayNotice] = useState<string | null>(null);
@@ -123,6 +125,7 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
   const [editingRecipient, setEditingRecipient] = useState<AdminRecipientKey>('avinash');
   const [draftProfiles, setDraftProfiles] = useState<PaymentProfilesState>(paymentProfiles);
   const [paymentSavedBanner, setPaymentSavedBanner] = useState<string | null>(null);
+  const [showResetCode, setShowResetCode] = useState(false);
 
   // Bug Report form
   const [repName, setRepName] = useState('');
@@ -442,7 +445,7 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                 </span>
               </div>
 
-              {/* Admin Unlock (PIN Only — zero email leak) */}
+              {/* Admin Unlock & Reset (server-verified — zero code digits shown) */}
               <div className="bg-[#161310] border border-[#D4AF37]/25 rounded-2xl p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-semibold text-[#EBD078]">
                   <span className="flex items-center gap-2">
@@ -450,16 +453,53 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                     <span>{isAdmin ? 'Admin Mode Unlocked' : 'Admin Access'}</span>
                   </span>
                   {isAdmin && (
-                    <button
-                      type="button"
-                      onClick={onLockAdmin}
-                      className="min-h-[34px] px-3 rounded-lg bg-[#2B1215] border border-[#6B1D24]/60 text-[11px] text-[#F5C2C7] hover:bg-[#3A171B]"
-                    >
-                      Lock Admin
-                    </button>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {onOpenSeasonalAdmin && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onClose();
+                            onOpenSeasonalAdmin();
+                          }}
+                          className="min-h-[34px] px-3 rounded-lg bg-[#0F2622] border border-[#2DD4BF]/50 text-[11px] text-[#99F6E4] hover:border-[#2DD4BF]"
+                        >
+                          Seasonal Trees (Admin)
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => setShowResetCode((v) => !v)}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#1F1A15] border border-[#D4AF37]/35 text-[11px] text-[#F3DFA0] hover:border-[#D4AF37]"
+                      >
+                        Forgot / Reset
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setShowResetCode(false);
+                          onLockAdmin();
+                        }}
+                        className="min-h-[34px] px-3 rounded-lg bg-[#2B1215] border border-[#6B1D24]/60 text-[11px] text-[#F5C2C7] hover:bg-[#3A171B]"
+                      >
+                        Lock Admin
+                      </button>
+                    </div>
                   )}
                 </div>
                 {!isAdmin && <AdminPinPad compact onSuccess={onUnlockAdmin} />}
+                {isAdmin && showResetCode && (
+                  <div className="pt-2">
+                    <AdminPinPad
+                      compact
+                      initialView="reset"
+                      onSuccess={() => {
+                        setShowResetCode(false);
+                        onUnlockAdmin();
+                      }}
+                      onCancel={() => setShowResetCode(false)}
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Utilities */}
@@ -491,6 +531,10 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                   <FileText className="w-3.5 h-3.5 text-[#D4AF37]" />
                   <span>Download Obsidian Master Codex (.md)</span>
                 </button>
+              </div>
+
+              <div className="pt-2 border-t border-white/10 text-center text-[11px] text-[#9E9484]">
+                {snapshot.appVersion} · by Wavelord
               </div>
             </div>
           )}

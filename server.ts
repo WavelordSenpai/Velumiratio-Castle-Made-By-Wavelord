@@ -1,5 +1,6 @@
 import express from 'express';
 import http from 'http';
+import crypto from 'crypto';
 import dotenv from 'dotenv';
 import path from 'path';
 import { fileURLToPath } from 'url';
@@ -35,6 +36,75 @@ app.get('/api/health', (_req, res) => {
     geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
     service: 'velumiratio-den-server',
   });
+});
+
+function sha256Buffer(value: string): Buffer {
+  return crypto.createHash('sha256').update(value, 'utf8').digest();
+}
+
+const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
+const adminSessions = new Map<string, number>();
+
+function getEnvAdminCode(): string {
+  return (process.env.ADMIN_ONLY || '').trim();
+}
+
+function issueAdminSessionToken(): string {
+  const now = Date.now();
+  for (const [tok, exp] of adminSessions.entries()) {
+    if (exp <= now) adminSessions.delete(tok);
+  }
+  const token = crypto.randomBytes(32).toString('hex');
+  adminSessions.set(token, now + ADMIN_SESSION_TTL_MS);
+  return token;
+}
+
+function getBearerToken(req: express.Request): string | null {
+  const header = req.headers.authorization;
+  if (!header || !header.startsWith('Bearer ')) return null;
+  return header.slice(7).trim() || null;
+}
+
+app.get('/api/admin/status', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const configured = Boolean(getEnvAdminCode());
+  res.json({ configured });
+});
+
+app.post('/api/admin/verify-pin', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const envCode = getEnvAdminCode();
+  if (!envCode) {
+    res.status(503).json({
+      ok: false,
+      configured: false,
+      error: 'Admin not configured - contact owner',
+    });
+    return;
+  }
+
+  const candidate =
+    req.body && typeof req.body.passcode === 'string' ? req.body.passcode.trim() : '';
+  if (!candidate) {
+    res.status(401).json({ ok: false });
+    return;
+  }
+
+  const match = crypto.timingSafeEqual(sha256Buffer(envCode), sha256Buffer(candidate));
+  if (!match) {
+    res.status(401).json({ ok: false });
+    return;
+  }
+
+  const token = issueAdminSessionToken();
+  res.status(200).json({ ok: true, token });
+});
+
+app.post('/api/admin/logout', (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const token = getBearerToken(req);
+  if (token) adminSessions.delete(token);
+  res.status(200).json({ ok: true });
 });
 
 app.post('/api/gemini/chat', async (req, res) => {

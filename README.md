@@ -56,10 +56,10 @@ npx cap open android
 ---
 
 ## Admin Access, Payment Settings & Bug Reports
-<!-- BEFORE GITHUB SYNC: Check no secrets. BEFORE LAUNCH: Set TEST_BUILD = false, remove 0000, enable Phone/Passkey + Custom Claims. -->
-- **Current Build (`TEST_BUILD = true`):** Unified **Test Admin Mode** (PIN `0000` ONLY — no phone auth, no Gmail login, no hardcoded emails). Unlocks App Admin, Bells Casino Admin, Gift Tree Preview, and Seasonal Engine preview in a **sandboxed** mode (never touches real pools, real leaderboard, real prize stock, or real gift unlock states).
-- **Entry Points:** Tap **Crown 3 times** in the header, **Hold Gold Pen Buddy 3 sec**, or **Settings → Admin → Enter PIN**.
-- **Production Launch:** Set `TEST_BUILD = false` in `src/config/testBuild.ts`, remove `0000`, enable **Phone Auth / Passkey** + server-side Firebase Custom Claims (`admin: true`) on the 2 authorized UIDs.
+- **Server-Side Admin Passcode:** Set `ADMIN_ONLY` in your server environment (AI Studio Secrets / Netlify Environment Variables) and keep your private reference strictly in a gitignored `ADMIN_ONLY.md`. No passcode digits are ever stored in client code.
+- **Session Unlock:** Admin state is stored in `sessionStorage` only and relocks automatically when you tap **Lock Admin** or close the tab/app.
+- **Entry Points:** Hidden **Admin** link in footer, **Crown 3 times** in the header, or **Settings → Admin Access**.
+- **Bells Admin Test Mode:** While Admin is unlocked, Bells enters `ADMIN TEST - INFINITE CREDITS` mode without affecting real pools, bets, or paytable. Regular users receive 100 daily demo credits.
 
 ### Moving Payment Links to Netlify Environment Variables (Production)
 In browser preview, payment links save to `localStorage` (`velumiratio_payment_links`). When deploying live on Netlify for all visitors to see your links across devices:

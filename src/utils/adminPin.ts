@@ -1,74 +1,134 @@
-import { TEST_BUILD, isTestAdminPinValid } from '../config/testBuild';
+import { ADMIN_SESSION_KEY } from '../config/testBuild';
+import { apiUrl } from './platform';
 
-const PIN_HASH_STORAGE_KEY = 'velumiratio_admin_pin_hash';
-
-interface StoredPinRecord {
-  saltHex: string;
-  hashHex: string;
+export interface AdminStatus {
+  configured: boolean;
 }
 
-function bytesToHex(bytes: Uint8Array): string {
-  return Array.from(bytes)
-    .map((b) => b.toString(16).padStart(2, '0'))
-    .join('');
-}
+export type VerifyPasscodeResult =
+  | { ok: true }
+  | { ok: false; message: string; configured?: boolean };
 
-async function computeSaltedSha256Hex(saltHex: string, pin: string): Promise<string> {
-  const data = new TextEncoder().encode(`${saltHex}:${pin}`);
-  const digest = await crypto.subtle.digest('SHA-256', data);
-  return bytesToHex(new Uint8Array(digest));
-}
+// Server-issued session bearer token kept strictly in JS memory (never in localStorage/sessionStorage).
+let inMemoryAdminToken: string | null = null;
 
-function readStoredRecord(): StoredPinRecord | null {
+/**
+ * Returns true if the current browser tab/session has unlocked Admin.
+ * Uses sessionStorage flag ONLY (never localStorage), so closing the tab relocks.
+ */
+export function isAdminSessionActive(): boolean {
   try {
-    const raw = localStorage.getItem(PIN_HASH_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<StoredPinRecord>;
-    if (
-      typeof parsed.saltHex === 'string' &&
-      parsed.saltHex.length >= 16 &&
-      typeof parsed.hashHex === 'string' &&
-      parsed.hashHex.length === 64
-    ) {
-      return { saltHex: parsed.saltHex, hashHex: parsed.hashHex };
-    }
-    return null;
+    return typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ADMIN_SESSION_KEY) === '1';
   } catch {
-    return null;
+    return false;
   }
 }
 
-export function hasConfiguredAdminPin(): boolean {
-  if (TEST_BUILD) return true;
-  return readStoredRecord() !== null;
+export function setAdminSessionActive(active: boolean): void {
+  try {
+    if (!active) {
+      inMemoryAdminToken = null;
+    }
+    if (typeof sessionStorage === 'undefined') return;
+    if (active) {
+      sessionStorage.setItem(ADMIN_SESSION_KEY, '1');
+    } else {
+      sessionStorage.removeItem(ADMIN_SESSION_KEY);
+    }
+  } catch {
+    // Ignore storage failures
+  }
 }
 
-export async function setupAdminPin(pin: string): Promise<boolean> {
-  if (TEST_BUILD) return isTestAdminPinValid(pin);
-  if (!/^\d{4,8}$/.test(pin)) return false;
-  const saltBytes = new Uint8Array(16);
-  crypto.getRandomValues(saltBytes);
-  const saltHex = bytesToHex(saltBytes);
-  const hashHex = await computeSaltedSha256Hex(saltHex, pin);
-  const record: StoredPinRecord = { saltHex, hashHex };
-  localStorage.setItem(PIN_HASH_STORAGE_KEY, JSON.stringify(record));
-  return true;
+export function requireAdmin(onRequireUnlock?: () => void): boolean {
+  if (isAdminSessionActive()) return true;
+  if (onRequireUnlock) onRequireUnlock();
+  return false;
 }
 
-export async function verifyAdminPin(pin: string): Promise<boolean> {
-  // TEST_BUILD = true: PIN 0000 unlocks unified Test Admin mode in AI Studio preview & dev.
-  // TEST_BUILD = false: Test PIN is disabled automatically (no backdoor).
-  if (TEST_BUILD) {
-    return isTestAdminPinValid(pin);
+export async function getAdminStatus(): Promise<AdminStatus> {
+  try {
+    const res = await fetch(apiUrl('/api/admin/status'), { cache: 'no-store' });
+    if (res.ok) {
+      const data = (await res.json()) as Partial<AdminStatus>;
+      return { configured: Boolean(data.configured) };
+    }
+  } catch {
+    // Fail closed
+  }
+  return { configured: false };
+}
+
+/**
+ * Verifies the entered passcode strictly on the server against process.env.ADMIN_ONLY.
+ * NEVER compares against hardcoded strings or local files.
+ * If ADMIN_ONLY is not set on the server, returns "Admin not configured - contact owner".
+ */
+export async function verifyAdminPasscode(passcode: string): Promise<VerifyPasscodeResult> {
+  const cleaned = passcode.trim();
+  if (!cleaned) {
+    return { ok: false, message: 'Incorrect' };
   }
 
-  const record = readStoredRecord();
-  if (!record || !/^\d{4,8}$/.test(pin)) return false;
-  const candidateHash = await computeSaltedSha256Hex(record.saltHex, pin);
-  if (candidateHash.length !== record.hashHex.length) return false;
-  let diff = 0;
-  for (let i = 0; i < candidateHash.length; i++) {
-    diff |= candidateHash.charCodeAt(i) ^ record.hashHex.charCodeAt(i);
+  const endpoints = [apiUrl('/api/admin/verify-pin'), apiUrl('/.netlify/functions/verify-admin')];
+  let lastNetworkError = false;
+
+  for (const endpoint of endpoints) {
+    try {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passcode: cleaned }),
+      });
+
+      if (res.status === 404) {
+        continue;
+      }
+
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        configured?: boolean;
+        token?: string;
+      };
+
+      if (res.ok && data.ok === true) {
+        if (typeof data.token === 'string' && data.token) {
+          inMemoryAdminToken = data.token;
+        }
+        setAdminSessionActive(true);
+        return { ok: true };
+      }
+
+      if (data.configured === false) {
+        return {
+          ok: false,
+          configured: false,
+          message: 'Admin not configured - contact owner',
+        };
+      }
+
+      return { ok: false, message: 'Incorrect' };
+    } catch {
+      lastNetworkError = true;
+    }
   }
-  return diff === 0;
+
+  return {
+    ok: false,
+    message: lastNetworkError ? 'Unable to verify right now' : 'Incorrect',
+  };
+}
+
+export async function logoutAdminSession(): Promise<void> {
+  const token = inMemoryAdminToken;
+  setAdminSessionActive(false);
+  if (!token) return;
+  try {
+    await fetch(apiUrl('/api/admin/logout'), {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${token}` },
+    });
+  } catch {
+    // Ignore logout network failure
+  }
 }

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Crown,
@@ -46,7 +46,7 @@ import { CartDrawer, getCartItemKey } from './components/CartDrawer';
 import type { ModalTabId } from './components/DebugAndReportModal';
 import { FloatingBuddy } from './components/FloatingBuddy';
 import { AdminPinPad } from './components/AdminPinPad';
-import { TEST_BANNER_TEXT, TEST_BUILD } from './config/testBuild';
+import { isAdminSessionActive, logoutAdminSession, setAdminSessionActive } from './utils/adminPin';
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 
 // Lazy-load heavy 3D, PDF, and secondary modal modules so initial preview & Home load fast
@@ -89,6 +89,37 @@ const CommissionsSection = lazy(() =>
 const DebugAndReportModal = lazy(() =>
   import('./components/DebugAndReportModal').then((m) => ({ default: m.DebugAndReportModal }))
 );
+const ExploreCastlePortal = lazy(() =>
+  import('./components/ExploreCastlePortal').then((m) => ({ default: m.ExploreCastlePortal }))
+);
+const GiftTreeModal = lazy(() =>
+  import('./components/GiftTreeModal').then((m) => ({ default: m.GiftTreeModal }))
+);
+import {
+  addGiftToTree,
+  cloneSeasonalEvent,
+  loadAllGifts,
+  loadGiftTrees,
+  loadSeasonalEvents,
+  loadSeasonalLogs,
+  markGiftFlag,
+  readTreeCodeFromLocation,
+  removeGiftFromTree,
+  saveGiftTrees,
+  toggleEventFlag,
+  updateEventVisibility,
+} from './seasonal/seasonalService';
+import {
+  isEventVisibleToUser,
+  isOutsideEventLit,
+  isUnlockDateReached,
+  type EventVisibility,
+  type GiftItem,
+  type GiftTreeConfig,
+  type SeasonType,
+  type SeasonalAuditLog,
+  type SeasonalEventConfig,
+} from './seasonal/seasonalTypes';
 import { pianoAudioEngine, type PianoPlaybackSnapshot } from './utils/pianoAudio';
 import { statueAudioEngine, type StatueAudioSnapshot } from './utils/statueAudio';
 import {
@@ -219,8 +250,8 @@ export default function App() {
     }
   });
 
-  // Admin (in-memory only — unified ONE PIN unlocks App + Bells + Gift Tree + Seasonal)
-  const [isAdmin, setIsAdmin] = useState(false);
+  // Admin session (sessionStorage flag only — tab close / app close relocks)
+  const [isAdmin, setIsAdmin] = useState<boolean>(() => isAdminSessionActive());
   const [adminPinOpen, setAdminPinOpen] = useState(false);
   const crownTapsRef = useRef<{ count: number; lastTs: number }>({ count: 0, lastTs: 0 });
   const handleCrownTap = () => {
@@ -247,6 +278,190 @@ export default function App() {
   const [showTutorial, setShowTutorial] = useState(false);
   const [aiBackendConnected, setAiBackendConnected] = useState(false);
   const [bugReports, setBugReports] = useState<BugReportEntry[]>([]);
+
+  // Explore Castle v4 Portal (lazy-loaded iframe) & persisted coin carry-back
+  const [exploreCastleOpen, setExploreCastleOpen] = useState(false);
+  const [exploreCastleCoins, setExploreCastleCoins] = useState<number>(() => {
+    try {
+      const raw = Number(
+        localStorage.getItem('velumiratio_explore_castle_coins_v1') ||
+          localStorage.getItem('velumiratio_grounds_coins_v1') ||
+          '0'
+      );
+      return Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+    } catch {
+      return 0;
+    }
+  });
+  const [castleToast, setCastleToast] = useState<string | null>(null);
+  const castleToastTimerRef = useRef<number | null>(null);
+
+  // Seasonal Engine & Gift Tree State (strictly 2 seasons: Christmas + Birthday)
+  const [seasonalEvents, setSeasonalEvents] = useState<SeasonalEventConfig[]>(() =>
+    loadSeasonalEvents()
+  );
+  const [giftTrees, setGiftTrees] = useState<Record<string, GiftTreeConfig>>(() =>
+    loadGiftTrees()
+  );
+  const [seasonalGifts, setSeasonalGifts] = useState<GiftItem[]>(() => loadAllGifts());
+  const [seasonalLogs, setSeasonalLogs] = useState<SeasonalAuditLog[]>(() => loadSeasonalLogs());
+  const [giftTreeOpen, setGiftTreeOpen] = useState(false);
+  const [activeSeasonalEventId, setActiveSeasonalEventId] = useState<string>('christmas-2026');
+  const [giftTreeStartTab, setGiftTreeStartTab] = useState<'tree' | 'leave' | 'opened' | 'admin'>('tree');
+
+  useEffect(() => {
+    const code = readTreeCodeFromLocation();
+    if (!code) return;
+    const match = seasonalEvents.find((e) => e.treeCode === code);
+    if (match) {
+      setActiveSeasonalEventId(match.id);
+      setGiftTreeStartTab('tree');
+      setGiftTreeOpen(true);
+    }
+  }, []);
+
+  const visibleSeasonalEvents = useMemo(
+    () => seasonalEvents.filter((ev) => isEventVisibleToUser(ev, isAdmin)),
+    [seasonalEvents, isAdmin]
+  );
+
+  const visibleSeasonalTrees = useMemo(
+    () =>
+      visibleSeasonalEvents
+        .map((ev) => {
+          const tree = giftTrees[ev.treeCode];
+          if (!tree) return null;
+          const evGifts = seasonalGifts.filter((g) => g.treeCode === ev.treeCode);
+          return {
+            event: ev,
+            tree,
+            wrappings: evGifts.map((g) => g.wrapping),
+            unlocked: isUnlockDateReached(ev.unlockDate, ev.unlockOverride),
+          };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null),
+    [visibleSeasonalEvents, giftTrees, seasonalGifts]
+  );
+
+  const outsideSeasonalPayload = useMemo(
+    () =>
+      seasonalEvents.map((ev) => {
+        const tree = giftTrees[ev.treeCode];
+        return {
+          type: ev.type,
+          active: isOutsideEventLit(ev),
+          treeColor: tree?.treeColor || (ev.type === 'birthday' ? 'dual-blades' : 'green'),
+          topper: tree?.topper || (ev.type === 'birthday' ? 'cake' : 'star'),
+          lights: tree?.lights || (ev.type === 'birthday' ? 'rainbow' : 'warm-gold'),
+        };
+      }),
+    [seasonalEvents, giftTrees]
+  );
+
+  const handleUpdateTreeConfig = (code: string, patch: Partial<GiftTreeConfig>) => {
+    setGiftTrees((prev) => {
+      const cur = prev[code];
+      if (!cur) return prev;
+      const next = {
+        ...prev,
+        [code]: { ...cur, ...patch, updatedAt: new Date().toISOString() },
+      };
+      saveGiftTrees(next);
+      return next;
+    });
+  };
+
+  const handleAddGift = async (
+    gift: Omit<GiftItem, 'id' | 'senderToken' | 'opened' | 'reported' | 'createdAt'>
+  ) => {
+    const res = await addGiftToTree(seasonalGifts, giftTrees, gift);
+    setSeasonalGifts(res.gifts);
+    setGiftTrees(res.trees);
+  };
+
+  const handleRemoveGift = async (giftId: string, reason: string) => {
+    const res = await removeGiftFromTree(seasonalGifts, giftTrees, giftId, reason);
+    setSeasonalGifts(res.gifts);
+    setGiftTrees(res.trees);
+    setSeasonalLogs(loadSeasonalLogs());
+  };
+
+  const handleMarkGift = async (
+    giftId: string,
+    patch: Partial<Pick<GiftItem, 'opened' | 'reported'>>
+  ) => {
+    const next = await markGiftFlag(seasonalGifts, giftId, patch);
+    setSeasonalGifts(next);
+    if (patch.reported) setSeasonalLogs(loadSeasonalLogs());
+  };
+
+  const handleSetSeasonVisibility = (eventId: string, vis: EventVisibility) => {
+    updateEventVisibility(seasonalEvents, eventId, vis).then((next) => {
+      setSeasonalEvents(next);
+      setSeasonalLogs(loadSeasonalLogs());
+    });
+  };
+
+  const handleToggleSeasonFlag = (eventId: string, field: 'overrideActive' | 'unlockOverride') => {
+    toggleEventFlag(seasonalEvents, eventId, field).then((next) => {
+      setSeasonalEvents(next);
+      setSeasonalLogs(loadSeasonalLogs());
+    });
+  };
+
+  const handleCloneSeasonEvent = (
+    sourceId: string,
+    overrides: { type: SeasonType; title: string; unlockDate: string }
+  ) => {
+    const res = cloneSeasonalEvent(seasonalEvents, giftTrees, sourceId, overrides);
+    setSeasonalEvents(res.events);
+    setGiftTrees(res.trees);
+    setSeasonalLogs(loadSeasonalLogs());
+    setActiveSeasonalEventId(res.created.id);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (castleToastTimerRef.current) window.clearTimeout(castleToastTimerRef.current);
+    };
+  }, []);
+
+  const handleReturnFromExploreCastle = (destination: 'Castle' | 'App', earnedCoins: number) => {
+    setExploreCastleOpen(false);
+    setSection('den');
+
+    if (earnedCoins > 0) {
+      setExploreCastleCoins((prev) => {
+        const next = prev + earnedCoins;
+        try {
+          localStorage.setItem('velumiratio_explore_castle_coins_v1', String(next));
+        } catch {
+          // Ignore storage quota errors
+        }
+        return next;
+      });
+
+      // Carry earned Explore Castle coins into Castle Demo Credits without touching real Bells buyer pools
+      import('./bells/bellsFirebaseService')
+        .then(({ loadLocalWallet, savePlayerWalletState }) => {
+          const wallet = loadLocalWallet();
+          const updated = {
+            ...wallet,
+            demoCredits: Math.round((wallet.demoCredits + earnedCoins) * 100) / 100,
+          };
+          return savePlayerWalletState(updated);
+        })
+        .catch(() => {
+          // Offline / storage fallback ignored cleanly
+        });
+
+      setCastleToast(
+        `Returned to ${destination === 'Castle' ? 'The Sanctum' : 'Castle'} · +${earnedCoins} Explore Castle coins added`
+      );
+      if (castleToastTimerRef.current) window.clearTimeout(castleToastTimerRef.current);
+      castleToastTimerRef.current = window.setTimeout(() => setCastleToast(null), 4000);
+    }
+  };
 
   // Voice Settings
   const [voiceSettings, setVoiceSettings] = useState<VoiceSettings>({
@@ -313,13 +528,15 @@ export default function App() {
   }, [currentTrack, isPlaying, volume]);
 
   const handleUnlockAdmin = () => {
+    setAdminSessionActive(true);
     setIsAdmin(true);
-    addDebugLog('info', 'Admin', 'Admin mode unlocked.');
+    addDebugLog('info', 'Admin', 'Admin Unlocked.');
   };
 
   const handleLockAdmin = () => {
+    void logoutAdminSession();
     setIsAdmin(false);
-    addDebugLog('info', 'Admin', 'Admin mode locked.');
+    addDebugLog('info', 'Admin', 'Admin locked.');
   };
 
   const handleAddToCart = (pen: PenModel) => {
@@ -452,8 +669,6 @@ export default function App() {
 
   const totalBagCount = cart.reduce((s, i) => s + i.quantity, 0);
   const dailyQuote = DAILY_QUOTES[new Date().getDate() % DAILY_QUOTES.length];
-  const isIOS = typeof navigator !== 'undefined' && /iphone|ipad|ipod/i.test(navigator.userAgent);
-  const overlayLabel = isIOS ? 'iPhone Bubble Mode - In-App' : 'Demo Bubble / Android Overlay Ready';
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-[#EAE2D3] flex flex-col">
@@ -468,9 +683,12 @@ export default function App() {
         className="hidden"
       />
 
-      {/* FULL APP COLLAPSE MODE: When minimized to bubble, ONLY the bubble (+ mini music bar if active) renders */}
+      {/* FULL APP COLLAPSE MODE: Keep Minimize Screen = YES, NO extra popup/goodbye message */}
       {collapsedToBubble ? (
-        <div className="fixed inset-0 bg-[#070605] flex flex-col items-center justify-center p-6 text-center">
+        <div
+          id="minimizedScreen"
+          className="fixed inset-0 bg-[#070605] flex flex-col items-center justify-center p-6 text-center"
+        >
           <img
             src="/icon.png"
             alt="Velumiratio's Castle"
@@ -478,9 +696,6 @@ export default function App() {
           />
           <p className="font-serif-display text-2xl text-[#EBD078]">
             Velumiratio&apos;s Castle Minimized
-          </p>
-          <p className="text-xs text-[#9E9484] mt-1 max-w-xs">
-            Tap the floating Fountain Pen Bubble to open your quick menu, talk to AI by voice, or return to the castle.
           </p>
           <button
             type="button"
@@ -490,20 +705,20 @@ export default function App() {
             }}
             className="mt-5 min-h-[44px] px-5 py-2.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs"
           >
-            Back Into App — Open Velumiratio&apos;s Castle
+            Return to App
           </button>
         </div>
       ) : (
         <>
-          {/* Persistent bright RED banner whenever Test Admin is active */}
-          {TEST_BUILD && isAdmin && (
-            <div className="bg-red-600 text-white px-3 py-1.5 text-[10px] sm:text-[11px] font-bold tracking-wide flex flex-wrap items-center justify-center gap-2 border-b border-red-300/70">
-              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-              <span>{TEST_BANNER_TEXT}</span>
+          {/* Compact bar whenever Admin is unlocked (no PIN digits or hints) */}
+          {isAdmin && (
+            <div className="bg-[#2B0E17] text-[#F7E5A8] px-3 py-1.5 text-[10px] sm:text-[11px] font-bold tracking-wide flex flex-wrap items-center justify-center gap-2 border-b border-[#D4AF37]/40">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#F59EA7]" />
+              <span>Admin Unlocked</span>
               <button
                 type="button"
                 onClick={handleLockAdmin}
-                className="px-2 py-0.5 rounded bg-black/35 border border-white/40 text-[10px] hover:bg-black/55"
+                className="px-2 py-0.5 rounded bg-black/35 border border-white/40 text-[10px] text-white hover:bg-black/55"
               >
                 Lock Admin
               </button>
@@ -511,7 +726,10 @@ export default function App() {
           )}
 
           {/* TOP BAR CONTRACT: Strictly 3 Zones separated by gap-8 */}
-          <header className="sticky top-0 z-30 bg-[#0A0A0A]/95 border-b border-[#D4AF37]/25 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
+          <header
+            id="topbar"
+            className="sticky top-0 z-30 bg-[#0A0A0A]/95 border-b border-[#D4AF37]/25 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8"
+          >
             {/* Zone 1: Single-line Brand Title + 3-Tap Crown Admin Trigger */}
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
               <button
@@ -672,8 +890,13 @@ export default function App() {
               </button>
               <button
                 type="button"
+                data-act="minimizeToBubble"
                 onClick={() => {
                   setBubbleClosed(false);
+                  if (window.AndroidBridge?.minimizeToBubble) {
+                    window.AndroidBridge.minimizeToBubble();
+                    return;
+                  }
                   setCollapsedToBubble(true);
                   setBubbleStatusLog('Minimized');
                 }}
@@ -917,6 +1140,8 @@ export default function App() {
                   isPianoPlaying={pianoSnap.isPlaying}
                   isStatuePlaying={statueSnap.isPlaying}
                   isModalOpen={
+                    exploreCastleOpen ||
+                    giftTreeOpen ||
                     libraryOpen ||
                     gramophoneOpen ||
                     pianoOpen ||
@@ -958,6 +1183,14 @@ export default function App() {
                   }}
                   onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
                   onOpenGuestbook={() => setGuestbookOpen(true)}
+                  onOpenExploreCastle={() => setExploreCastleOpen(true)}
+                  exploreCastleCoins={exploreCastleCoins}
+                  visibleSeasonalTrees={visibleSeasonalTrees}
+                  onOpenGiftTree={(eventId) => {
+                    setActiveSeasonalEventId(eventId);
+                    setGiftTreeStartTab('tree');
+                    setGiftTreeOpen(true);
+                  }}
                   />
                 </Suspense>
               </SceneErrorBoundary>
@@ -1150,6 +1383,13 @@ export default function App() {
                   className="hover:text-[#D4AF37] underline underline-offset-4"
                 >
                   Settings
+                </button>
+                <button
+                  type="button"
+                  onClick={() => (isAdmin ? handleLockAdmin() : setAdminPinOpen(true))}
+                  className="text-[11px] text-[#6E6659] hover:text-[#D4AF37]"
+                >
+                  {isAdmin ? 'Lock Admin' : 'Admin'}
                 </button>
               </div>
             </div>
@@ -1469,6 +1709,10 @@ export default function App() {
             onSavePaymentProfiles={handleSavePaymentProfiles}
             theme={theme}
             onChangeTheme={handleChangeTheme}
+            onOpenSeasonalAdmin={() => {
+              setGiftTreeStartTab('admin');
+              setGiftTreeOpen(true);
+            }}
           />
         )}
       </Suspense>
@@ -1482,22 +1726,62 @@ export default function App() {
         paymentProfiles={paymentProfiles}
       />
 
-      {/* Always-on Draggable Fountain Pen Bubble Companion */}
+      {/* Always-on Draggable App Icon Bubble Companion */}
       <FloatingBuddy
         collapsedToBubble={collapsedToBubble}
         bubbleClosed={bubbleClosed}
         onSetCollapsedToBubble={setCollapsedToBubble}
         onCloseBubble={() => setBubbleClosed(true)}
-        onNavigateDenTable={() => setSection('den')}
-        onNavigateBookshelf={() => handleOpenLibrary()}
-        onNavigateDrawing={() => setSection('draw')}
-        onOpenGramophone={() => setGramophoneOpen(true)}
-        onOpenBugReport={() => setModalTab('report')}
         onRequestAdminUnlock={() => setAdminPinOpen(true)}
         voiceSettings={voiceSettings}
         triniMode={triniMode}
-        overlayModeLabel={overlayLabel}
       />
+
+      {exploreCastleOpen && (
+        <Suspense fallback={null}>
+          <ExploreCastlePortal
+            onReturn={handleReturnFromExploreCastle}
+            seasonalEvents={outsideSeasonalPayload}
+          />
+        </Suspense>
+      )}
+
+      {giftTreeOpen && (
+        <Suspense fallback={null}>
+          <GiftTreeModal
+            open={giftTreeOpen}
+            onClose={() => setGiftTreeOpen(false)}
+            events={seasonalEvents}
+            visibleEvents={visibleSeasonalEvents}
+            activeEventId={activeSeasonalEventId}
+            onSelectEvent={setActiveSeasonalEventId}
+            trees={giftTrees}
+            gifts={seasonalGifts}
+            logs={seasonalLogs}
+            pens={pens}
+            isAdmin={isAdmin}
+            startTab={giftTreeStartTab}
+            onUpdateTreeConfig={handleUpdateTreeConfig}
+            onAddGift={handleAddGift}
+            onRemoveGift={handleRemoveGift}
+            onMarkGift={handleMarkGift}
+            onSetVisibility={handleSetSeasonVisibility}
+            onToggleFlag={handleToggleSeasonFlag}
+            onCloneEvent={handleCloneSeasonEvent}
+            onInspectPen={(pen) => {
+              setActivePen(pen);
+              setGiftTreeOpen(false);
+              setSection('pen3d');
+            }}
+          />
+        </Suspense>
+      )}
+
+      {castleToast && (
+        <div className="fixed top-20 left-1/2 -translate-x-1/2 z-[85] px-4 py-2 rounded-xl bg-[#16333B]/95 border border-[#D9A93C] text-[#FFE2A6] text-xs font-semibold shadow-2xl pointer-events-none">
+          {castleToast}
+        </div>
+      )}
 
       {adminPinOpen && (
         <div
@@ -1507,7 +1791,7 @@ export default function App() {
           <div onClick={(e) => e.stopPropagation()}>
             <AdminPinPad
               compact
-              headingOverride="Unified Admin PIN"
+              headingOverride="Enter Passcode"
               onSuccess={() => {
                 handleUnlockAdmin();
                 setAdminPinOpen(false);

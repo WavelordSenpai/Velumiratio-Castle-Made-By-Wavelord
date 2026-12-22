@@ -1,0 +1,79 @@
+{
+  "pens_xz": [
+    [
+      -5.6,
+      15.5
+    ],
+    [
+      -2.8,
+      9.9
+    ],
+    [
+      -2.8,
+      21.1
+    ],
+    [
+      2.8,
+      23.9
+    ],
+    [
+      -8.4,
+      23.9
+    ]
+  ],
+  "lanterns_xz": [
+    [
+      -2.2,
+      -8
+    ],
+    [
+      2.2,
+      -8
+    ],
+    [
+      -6.5,
+      0
+    ],
+    [
+      6.5,
+      0
+    ],
+    [
+      -3,
+      3.6
+    ],
+    [
+      3,
+      3.6
+    ]
+  ],
+  "coins": {
+    "pen": 10,
+    "lantern": 5,
+    "bridge": 25,
+    "guard": 25,
+    "all_quests": 100,
+    "flag": 10,
+    "fountain": 5,
+    "cooldown_s": 20
+  },
+  "quest_order": [
+    "Lower the drawbridge",
+    "Gold pens 5",
+    "Lanterns 6",
+    "Meet the guard (needs bridge)"
+  ],
+  "colors_hex": {
+    "stone": "8d8a86",
+    "stone2": "a7a199",
+    "roof": "33394a",
+    "gold": "d9a93c",
+    "water": "2f8f93",
+    "flag": "2aa7a0",
+    "hedge": "3f6b45"
+  },
+  "first_person_clearance_m": {
+    "open": 1.2,
+    "maze": 0.45
+  }
+}

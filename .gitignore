@@ -19,3 +19,7 @@ firebase-service-key.json
 *.key
 local-config.json
 secrets.json
+ADMIN_ONLY.md
+.admin-credential.json
+.admin-credential.json.tmp
+android/local.properties

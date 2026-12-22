@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Loader2, Mic, Send, Square, Volume2 } from 'lucide-react';
 import type { VoiceSettings } from '../types';
 import { addDebugLog, setVoiceStatusLog } from '../utils/errorLogger';
+import { apiUrl } from '../utils/platform';
 
 export interface ChatMessage {
   id: string;
@@ -132,7 +133,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
     }
 
     try {
-      const res = await fetch('/api/gemini/tts', {
+      const res = await fetch(apiUrl('/api/gemini/tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text }),
@@ -160,7 +161,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
         reader.readAsDataURL(blob);
       });
 
-      const res = await fetch('/api/gemini/transcribe', {
+      const res = await fetch(apiUrl('/api/gemini/transcribe'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -343,7 +344,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
     setSending(true);
 
     try {
-      const res = await fetch('/api/gemini/chat', {
+      const res = await fetch(apiUrl('/api/gemini/chat'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({

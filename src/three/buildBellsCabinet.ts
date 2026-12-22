@@ -236,9 +236,9 @@ export function buildBellsCabinet(initialConfig: MachineConfig): BellsCabinetAss
     return t;
   };
 
-  // Position cleanly in Lounge / Casino alcove beside Mini Bar & facing into room toward Humidor
-  group.position.set(3.16, 0, 4.44);
-  group.rotation.y = Math.PI + 0.22;
+  // Position flush against right wall, facing straight into room (-X) with clear play space in front
+  group.position.set(4.96, 0, 3.60);
+  group.rotation.y = -Math.PI / 2;
 
   const stoneTex = trackTex(createCastleStoneTexture());
   const woodMat = new THREE.MeshStandardMaterial({ color: 0x24130b, roughness: 0.42, metalness: 0.1 });

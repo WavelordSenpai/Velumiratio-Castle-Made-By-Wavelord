@@ -164,6 +164,66 @@
         "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 }
       },
       "required": ["pinHash", "salt", "updatedAt", "updatedBy"]
+    },
+    "SeasonalEvent": {
+      "title": "SeasonalEvent",
+      "description": "Seasonal engine configuration supporting only Christmas (public template) and Birthday (personalized Dec 24 surprise).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "type": { "type": "string", "enum": ["christmas", "birthday"] },
+        "skin": { "type": "string", "enum": ["christmas", "birthday"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "unlockDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "visibility": { "type": "string", "enum": ["public", "admin-only", "parked"] },
+        "active": { "type": "boolean" },
+        "overrideActive": { "type": "boolean" },
+        "unlockOverride": { "type": "boolean" },
+        "treeId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["id", "type", "skin", "title", "unlockDate", "visibility", "active", "overrideActive", "unlockOverride", "treeId", "updatedAt", "updatedBy"]
+    },
+    "GiftTree": {
+      "title": "GiftTree",
+      "description": "Shareable Gift Tree or Birthday Tree configuration (no public listing; accessed via unique link code).",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]{4,48}$", "maxLength": 48 },
+        "eventId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 64 },
+        "type": { "type": "string", "enum": ["christmas", "birthday"] },
+        "name": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "treeColor": { "type": "string", "enum": ["pink", "green", "gold", "black", "dual-blades"] },
+        "topper": { "type": "string", "enum": ["star", "crown", "angel", "dual-blades", "heart", "cake"] },
+        "lights": { "type": "string", "enum": ["warm-gold", "teal", "purple", "rainbow", "rose-gold"] },
+        "giftCount": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "eventId", "type", "name", "treeColor", "topper", "lights", "giftCount", "updatedAt"]
+    },
+    "GiftItem": {
+      "title": "GiftItem",
+      "description": "Individual wrapped gift under a Gift Tree (content locked until unlockDate or admin unlockOverride).",
+      "type": "object",
+      "properties": {
+        "treeCode": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]{4,48}$", "maxLength": 48 },
+        "giftType": { "type": "string", "enum": ["text", "photo", "video", "voice", "music", "poem", "pen"] },
+        "senderName": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "wrapping": { "type": "string", "enum": ["gold", "teal", "purple", "parchment"] },
+        "hint": { "type": "string", "maxLength": 80 },
+        "senderToken": { "type": "string", "maxLength": 64 },
+        "unlockDate": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "title": { "type": "string", "maxLength": 80 },
+        "textContent": { "type": "string", "maxLength": 4000 },
+        "mediaUrl": { "type": "string", "maxLength": 1000 },
+        "penId": { "type": "string", "maxLength": 80 },
+        "durationSec": { "type": "number" },
+        "opened": { "type": "boolean" },
+        "reported": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["treeCode", "giftType", "senderName", "wrapping", "unlockDate", "opened", "reported", "createdAt"]
     }
   },
   "firestore": {
@@ -194,6 +254,18 @@
     "/bells_admin_secrets/{docId}": {
       "schema": { "$ref": "#/entities/BellsAdminSecret" },
       "description": "Hashed 2nd-factor admin PIN (admin custom claim only)."
+    },
+    "/seasonalEvents/{eventId}": {
+      "schema": { "$ref": "#/entities/SeasonalEvent" },
+      "description": "Seasonal engine event state (Christmas public, Birthday admin-only, Parked)."
+    },
+    "/giftTrees/{treeCode}": {
+      "schema": { "$ref": "#/entities/GiftTree" },
+      "description": "Link-only Gift Tree documents (no public listing)."
+    },
+    "/gifts/{giftId}": {
+      "schema": { "$ref": "#/entities/GiftItem" },
+      "description": "Wrapped gift metadata with strict unlockDate read locking."
     }
   }
 }

@@ -242,5 +242,150 @@ service cloud.firestore {
       allow create, update: if isAdmin() && isValidId(docId) && docId == 'pin' && isValidAdminSecret(incoming());
       allow delete: if false;
     }
+
+    // === SEASONAL ENGINE + GIFT TREE SECURITY RULES ===
+    // Strictly NO Gmail, NO client isAdmin flag trusted. Admin requires server claim request.auth.token.admin == true.
+    function isValidSeasonalEvent(data) {
+      return data.keys().hasAll([
+          'id', 'type', 'skin', 'title', 'unlockDate', 'visibility',
+          'active', 'overrideActive', 'unlockOverride', 'treeId', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'id', 'type', 'skin', 'title', 'unlockDate', 'visibility',
+          'active', 'overrideActive', 'unlockOverride', 'treeId', 'updatedAt', 'updatedBy'
+        ])
+        && isValidId(data.id)
+        && data.type in ['christmas', 'birthday']
+        && data.skin in ['christmas', 'birthday']
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 60
+        && data.unlockDate is string && data.unlockDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.visibility in ['public', 'admin-only', 'parked']
+        && data.active is bool
+        && data.overrideActive is bool
+        && data.unlockOverride is bool
+        && isValidId(data.treeId)
+        && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidGiftTree(data) {
+      return data.keys().hasAll([
+          'code', 'eventId', 'type', 'name', 'treeColor', 'topper', 'lights', 'giftCount', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'code', 'eventId', 'type', 'name', 'treeColor', 'topper', 'lights', 'giftCount', 'updatedAt'
+        ])
+        && isValidId(data.code) && data.code.size() >= 4 && data.code.size() <= 48
+        && isValidId(data.eventId)
+        && data.type in ['christmas', 'birthday']
+        && data.name is string && data.name.size() >= 2 && data.name.size() <= 60
+        && data.treeColor in ['pink', 'green', 'gold', 'black', 'dual-blades']
+        && data.topper in ['star', 'crown', 'angel', 'dual-blades', 'heart', 'cake']
+        && data.lights in ['warm-gold', 'teal', 'purple', 'rainbow', 'rose-gold']
+        && data.giftCount is number && data.giftCount >= 0 && data.giftCount <= 5000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidGiftItem(data) {
+      return data.keys().hasAll([
+          'treeCode', 'giftType', 'senderName', 'wrapping', 'unlockDate', 'opened', 'reported', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'treeCode', 'giftType', 'senderName', 'wrapping', 'hint', 'senderToken',
+          'unlockDate', 'title', 'textContent', 'mediaUrl', 'penId', 'durationSec',
+          'opened', 'reported', 'createdAt'
+        ])
+        && isValidId(data.treeCode) && data.treeCode.size() >= 4 && data.treeCode.size() <= 48
+        && data.giftType in ['text', 'photo', 'video', 'voice', 'music', 'poem', 'pen']
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 40
+        && data.wrapping in ['gold', 'teal', 'purple', 'parchment']
+        && (!('hint' in data) || (data.hint is string && data.hint.size() <= 80))
+        && (!('senderToken' in data) || (data.senderToken is string && data.senderToken.size() <= 64))
+        && data.unlockDate is string && data.unlockDate.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && (!('title' in data) || (data.title is string && data.title.size() <= 80))
+        && (!('textContent' in data) || (data.textContent is string && data.textContent.size() <= 4000))
+        && (!('mediaUrl' in data) || (data.mediaUrl is string && data.mediaUrl.size() <= 1000))
+        && (!('penId' in data) || (data.penId is string && data.penId.size() <= 80))
+        && (!('durationSec' in data) || (data.durationSec is number && data.durationSec >= 0 && data.durationSec <= 60))
+        && data.opened is bool
+        && data.reported is bool
+        && data.createdAt == request.time;
+    }
+
+    // Check if an event's unlock date (00:00 UTC fallback guard) has passed OR admin unlockOverride is true
+    function isGiftUnlocked(giftData) {
+      let ev = get(/databases/$(database)/documents/seasonalEvents/$(
+        get(/databases/$(database)/documents/giftTrees/$(giftData.treeCode)).data.eventId
+      )).data;
+      return ev.unlockOverride == true
+        || request.time >= timestamp.date(
+          int(giftData.unlockDate[0:4]),
+          int(giftData.unlockDate[5:7]),
+          int(giftData.unlockDate[8:10])
+        );
+    }
+
+    // Seasonal Events (ONLY Christmas + Birthday). Public sees only visibility == 'public'. Admin sees all.
+    match /seasonalEvents/{eventId} {
+      allow get: if isValidId(eventId) && (existing().visibility == 'public' || isAdmin());
+      allow list: if resource.data.visibility == 'public' || isAdmin();
+      allow create, update: if isAdmin() && isValidId(eventId) && isValidSeasonalEvent(incoming());
+      // Never delete events via Park — keep all history safe
+      allow delete: if false;
+    }
+
+    // Link-only Gift Trees (NO public listing; only direct get by exact unique code)
+    match /giftTrees/{treeCode} {
+      allow get: if isValidId(treeCode) && (
+        isAdmin() ||
+        get(/databases/$(database)/documents/seasonalEvents/$(existing().eventId)).data.visibility == 'public'
+      );
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(treeCode) && isValidGiftTree(incoming());
+      allow update: if isValidId(treeCode) && isValidGiftTree(incoming()) && (
+        isAdmin() ||
+        (
+          // Guests leaving a gift may only increment giftCount by 1
+          incoming().diff(existing()).affectedKeys().hasOnly(['giftCount', 'updatedAt']) &&
+          incoming().giftCount == existing().giftCount + 1
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Individual Gifts — content is STRICTLY LOCKED before unlockDate (unless admin unlockOverride == true).
+    // Note: Keep gift summary metadata (`senderName`, `wrapping`, `hint`, `giftType`, `unlockDate`) separate in UI before unlock.
+    match /gifts/{giftId} {
+      allow get: if isValidId(giftId) && (isGiftUnlocked(existing()) || isAdmin());
+      allow list: if isAdmin() && isGiftUnlocked(resource.data);
+      // Anyone with a valid non-parked public tree link may add a gift (no email required)
+      allow create: if isValidId(giftId)
+        && isValidGiftItem(incoming())
+        && incoming().opened == false
+        && incoming().reported == false
+        && (
+          isAdmin() ||
+          get(/databases/$(database)/documents/seasonalEvents/$(
+            get(/databases/$(database)/documents/giftTrees/$(incoming().treeCode)).data.eventId
+          )).data.visibility == 'public'
+        );
+      // Owner/Admin may mark opened or reported
+      allow update: if isValidId(giftId) && (
+        isAdmin() ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['reported']) &&
+          incoming().reported == true
+        )
+      );
+      // Sender may delete own gift before unlock via matching senderToken; Admin may remove abusive gifts anytime
+      allow delete: if isValidId(giftId) && (
+        isAdmin() ||
+        (
+          !isGiftUnlocked(existing()) &&
+          request.auth != null &&
+          existing().senderToken == request.auth.uid
+        )
+      );
+    }
   }
 }
