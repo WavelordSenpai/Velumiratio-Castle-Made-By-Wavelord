@@ -177,6 +177,24 @@ flowchart TB
 >   - `DrawingStudio.tsx`: Upgraded Undo/Redo history snapshots to store full `{ layers, activeLayerId, pixels }` atomically, synced `initialInkColor` prop changes, and ended active strokes on `window.blur`.
 >   - `CartDrawer.tsx`: Preserved `?text=` order summary even when admins paste full `https://wa.me/...` links, appended query parameters before `#hash` fragments, and guarded empty carts back to `'cart'` step.
 
+### PROBLEMS + SOLUTIONS - DO NOT REPEAT (Netlify & Explore Castle)
+
+> [!bug] Problem 7: Netlify Secrets Scan False Positive on `ADMIN_ONLY` in PDF / Vendor Assets
+> - **Symptom**: Netlify deploy blocked with a Secrets Scan hit inside `public/assets/aistudio/*.pdf` or `public/explore-castle/vendor/three.core.js`.
+> - **Solution**: Rotate `ADMIN_ONLY` to a long random 20+ character value in Secrets/Env only, and set `SECRETS_SCAN_OMIT_PATHS = "public/assets/aistudio/*,public/explore-castle/vendor/*"` in `netlify.toml`.
+
+> [!bug] Problem 8: Hardcoded `VITE_FIREBASE_PROJECT_ID` in Debug Modal
+> - **Symptom**: Netlify flagged literal Firebase client identifiers in source files.
+> - **Solution**: Always read `import.meta.env.VITE_FIREBASE_*` at runtime, add public Firebase keys to `SECRETS_SCAN_OMIT_KEYS` in `netlify.toml`, and show only `Configured: Yes / No` in `DebugAndReportModal.tsx`.
+
+> [!bug] Problem 9: Stale App Version Shown on Phone After Deploy
+> - **Symptom**: Mobile browsers kept running an older cached build after a fresh Netlify deploy.
+> - **Solution**: Stamp `workbox.cacheId` per build with a timestamp in `vite.config.ts`, switch `VitePWA` to `registerType: 'prompt'` with `PwaUpdateBanner.tsx` (`"New version available — Tap to Update"`), serve `/`, `/index.html`, and `/sw.js` with `Cache-Control: no-cache, no-store, must-revalidate` in `netlify.toml`, and test on phone with `?v=N`.
+
+> [!bug] Problem 10: Explore Castle Init Timeout & Blocking Seasonal Sync
+> - **Symptom**: Explore Castle timed out or stalled on startup when waiting on external CDNs or live seasonal data.
+> - **Solution**: Vendor Three.js locally under `public/explore-castle/vendor/`, render immediately with the default Christmas season, apply live season via `postMessage` after `ec-ready`, isolate optional assets with `try/catch` and Low Quality fallback, and expose real Retry + progress % UI.
+
 ---
 
 ## 5. Security, Brand & Data Contracts

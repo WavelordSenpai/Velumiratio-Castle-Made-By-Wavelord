@@ -1,6 +1,5 @@
 import React, { useEffect, useState } from 'react';
 import {
-  AlertTriangle,
   CalendarClock,
   Copy,
   Gift,
@@ -18,8 +17,6 @@ import {
 } from '../bells/bellsMath';
 import { adminApplyPreset } from '../bells/bellsFirebaseService';
 import {
-  ADMIN_TEST_CREDITS_BADGE,
-  TEST_WATERMARK_TEXT,
   type BellsTestMode,
   type GiftTreePreviewItem,
   type SandboxAdminLog,
@@ -266,19 +263,14 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
         className="relative w-full max-w-3xl max-h-[90vh] overflow-y-auto rounded-2xl bg-[#100D12] border-2 border-red-500/80 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="bg-red-600 text-white px-4 py-2.5 text-center text-[11px] font-bold tracking-wide flex items-center justify-center gap-2 border-b border-red-300/70">
-          <AlertTriangle className="w-4 h-4 shrink-0" />
-          <span>{ADMIN_TEST_CREDITS_BADGE}</span>
-        </div>
-
         <div className="sticky top-0 flex items-center justify-between px-5 py-3.5 bg-[#150E1E] border-b border-[#7C3AED]/40 z-10">
           <div className="min-w-0">
             <h3 className="font-serif-display text-xl text-[#F7E5A8] font-bold flex items-center gap-2">
               <Sliders className="w-5 h-5 text-[#C4B5FD]" />
-              Unified Test Admin Console
+              Unified Admin Console
             </h3>
-            <p className="text-[10px] text-red-300 font-mono mt-0.5 font-bold">
-              {TEST_WATERMARK_TEXT} · Sandbox Only · One PIN Unlocks All
+            <p className="text-[10px] text-[#C4B5FD] font-mono mt-0.5">
+              Sandbox Mode · Pool &amp; Leaderboard Untouched
             </p>
           </div>
           <div className="flex items-center gap-2">
@@ -347,7 +339,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
               <div className="rounded-xl bg-red-950/55 border border-red-500/70 p-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-[10px] uppercase tracking-wider font-bold text-red-200">
-                    Sandboxed Test Spins ({TEST_WATERMARK_TEXT})
+                    Sandboxed Spins (No Real Pool Impact)
                   </p>
                   <p className="text-[11px] text-[#E8DCE0] mt-0.5">
                     Never touches real pool, real leaderboard, or real prize stock.
@@ -555,7 +547,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
           {tab === 'seasonal' && (
             <div className="space-y-3">
               <div className="rounded-xl bg-[#0D1E1E] border border-[#2DD4BF]/40 p-3 text-[11px] text-[#9CF2E7]">
-                Seasonal Engine Test Mode — Park / Unpark or Clone events safely in local preview. Watermark: <strong>{TEST_WATERMARK_TEXT}</strong>.
+                Seasonal Engine Controls — Park / Unpark or Clone events safely.
               </div>
               <div className="space-y-2">
                 {seasonalEvents.map((ev) => (
@@ -641,7 +633,7 @@ export const BellsAdminPanel: React.FC<BellsAdminPanelProps> = ({
               {previewedGift && (
                 <div className="rounded-xl bg-[#0D1E1E] border-2 border-[#2DD4BF] p-3.5 space-y-1">
                   <p className="text-[10px] font-bold uppercase tracking-wider text-red-300">
-                    {TEST_WATERMARK_TEXT} · READ-ONLY PREVIEW (NOT OPENED)
+                    READ-ONLY PREVIEW (NOT OPENED)
                   </p>
                   <p className="font-serif-display text-lg text-[#F7E5A8] font-bold">
                     {previewedGift.title}

@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  AlertTriangle,
   CheckCircle2,
   QrCode,
   ShieldAlert,
@@ -19,7 +18,6 @@ import {
   redeemQrCode,
   type LeaderboardEntry,
 } from '../bells/bellsFirebaseService';
-import { ADMIN_TEST_CREDITS_BADGE } from '../config/testBuild';
 import { isAdminSessionActive } from '../utils/adminPin';
 import { AdminPinPad } from './AdminPinPad';
 
@@ -309,12 +307,6 @@ export const RedeemPenModal: React.FC<{
         className="w-full max-w-md rounded-2xl bg-[#100D12] border border-[#2DD4BF]/50 overflow-hidden shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        {isAdminSessionActive() && (
-          <div className="bg-red-600 text-white px-3 py-1.5 text-[10px] font-bold text-center flex items-center justify-center gap-1.5">
-            <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-            <span>{ADMIN_TEST_CREDITS_BADGE}</span>
-          </div>
-        )}
         <div className="flex items-center justify-between px-5 py-3.5 bg-[#09181A] border-b border-[#2DD4BF]/30">
           <h3 className="font-serif-display text-xl text-[#F7E5A8] font-bold flex items-center gap-2">
             <QrCode className="w-5 h-5 text-[#5EEAD4]" />

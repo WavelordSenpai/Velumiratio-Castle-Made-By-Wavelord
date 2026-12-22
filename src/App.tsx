@@ -48,6 +48,7 @@ import { FloatingBuddy } from './components/FloatingBuddy';
 import { AdminPinPad } from './components/AdminPinPad';
 import { isAdminSessionActive, logoutAdminSession, setAdminSessionActive } from './utils/adminPin';
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
+import { PwaUpdateBanner } from './components/PwaUpdateBanner';
 
 // Lazy-load heavy 3D, PDF, and secondary modal modules so initial preview & Home load fast
 const VirtualDen3D = lazy(() =>
@@ -710,15 +711,15 @@ export default function App() {
         </div>
       ) : (
         <>
-          {/* Compact bar whenever Admin is unlocked (no PIN digits or hints) */}
+          {/* Single global Admin indicator shown ONLY when Admin is unlocked */}
           {isAdmin && (
-            <div className="bg-[#2B0E17] text-[#F7E5A8] px-3 py-1.5 text-[10px] sm:text-[11px] font-bold tracking-wide flex flex-wrap items-center justify-center gap-2 border-b border-[#D4AF37]/40">
+            <div className="bg-[#2B0E17] text-[#F7E5A8] px-3 py-1.5 text-[10px] sm:text-[11px] font-bold tracking-[0.18em] flex flex-wrap items-center justify-center gap-2 border-b border-[#D4AF37]/40">
               <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-[#F59EA7]" />
-              <span>Admin Unlocked</span>
+              <span>ADMIN</span>
               <button
                 type="button"
                 onClick={handleLockAdmin}
-                className="px-2 py-0.5 rounded bg-black/35 border border-white/40 text-[10px] text-white hover:bg-black/55"
+                className="px-2 py-0.5 rounded bg-black/35 border border-white/40 text-[10px] tracking-normal font-semibold text-white hover:bg-black/55"
               >
                 Lock Admin
               </button>
@@ -1801,6 +1802,7 @@ export default function App() {
           </div>
         </div>
       )}
+      <PwaUpdateBanner />
     </div>
   );
 }

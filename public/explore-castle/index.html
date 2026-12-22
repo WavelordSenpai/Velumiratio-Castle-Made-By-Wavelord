@@ -21,20 +21,22 @@
   .pop{position:fixed;right:20px;top:62px;font-size:22px;font-weight:bold;color:#ffd34d;text-shadow:0 2px 8px rgba(0,0,0,0.8);pointer-events:none;z-index:40;animation:popUp 1.05s ease-out forwards}
   @keyframes popUp{0%{transform:translateY(0) scale(0.9);opacity:1}100%{transform:translateY(-38px) scale(1.1);opacity:0}}
 
-  /* Top-left collapsible quest card */
-  #qWrap{left:8px;top:8px;z-index:20;max-width:min(250px,62vw)}
-  #qHead{display:flex;align-items:center;justify-content:space-between;gap:8px;cursor:pointer;font-weight:bold;color:#ffd97a;font-size:12px}
-  #q{margin-top:6px;font-size:11.5px;line-height:1.45;max-height:46vh;overflow-y:auto}
+  /* Top-left collapsible quest card (default collapsed pill on phone, max 40vw open) */
+  #qWrap{left:8px;top:8px;z-index:20;max-width:min(220px,40vw);padding:5px 8px}
+  #qHead{display:flex;align-items:center;justify-content:space-between;gap:5px;cursor:pointer;font-weight:bold;color:#ffd97a;font-size:11px;white-space:nowrap}
+  #q{margin-top:5px;font-size:10.5px;line-height:1.4;max-height:38vh;overflow-y:auto}
   #qWrap.min #q{display:none}
-  .qsub{margin-top:5px;padding-top:5px;border-top:1px solid rgba(217,169,60,0.28);color:#8be9de;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase}
+  .qsub{margin-top:5px;padding-top:5px;border-top:1px solid rgba(217,169,60,0.28);color:#8be9de;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase}
 
   /* Top-right compact coin + utility row */
-  #topR{position:fixed;right:8px;top:8px;z-index:20;display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end;max-width:52vw}
-  #coins{font-size:15px;font-weight:bold;color:#ffd97a;padding:6px 10px}
-  #fpsChip{font-size:10.5px;color:#8be9de;padding:6px 8px;font-family:monospace}
+  #topR{position:fixed;right:8px;top:8px;z-index:20;display:flex;align-items:center;gap:4px;flex-wrap:wrap;justify-content:flex-end;max-width:56vw}
+  #coins{font-size:13px;font-weight:bold;color:#ffd97a;padding:5px 8px}
+  #fpsChip{font-size:10px;color:#8be9de;padding:5px 7px;font-family:monospace}
 
-  /* Center story / dialogue toast */
-  #msg{left:50%;top:18%;transform:translateX(-50%);max-width:min(440px,86vw);text-align:center;z-index:30;font-size:13px;line-height:1.45;border-color:#ffd770;background:rgba(16,28,34,0.94)}
+  /* Story / dialogue bar ABOVE bottom dock with X close button */
+  #msg{left:50%;bottom:118px;top:auto;transform:translateX(-50%);max-width:min(420px,90vw);display:flex;align-items:center;gap:8px;text-align:left;z-index:30;font-size:12px;line-height:1.38;border-color:#ffd770;background:rgba(16,28,34,0.92);padding:7px 9px 7px 11px}
+  #msg[hidden]{display:none !important}
+  #msgClose{background:transparent;border:none;color:#ffd97a;font-size:15px;line-height:1;padding:2px 5px;cursor:pointer;flex-shrink:0}
   #storyCard{left:50%;top:50%;transform:translate(-50%,-50%);width:min(420px,90vw);z-index:45;background:#f4e6c7;color:#2b1e10;border:2px solid #b5842a;border-radius:14px;padding:18px 20px;box-shadow:0 24px 60px rgba(0,0,0,0.65);text-align:center}
   #storyCard h3{margin:0 0 8px;color:#5c3410;font-size:18px}
   #storyCard p{margin:0 0 14px;font-size:13px;line-height:1.55}
@@ -49,26 +51,33 @@
   #loadDebug{max-width:min(360px,86vw);max-height:92px;overflow-y:auto;font-family:monospace;font-size:10px;line-height:1.35;color:#9cc7c2;text-align:left;background:rgba(6,16,20,0.55);border:1px solid rgba(217,169,60,0.22);border-radius:8px;padding:6px 8px;white-space:pre-wrap}
   @keyframes sp{to{transform:rotate(360deg)}}
 
-  /* Joystick */
-  #joy{position:fixed;left:12px;bottom:14px;width:98px;height:98px;border-radius:50%;background:rgba(14,34,42,0.62);border:2px solid rgba(217,169,60,0.85);touch-action:none;z-index:20}
-  #nub{position:absolute;left:29px;top:29px;width:40px;height:40px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe7a8,#c48f29);box-shadow:0 2px 8px rgba(0,0,0,0.45);pointer-events:none}
+  /* Joystick — bottom-left alone, fully inside safe viewport */
+  #joy{position:fixed;left:12px;bottom:14px;width:86px;height:86px;border-radius:50%;background:rgba(14,34,42,0.58);border:2px solid rgba(217,169,60,0.85);touch-action:none;z-index:20}
+  #nub{position:absolute;left:24px;top:24px;width:38px;height:38px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#ffe7a8,#c48f29);box-shadow:0 2px 8px rgba(0,0,0,0.45);pointer-events:none}
 
-  /* Compact Bottom Dock */
-  #dockWrap{position:fixed;left:120px;right:8px;bottom:10px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
+  /* Compact Bottom-Right Dock — 2 clean rows, never overlapping joystick */
+  #dockWrap{position:fixed;left:110px;right:8px;bottom:10px;z-index:20;display:flex;flex-direction:column;align-items:flex-end;gap:4px;pointer-events:none}
   #dockWrap>*{pointer-events:auto}
-  #dockRow{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:4px;background:rgba(10,25,31,0.82);border:1px solid rgba(217,169,60,0.45);border-radius:11px;padding:5px}
+  #dockRow{display:grid;grid-template-columns:repeat(6,auto);gap:3px;background:rgba(10,25,31,0.82);border:1px solid rgba(217,169,60,0.45);border-radius:11px;padding:4px;max-width:100%}
+  #dockRow button{padding:5px 7px;font-size:10px}
   #dockWrap.min #dockRow{display:none}
-  #ctxBtn{position:fixed;left:50%;bottom:74px;transform:translateX(-50%);z-index:25;padding:9px 16px;font-size:12.5px;border-radius:999px;box-shadow:0 6px 22px rgba(0,0,0,0.45)}
-  #archScore{position:fixed;left:50%;top:64px;transform:translateX(-50%);z-index:22;font-size:12px;color:#ffd97a}
+  body.hud-hidden #qWrap,body.hud-hidden #topR,body.hud-hidden #ctxBtn,body.hud-hidden #msg,body.hud-hidden #archScore{display:none !important}
+  #ctxBtn{position:fixed;right:10px;bottom:104px;left:auto;transform:none;z-index:25;padding:7px 13px;font-size:11.5px;border-radius:999px;box-shadow:0 6px 22px rgba(0,0,0,0.45)}
+  #archScore{position:fixed;left:50%;top:50px;transform:translateX(-50%);z-index:22;font-size:11.5px;color:#ffd97a;padding:4px 10px}
   #nameBox{left:50%;top:50%;transform:translate(-50%,-50%);width:min(320px,88vw);z-index:50;text-align:center}
   #nameBox input{width:100%;padding:8px 10px;border-radius:8px;border:1px solid #d9a93c;background:#09191f;color:#ffe2a6;font:inherit;margin:8px 0 12px}
 
-  @media (max-width:600px){
-    #joy{width:88px;height:88px;left:10px;bottom:12px}
-    #nub{left:25px;top:25px;width:36px;height:36px}
-    #dockWrap{left:106px;bottom:8px}
-    button{padding:6px 7px;font-size:10.5px}
-    #qWrap{max-width:56vw}
+  @media (max-width:760px){
+    #joy{width:76px;height:76px;left:10px;bottom:14px}
+    #nub{left:21px;top:21px;width:34px;height:34px}
+    #dockWrap{left:96px;right:8px;bottom:10px}
+    #dockRow{grid-template-columns:repeat(6,1fr);gap:2px;padding:3px}
+    #dockRow button{padding:5px 3px;font-size:9px;text-align:center}
+    #ctxBtn{bottom:98px;right:8px;padding:6px 11px;font-size:10.5px}
+    #msg{bottom:136px;max-width:92vw;font-size:11px}
+    #qWrap{max-width:40vw}
+    #qWrap.min{max-width:none}
+    button{padding:5px 6px;font-size:10px}
   }
 </style>
 </head>
@@ -83,7 +92,7 @@
 </div>
 
 <div id="qWrap" class="p">
-  <div id="qHead"><span>⚔ Castle Quests (<span id="qDone">0</span>/<span id="qTot">8</span>)</span><span id="qTog">▾</span></div>
+  <div id="qHead"><span>Quests (<span id="qDone">0</span>/<span id="qTot">8</span>)</span><span id="qTog">▾</span></div>
   <div id="q"></div>
 </div>
 
@@ -94,7 +103,7 @@
   <button id="nameBtn" title="Set avatar name">✎ Name</button>
 </div>
 
-<div id="msg" class="p" hidden></div>
+<div id="msg" class="p" hidden><span id="msgTxt"></span><button id="msgClose" aria-label="Close message">✕</button></div>
 <div id="archScore" class="p" hidden></div>
 
 <div id="storyCard" hidden>
@@ -413,22 +422,22 @@ const stoneBump = makeTex(256, (ctx, s) => {
 }, 4, 4, false);
 
 const grassTex = makeTex(256, (ctx, s) => {
-  ctx.fillStyle = '#3d693f'; ctx.fillRect(0, 0, s, s);
+  ctx.fillStyle = '#569458'; ctx.fillRect(0, 0, s, s);
   for (let i = 0; i < 1600; i++) {
     const x = (i * 61) % s, y = (i * 113) % s;
     const h = 4 + (i % 7);
-    ctx.fillStyle = ['#477a48', '#335935', '#52874c', '#3c663b'][i % 4];
+    ctx.fillStyle = ['#62a661', '#4a854c', '#6fb364', '#528e52'][i % 4];
     ctx.fillRect(x, y, 2, h);
   }
 }, 8, 8, true);
 
 const pathTex = makeTex(256, (ctx, s) => {
-  ctx.fillStyle = '#6c6257'; ctx.fillRect(0, 0, s, s);
+  ctx.fillStyle = '#9e917d'; ctx.fillRect(0, 0, s, s);
   for (let y = 0; y < s; y += 26) {
     const off = ((y / 26) % 2) * 18;
     for (let x = -20; x < s + 20; x += 36) {
-      const v = 142 + ((x * 5 + y * 11) & 27);
-      ctx.fillStyle = `rgb(${v},${v - 11},${v - 24})`;
+      const v = 188 + ((x * 5 + y * 11) & 27);
+      ctx.fillStyle = `rgb(${v},${v - 10},${v - 24})`;
       ctx.beginPath(); ctx.roundRect(x + off + 2, y + 2, 32, 22, 6); ctx.fill();
     }
   }
@@ -730,11 +739,18 @@ for (let i = 0; i < 16; i++) {
 // 6. GAME STATE & SKY PRESETS
 // =========================================================================
 let mode = 'Walk', yaw = Math.PI, pitch = -0.14, mixer, world, hero, heroRig;
-let coins = 0, down = false, open = false, met = false, won = false, bridged = false;
+const EC_COINS_KEY = 'velumiratio_explore_castle_coins_v1';
+let coins = (() => {
+  try {
+    const v = Number(localStorage.getItem(EC_COINS_KEY) || '0');
+    return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+  } catch { return 0; }
+})();
+let down = false, open = false, met = false, won = false, bridged = false;
 let flagAt = -99, fountAt = -99, bellAt = -99, treeAt = -99, sitting = false, paused = false;
 let catFound = false, hideState = 'idle', hideIdx = 0, archHits = 0, archShots = 0, archCD = -99;
 let avatarName = localStorage.getItem('velumiratio_avatar_name') || 'WaveLord';
-let autoCycle = false, cycleT = 0, skyIdx = 0;
+let autoCycle = false, cycleT = 0, skyIdx = 0, currentFps = 60;
 
 const pos = new V(0, 0, -8);
 const joy = { x: 0, y: 0 }, acts = {};
@@ -747,9 +763,9 @@ const clock = new THREE.Clock(), ray = new THREE.Raycaster();
 const interactables = [];
 
 const SKIES = [
-  { name: 'Dusk', top: 0x24425c, mid: 0x628c96, bot: 0xf4ae68, fog: 0x6c7c82, fd: 0.0145, sunC: 0xffc680, sunI: 2.3, hemiS: 0x8ad8d6, hemiG: 0x4b3526, hemiI: 1.25, sunPos: [-22, 16, -12], night: false, stars: 0.25 },
-  { name: 'Night', top: 0x050b1c, mid: 0x0d1c38, bot: 0x1d3454, fog: 0x0e192d, fd: 0.017, sunC: 0x8fb6ff, sunI: 0.72, hemiS: 0x3b5888, hemiG: 0x151822, hemiI: 0.62, sunPos: [20, 24, -16], night: true, stars: 0.95 },
-  { name: 'Day', top: 0x3a89c9, mid: 0x8ad0ec, bot: 0xd9f1f7, fog: 0xaad8e6, fd: 0.010, sunC: 0xfff5e0, sunI: 2.75, hemiS: 0xd0f0ff, hemiG: 0x5c4a32, hemiI: 1.75, sunPos: [-16, 30, 18], night: false, stars: 0.0 },
+  { name: 'Dusk', top: 0x2b506e, mid: 0x76a2ac, bot: 0xf8be7d, fog: 0x7c8f96, fd: 0.0115, sunC: 0xffd292, sunI: 2.55, hemiS: 0xa2eae6, hemiG: 0x6b583e, hemiI: 1.55, sunPos: [-22, 18, -12], night: false, stars: 0.25 },
+  { name: 'Night', top: 0x050b1c, mid: 0x0d1c38, bot: 0x1d3454, fog: 0x0e192d, fd: 0.015, sunC: 0x8fb6ff, sunI: 0.85, hemiS: 0x45669a, hemiG: 0x242836, hemiI: 0.78, sunPos: [20, 24, -16], night: true, stars: 0.95 },
+  { name: 'Day', top: 0x3a89c9, mid: 0x8ad0ec, bot: 0xe3f4f9, fog: 0xb7e0ec, fd: 0.0085, sunC: 0xfff8e8, sunI: 2.9, hemiS: 0xdcf5ff, hemiG: 0x7a6544, hemiI: 1.9, sunPos: [-16, 30, 18], night: false, stars: 0.0 },
 ];
 
 function applySky(i) {
@@ -788,16 +804,20 @@ function applySky(i) {
 // 7. UI & REWARDS HELPERS
 // =========================================================================
 function say(t, s = 2.8) {
-  const m = $('#msg'); m.textContent = t; m.hidden = false;
+  const mt = $('#msgTxt'), m = $('#msg');
+  if (!mt || !m) return;
+  mt.textContent = t; m.hidden = false;
   clearTimeout(say.t); say.t = setTimeout(() => { m.hidden = true; }, s * 1000);
 }
 function pay(n) {
   coins += n;
+  try { localStorage.setItem(EC_COINS_KEY, String(coins)); } catch {}
   const p = document.createElement('div');
   p.className = 'pop'; p.textContent = '+' + n;
   document.body.append(p); setTimeout(() => p.remove(), 1050);
   $('#coins').textContent = '🪙 ' + coins;
   window.GroundsCoins = coins;
+  try { parent.postMessage({ type: 'ec-coins', coins }, '*'); } catch {}
   dispatchEvent(new CustomEvent('grounds:coins', { detail: coins }));
   audio.chime(660, 0.4);
 }
@@ -852,14 +872,14 @@ function updateQuestsUI() {
 function makeNameSprite(text) {
   const c = document.createElement('canvas'); c.width = 256; c.height = 64;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = 'rgba(11,28,34,0.84)';
+  ctx.fillStyle = 'rgba(11,28,34,0.72)';
   ctx.beginPath(); ctx.roundRect(14, 10, 228, 44, 16); ctx.fill();
-  ctx.strokeStyle = '#d9a93c'; ctx.lineWidth = 3; ctx.stroke();
-  ctx.fillStyle = '#ffe5a8'; ctx.font = 'bold 26px Georgia, serif'; ctx.textAlign = 'center';
-  ctx.fillText(text.slice(0, 14), 128, 41);
+  ctx.strokeStyle = '#d9a93c'; ctx.lineWidth = 2.5; ctx.stroke();
+  ctx.fillStyle = '#ffe5a8'; ctx.font = 'bold 24px Georgia, serif'; ctx.textAlign = 'center';
+  ctx.fillText(text.slice(0, 14), 128, 40);
   const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace;
-  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, depthWrite: false }));
-  sp.scale.set(1.18, 0.30, 1); sp.position.set(0, 1.40, 0);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, transparent: true, opacity: 0.5, depthWrite: false }));
+  sp.scale.set(0.82, 0.21, 1); sp.position.set(0, 1.56, 0);
   return sp;
 }
 
@@ -1052,11 +1072,11 @@ function animateRig(rig, dt, t, moving, targetPos) {
       if (d < 5.5) obj.rotation.y += diff * Math.min(1, dt * 3.2);
       dxEye = Math.max(-0.008, Math.min(0.008, diff * 0.012));
       dyEye = Math.max(-0.006, Math.min(0.006, (_v1.y - 0.1) * 0.01));
-      // Wave enthusiastically when player greets close by
-      const wantWave = d < 5.0 && !rig.isGuard;
-      rig.waveAmt += ((wantWave ? 1 : 0) - rig.waveAmt) * Math.min(1, dt * 5);
+      // Smooth gentle wave (1 wave every 3s), disabled automatically when FPS < 28
+      const wantWave = d < 5.0 && !rig.isGuard && currentFps >= 28;
+      rig.waveAmt += ((wantWave ? 1 : 0) - rig.waveAmt) * Math.min(1, dt * 2.5);
     } else {
-      rig.waveAmt *= Math.max(0, 1 - dt * 4);
+      rig.waveAmt *= Math.max(0, 1 - dt * 2.5);
     }
   }
   pupils.forEach((p, idx) => {
@@ -1065,7 +1085,7 @@ function animateRig(rig, dt, t, moving, targetPos) {
     p.position.y = 0.022 + dyEye;
   });
 
-  // Attached arm kinematics (walk swing / idle sway / friendly wave)
+  // Attached arm kinematics (walk swing / idle breathing sway / smooth 1-per-3s wave)
   arms.forEach(a => {
     if (moving) {
       const swing = Math.sin(t * 9.5 + (a.side < 0 ? 0 : Math.PI));
@@ -1073,11 +1093,13 @@ function animateRig(rig, dt, t, moving, targetPos) {
       a.sh.rotation.z = a.side * 0.08;
       a.elbow.rotation.x = -Math.max(0.18, 0.42 - swing * 0.25);
       a.elbow.rotation.z = 0;
-    } else if (a.side === 1 && rig.waveAmt > 0.02) {
-      a.sh.rotation.x = -0.35 * rig.waveAmt;
-      a.sh.rotation.z = (0.08 + 2.15 * rig.waveAmt);
-      a.elbow.rotation.x = -0.25;
-      a.elbow.rotation.z = Math.sin(t * 9.0) * 0.45 * rig.waveAmt;
+    } else if (a.side === 1 && rig.waveAmt > 0.02 && currentFps >= 28) {
+      // One calm wave cycle per 3.0 seconds
+      const waveOsc = Math.sin(((t + rig.phase) * (Math.PI * 2)) / 3.0);
+      a.sh.rotation.x = -0.22 * rig.waveAmt;
+      a.sh.rotation.z = 0.10 + 1.65 * rig.waveAmt;
+      a.elbow.rotation.x = -0.35 * rig.waveAmt;
+      a.elbow.rotation.z = waveOsc * 0.28 * rig.waveAmt;
     } else if (rig.isGuard && a.side === 1) {
       // Guard holds halberd upright firmly
       a.sh.rotation.x = -0.32; a.sh.rotation.z = 0.08;
@@ -1414,11 +1436,11 @@ function fireArrow() {
     if (hit) {
       archHits++;
       $('#archScore').hidden = false;
-      $('#archScore').textContent = `🏹 Archery: ${archHits}/${archShots} hits`;
+      $('#archScore').textContent = `🏹 ${archHits}/${archShots} hits`;
       if (archHits <= 3) pay(10);
-      say(archHits === 3 ? 'Bullseye master! Archery quest done! +10' : `Bullseye! (${archHits}/3) +10`);
+      if (archHits === 3) say('Archery quest complete! +10', 3.5);
       updateQuestsUI();
-    } else say('Close shot! Tap the target again.');
+    }
   }, 420);
 }
 
@@ -1595,10 +1617,20 @@ $('#sky').onclick = () => { audio.unlock(); autoCycle = false; $('#dayAuto').cla
 $('#dayAuto').onclick = () => { audio.unlock(); autoCycle = !autoCycle; $('#dayAuto').classList.toggle('active', autoCycle); say(autoCycle ? 'Day cycle ON' : 'Day cycle paused'); };
 $('#sndBtn').onclick = () => { const m = audio.toggleMute(); $('#sndBtn').textContent = m ? '🔇' : '🔊'; };
 $('#qHead').onclick = () => { const w = $('#qWrap'); w.classList.toggle('min'); $('#qTog').textContent = w.classList.contains('min') ? '▸' : '▾'; };
-$('#dockTog').onclick = () => { const w = $('#dockWrap'); w.classList.toggle('min'); $('#dockTog').textContent = w.classList.contains('min') ? '▴ Controls' : '▾ Hide Bar'; };
+$('#dockTog').onclick = () => {
+  const w = $('#dockWrap');
+  const hidden = w.classList.toggle('min');
+  document.body.classList.toggle('hud-hidden', hidden);
+  $('#dockTog').textContent = hidden ? '▴ Show Bar' : '▾ Hide Bar';
+};
+$('#msgClose').onclick = () => { $('#msg').hidden = true; clearTimeout(say.t); };
 $('#storyClose').onclick = () => { $('#storyCard').hidden = true; };
 $('#actBtn').onclick = () => { audio.unlock(); const a = getNearbyAction(); if (a) a.fn(); else say('Walk near the bell, fountain, bench, lantern, scroll, or guard.'); };
 $('#ctxBtn').onclick = () => { audio.unlock(); const a = getNearbyAction(); if (a) a.fn(); };
+// Hydrate persisted coin balance & collapse quest pill by default on phone
+$('#coins').textContent = '🪙 ' + coins;
+window.GroundsCoins = coins;
+if (isPhone) { $('#qWrap').classList.add('min'); $('#qTog').textContent = '▸'; }
 
 $('#qualBtn').onclick = () => {
   qualityMode = qualityMode === 'auto' ? 'high' : qualityMode === 'high' ? 'low' : 'auto';
@@ -2020,6 +2052,10 @@ new GLTFLoader().parse(glbBytes.buffer, '', g => {
         const ch = world.getObjectByName('Character_' + id);
         if (!ch) return;
         const isG = id === 'Guard';
+        // Keep characters cleanly outside walls so hands never clip during waves
+        if (ch.position.z < -12.6) ch.position.z = -12.6;
+        if (ch.position.x < -10.5) ch.position.x = -10.5;
+        if (ch.position.x > 10.5) ch.position.x = 10.5;
         const rig = upgradeCharacter(ch, { isGuard: isG, isHider: id === '2' });
         charRigs.push(rig);
         if (isG) guardRig = rig;
@@ -2103,13 +2139,13 @@ function frame() {
   const t = clock.elapsedTime;
   mixer?.update(dt);
 
-  // Rolling FPS guard: auto-lower shadows/DPR if dropping below 28 FPS on High/Auto
-  if (!isSoftwareGl && !effectiveLow && qualityMode === 'auto') {
-    fpsFrames++; fpsElapsed += dt;
-    if (fpsElapsed >= 2.0) {
-      const fps = fpsFrames / fpsElapsed;
-      fpsFrames = 0; fpsElapsed = 0;
-      if (fps < 28) {
+  // Rolling FPS guard: disable NPC waves below 28 FPS & auto-lower shadows/DPR on Auto
+  fpsFrames++; fpsElapsed += dt;
+  if (fpsElapsed >= 2.0) {
+    currentFps = fpsFrames / fpsElapsed;
+    fpsFrames = 0; fpsElapsed = 0;
+    if (!isSoftwareGl && !effectiveLow && qualityMode === 'auto') {
+      if (currentFps < 28) {
         lowWindows++;
         if (lowWindows >= 2) {
           effectiveLow = true; applyQualitySettings();

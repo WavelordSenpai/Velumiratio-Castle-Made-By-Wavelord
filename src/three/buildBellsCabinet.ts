@@ -236,8 +236,8 @@ export function buildBellsCabinet(initialConfig: MachineConfig): BellsCabinetAss
     return t;
   };
 
-  // Position flush against right wall, facing straight into room (-X) with clear play space in front
-  group.position.set(4.96, 0, 3.60);
+  // Position flush against right wall, facing straight into room (-X) with clear >=1m play space in front
+  group.position.set(4.96, 0, 2.55);
   group.rotation.y = -Math.PI / 2;
 
   const stoneTex = trackTex(createCastleStoneTexture());

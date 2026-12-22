@@ -126,11 +126,11 @@ const CAMERA_PRESETS: Record<
   bookshelf: { pos: [0, 2.02, -2.35], look: [0, 2.02, -4.65] },
   desk: { pos: [1.65, 1.82, 1.85], look: [3.55, 0.88, 0.55] },
   gramophone: { pos: [-1.55, 1.88, -1.35], look: [-3.55, 1.18, -3.35] },
-  piano: { pos: [-1.75, 1.82, 1.25], look: [-3.45, 0.98, 2.45] },
+  piano: { pos: [2.05, 1.78, 3.65], look: [4.32, 0.96, 4.24] },
   statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
   window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
-  guestbook: { pos: [1.92, 1.85, 3.05], look: [1.92, 1.05, 4.55] },
-  bells: { pos: [2.65, 1.72, 3.60], look: [4.96, 1.48, 3.60] },
+  guestbook: { pos: [1.80, 1.85, 3.05], look: [1.80, 1.05, 4.60] },
+  bells: { pos: [2.65, 1.72, 2.55], look: [4.96, 1.48, 2.55] },
 };
 
 const OBSTACLES_XZ = [
@@ -142,18 +142,18 @@ const OBSTACLES_XZ = [
   { minX: 3.0, maxX: 4.72, minZ: -3.48, maxZ: -0.75, maxY: 1.55 },
   // Gramophone corner table (back-left, untouched)
   { minX: -4.62, maxX: -2.75, minZ: -4.42, maxZ: -2.6, maxY: 1.85 },
-  // Grand Piano (front-left, untouched)
-  { minX: -4.65, maxX: -2.35, minZ: 1.45, maxZ: 3.55, maxY: 1.75 },
+  // Grand Piano (front-right wall facing -X, clear of Rum Bar & Bells)
+  { minX: 2.55, maxX: 5.34, minZ: 3.48, maxZ: 5.02, maxY: 1.75 },
   // Roman Violin Statue + Pedestal (next to Bookshelf, untouched)
   { minX: 2.55, maxX: 3.82, minZ: -4.98, maxZ: -3.78, maxY: 2.65 },
   // Guestbook Pedestal (front-right beside door, clear of middle walkway)
-  { minX: 1.48, maxX: 2.36, minZ: 4.14, maxZ: 4.96, maxY: 1.55 },
+  { minX: 1.36, maxX: 2.24, minZ: 4.18, maxZ: 5.00, maxY: 1.55 },
   // Cigar Lounge Coffee Table + Humidor (untouched)
   { minX: 2.08, maxX: 2.84, minZ: -2.9, maxZ: -1.34, maxY: 0.95 },
-  // Castle Rum Section / Mini Bar + stools (flush against left wall, facing +X)
+  // Castle Rum Section / Mini Bar + stools (flush against left wall, facing +X, unobstructed)
   { minX: -5.36, maxX: -4.22, minZ: 3.48, maxZ: 5.12, maxY: 1.95 },
-  // Bells of Velumiratio upright cabinet (flush against right wall, facing -X)
-  { minX: 4.54, maxX: 5.34, minZ: 3.08, maxZ: 4.12, maxY: 2.45 },
+  // Bells of Velumiratio upright cabinet (flush against right wall, facing -X, clear >=1m play space)
+  { minX: 4.54, maxX: 5.34, minZ: 2.03, maxZ: 3.07, maxY: 2.45 },
 ];
 
 interface AtmospherePalette {
@@ -2430,12 +2430,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     deskGroup.add(deskHit);
     scene.add(deskGroup);
 
-    // FRONT-LEFT CORNER (OPPOSITE GRAMOPHONE, NEAR WINDOW): PLAYABLE 88-KEY BLACK GRAND PIANO
+    // RIGHT WALL (FRONT-RIGHT CORNER, AWAY FROM RUM BAR): PLAYABLE 88-KEY BLACK GRAND PIANO
     const pianoStatueAniso = Math.min(renderer.capabilities.getMaxAnisotropy?.() || 4, 8);
-    makeContactShadow(2.4, 2.8, -3.45, 0.008, 2.45);
+    makeContactShadow(2.8, 2.0, 4.32, 0.008, 4.24);
     const pianoAsm = buildGrandPianoMesh(pianoStatueAniso);
-    pianoAsm.group.position.set(-3.45, 0, 2.45);
-    pianoAsm.group.rotation.y = 2.35;
+    pianoAsm.group.position.set(4.32, 0, 4.24);
+    pianoAsm.group.rotation.y = Math.PI / 2; // Keyboard & bench face -X into the room
     clickables.push(pianoAsm.hitMesh);
     scene.add(pianoAsm.group);
 
@@ -2487,10 +2487,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       mclaren: universalCarAudioEngine.getSnapshot().cars.mclaren.talkPulseId,
     };
 
-    // ANCIENT TOME GUESTBOOK STAND (tucked beside front-right wall, clear of middle walkway)
-    makeContactShadow(0.92, 0.82, 1.92, 0.008, 4.55);
+    // ANCIENT TOME GUESTBOOK STAND (tucked beside front-right door trim, clear of walkway & piano)
+    makeContactShadow(0.92, 0.82, 1.80, 0.008, 4.60);
     const guestbookAsm = buildGuestbookStand();
-    guestbookAsm.group.position.set(1.92, 0, 4.55);
+    guestbookAsm.group.position.set(1.80, 0, 4.60);
     guestbookAsm.group.rotation.y = Math.PI;
     clickables.push(guestbookAsm.hitMesh);
     clickables.push(doorPanel, groundsPlaque);
@@ -2506,8 +2506,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     scene.add(cigarLoungeAsm.miniBarGroup);
     cigarLoungeRef.current = cigarLoungeAsm;
 
-    // BELLS OF VELUMIRATIO 3D CABINET (flush against right wall facing -X, dedicated spotlight)
-    makeContactShadow(0.86, 1.12, 4.96, 0.008, 3.60);
+    // BELLS OF VELUMIRATIO 3D CABINET (flush against right wall facing -X, dedicated spotlight, clear front)
+    makeContactShadow(0.86, 1.12, 4.96, 0.008, 2.55);
     const bellsAsm = buildBellsCabinet(loadLocalConfig());
     bellsAsm.setDarkGothic(themeRef.current === 'dark-gothic');
     clickables.push(bellsAsm.hitMesh);
@@ -2515,8 +2515,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     bellsCabinetRef.current = bellsAsm;
 
     const bellsSpot = new THREE.SpotLight(0xffe7b3, 12, 9.5, Math.PI / 5.2, 0.55, 1.4);
-    bellsSpot.position.set(3.35, 4.25, 3.60);
-    bellsSpot.target.position.set(4.96, 1.48, 3.60);
+    bellsSpot.position.set(3.35, 4.25, 2.55);
+    bellsSpot.target.position.set(4.96, 1.48, 2.55);
     scene.add(bellsSpot, bellsSpot.target);
 
     // SEASONAL GIFT TREE(S) — Zone 1: Back-left corner by window, compact footprint, clear of walkway
@@ -2543,11 +2543,11 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           scale: items.length > 1 ? 0.58 : 0.66,
           compact: true,
         });
-        // Back-left corner beside window — out of walkway, clear of Gramophone, Piano, Bar, Bells & Table
-        if (items.length === 1 || item.event.type === 'christmas') {
+        // Christmas = Back-left corner by window; Birthday = Back-right corner (>9m apart, never overlapping or in middle)
+        if (item.event.type === 'christmas') {
           asm.group.position.set(-4.55, 0, -1.85);
         } else {
-          asm.group.position.set(-3.55, 0, -1.92);
+          asm.group.position.set(4.55, 0, -4.35);
         }
         asm.hitMesh.userData = { action: 'seasonal-tree', eventId: item.event.id };
         seasonalGroup.add(asm.group);

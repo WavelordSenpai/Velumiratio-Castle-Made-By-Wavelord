@@ -710,6 +710,12 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                     {snapshot.isCapacitor ? 'Native' : 'Web'}
                   </p>
                 </div>
+                <div className="bg-[#161310] border border-white/10 rounded-xl p-3">
+                  <p className="text-[#9E9484]">Firebase</p>
+                  <p className="font-mono-tabular text-[#EBD078] mt-0.5">
+                    Configured: {import.meta.env.VITE_FIREBASE_PROJECT_ID ? 'Yes' : 'No'}
+                  </p>
+                </div>
               </div>
 
               <div className="bg-[#161310] border border-white/10 rounded-xl p-3 text-xs space-y-1">

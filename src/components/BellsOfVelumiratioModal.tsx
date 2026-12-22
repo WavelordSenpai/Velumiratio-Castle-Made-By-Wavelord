@@ -1,6 +1,5 @@
 import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
-  AlertTriangle,
   HelpCircle,
   Minus,
   Plus,
@@ -49,8 +48,6 @@ import {
 } from '../bells/bellsFirebaseService';
 import { auth } from '../firebase/client';
 import {
-  ADMIN_TEST_CREDITS_BADGE,
-  TEST_WATERMARK_TEXT,
   type BellsTestMode,
   type SandboxAdminLog,
   type SandboxSpinLog,
@@ -255,7 +252,7 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
       if (grandWonNow) {
         triggerGrandCelebration(
           Math.round(cfgAfterPool.grandPoolSeed * 0.5),
-          `${TEST_WATERMARK_TEXT} — Pool / Stock / Leaderboard Untouched`
+          `${'Sandbox Preview'} — Pool / Stock / Leaderboard Untouched`
         );
       }
       return;
@@ -533,14 +530,6 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
         <div className="absolute inset-y-0 left-0 w-1 bg-gradient-to-b from-[#2DD4BF] via-[#7C3AED] to-[#D4AF37]" />
         <div className="absolute inset-y-0 right-0 w-1 bg-gradient-to-b from-[#2DD4BF] via-[#7C3AED] to-[#D4AF37]" />
 
-        {/* Bright badge whenever Admin Test Mode (Infinite Credits) is active */}
-        {isInfiniteAdminMode && (
-          <div className="bg-red-600 text-white px-4 py-2 text-center text-[11px] font-bold tracking-wide flex items-center justify-center gap-2 border-b border-red-300/70">
-            <AlertTriangle className="w-4 h-4 shrink-0" />
-            <span>{ADMIN_TEST_CREDITS_BADGE}</span>
-          </div>
-        )}
-
         {/* Header */}
         <div className="flex items-center justify-between gap-2 px-4 py-2.5 bg-[#091517] border-b border-[#D4AF37]/30">
           <div className="min-w-0">
@@ -669,13 +658,6 @@ export const BellsOfVelumiratioModal: React.FC<BellsOfVelumiratioModalProps> = (
               background: 'linear-gradient(180deg, #F3E5C5 0%, #E7D2A4 50%, #D9BE89 100%)',
             }}
           >
-            {isInfiniteAdminMode && (
-              <div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center">
-                <span className="rotate-[-12deg] px-4 py-1.5 rounded-lg bg-red-700/20 border-2 border-red-600/35 text-red-900/55 font-mono text-sm sm:text-lg font-black tracking-[0.22em]">
-                  {TEST_WATERMARK_TEXT}
-                </span>
-              </div>
-            )}
             <div
               className="grid grid-cols-5 gap-1.5 sm:gap-2"
               style={{ gridTemplateRows: `repeat(${displayRows}, minmax(0, 1fr))` }}

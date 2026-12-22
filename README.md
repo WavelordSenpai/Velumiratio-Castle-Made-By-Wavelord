@@ -67,3 +67,22 @@ In browser preview, payment links save to `localStorage` (`velumiratio_payment_l
 2. Add keys prefixed with `VITE_` for each recipient (e.g., `VITE_AVINASH_WIPAY_URL`, `VITE_AVINASH_PAYWISE_URL`, `VITE_AVINASH_PAYPAL_URL`, `VITE_WAVELORD_PAYPAL_URL`, `VITE_WAVELORD_BUYMEACOFFEE_URL`, etc.) or load them in `src/data/catalog.ts` inside `DEFAULT_PAYMENT_PROFILES` via `import.meta.env.VITE_*`.
 3. Trigger a fresh **Netlify Deploy** so those public payment URLs are baked into the build. Never store card numbers or private API secrets in `VITE_` variables.
 
+---
+
+## PROBLEMS + SOLUTIONS - DO NOT REPEAT
+
+1. **Secrets Scan false positive on `ADMIN_ONLY` in PDF/vendor files**
+   - *Cause:* Netlify Secrets Scanner matched strings inside `public/assets/aistudio/*.pdf` and `public/explore-castle/vendor/three.core.js`.
+   - *Solution:* Rotate `ADMIN_ONLY` to a long random 20+ character value (never store in code/chat/docs) and keep `SECRETS_SCAN_OMIT_PATHS = "public/assets/aistudio/*,public/explore-castle/vendor/*"` in `netlify.toml`.
+
+2. **Hardcoded `VITE_FIREBASE_PROJECT_ID` in `DebugAndReportModal.tsx`**
+   - *Cause:* Putting a literal Firebase project ID inside client source triggers Netlify Secrets Scan and leaks config.
+   - *Solution:* Always read `import.meta.env.VITE_FIREBASE_*` only, list public Firebase env names in `SECRETS_SCAN_OMIT_KEYS` in `netlify.toml`, and show only `Configured: Yes / No` in the Debug tab.
+
+3. **Old app version shown on phone after Netlify deploy**
+   - *Cause:* Cached `index.html` and stale PWA Service Worker kept serving the previous build.
+   - *Solution:* Bump SW `cacheId` every build (`vite.config.ts`), use `registerType: 'prompt'` with the `"New version available — Tap to Update"` banner (`PwaUpdateBanner.tsx`), serve `/`, `/index.html`, and `/sw.js` with `Cache-Control: no-cache, no-store, must-revalidate` (`netlify.toml`), and verify deploys on phone with `?v=N`.
+
+4. **Explore Castle init timeout / seasonal sync blocking**
+   - *Cause:* Waiting on live seasonal config or external CDN assets stalled iframe startup past the timeout.
+   - *Solution:* Load vendored local Three.js immediately with the default Christmas season, apply live season via `postMessage` after `ec-ready`, skip failed assets into Low Quality mode, and provide Retry + Low Quality fallback.
