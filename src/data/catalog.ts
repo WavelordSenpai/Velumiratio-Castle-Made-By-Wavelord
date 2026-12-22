@@ -1,9 +1,7 @@
 import type { LibraryBook, PenModel } from '../types';
 
-export const ADMIN_EMAILS = [
-  'thewavelord33@gmail.com',
-  'avinashoreo78@gmail.com',
-] as const;
+const envContact = (import.meta.env?.VITE_CONTACT_EMAIL as string | undefined)?.trim();
+export const ADMIN_EMAILS: readonly string[] = envContact ? [envContact] : [];
 
 export const STUDIO_BRAND = {
   appName: "Velumiratio's Castle",

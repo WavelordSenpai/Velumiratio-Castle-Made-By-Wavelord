@@ -184,7 +184,7 @@ flowchart TB
 > [!warning] Hard Security & Identity Invariants
 > 1. **Server-Side Keys Only**: `GEMINI_API_KEY` must NEVER exist in `VITE_*` variables or client bundles. All Gemini calls proxy through `server.ts` (`/api/gemini/*`) or `netlify/functions/gemini.js` with `'User-Agent': 'aistudio-build'`.
 > 2. **Strict Brand Separation**: The studio brand is **Velumiratio Pen Studio (`@velumiratio`)** under **WaveLord**, inside **Velumiratio's Castle**. **Ombre Claire** (`$1,850 TTD`) is strictly the flagship pen model — never swap it in as the brand name.
-> 3. **Authorized Admins**: `thewavelord33@gmail.com` & `avinashoreo78@gmail.com` gate shop publishing and payment link configuration.
+> 3. **Authorized Admins**: Strictly 2 server-side Firebase UIDs carrying Custom Claim `admin: true` (Phone Auth / Passkey only, no Gmail/email auth).
 > 4. **Error Log Redaction**: `errorLogger.ts` strips `/AIza[0-9A-Za-z_-]{10,}/g` before storing browser logs.
 
 ---

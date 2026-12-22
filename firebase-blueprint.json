@@ -1,0 +1,199 @@
+{
+  "entities": {
+    "BellsConfig": {
+      "title": "BellsConfig",
+      "description": "Shared Bells of Velumiratio machine tuning presets, live promotional pools, prize stock, and last winner ticker.",
+      "type": "object",
+      "properties": {
+        "preset": { "type": "string", "enum": ["normal", "festival", "tight", "custom"] },
+        "modeLabel": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "targetRtpDemo": { "type": "number" },
+        "targetRtpBuyer": { "type": "number" },
+        "triggerOdds": { "type": "number" },
+        "bellP": { "type": "number" },
+        "finalCellP": { "type": "number" },
+        "grandPoolSeed": { "type": "number" },
+        "majorPoolSeed": { "type": "number" },
+        "grandPool": { "type": "number" },
+        "majorPool": { "type": "number" },
+        "prizeStock": { "type": "number" },
+        "maxPrizesPerMonth": { "type": "number" },
+        "baseGrandChance": { "type": "number" },
+        "activeBuyers7d": { "type": "number" },
+        "lastWinnerName": { "type": "string", "maxLength": 40 },
+        "lastWinnerPrize": { "type": "string", "maxLength": 80 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 120 }
+      },
+      "required": [
+        "preset",
+        "modeLabel",
+        "targetRtpDemo",
+        "targetRtpBuyer",
+        "triggerOdds",
+        "bellP",
+        "finalCellP",
+        "grandPoolSeed",
+        "majorPoolSeed",
+        "grandPool",
+        "majorPool",
+        "prizeStock",
+        "maxPrizesPerMonth",
+        "baseGrandChance",
+        "activeBuyers7d",
+        "lastWinnerName",
+        "lastWinnerPrize",
+        "updatedAt",
+        "updatedBy"
+      ]
+    },
+    "BellsPlayer": {
+      "title": "BellsPlayer",
+      "description": "Private player wallet and daily claim state for Bells of Velumiratio.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 28 },
+        "demoCredits": { "type": "number" },
+        "lastDailyClaimDay": { "type": "string", "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$", "maxLength": 10 },
+        "buyerCredits": { "type": "number" },
+        "totalWon": { "type": "number" },
+        "bestWin": { "type": "number" },
+        "ageConfirmed18": { "type": "boolean" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "demoCredits",
+        "lastDailyClaimDay",
+        "buyerCredits",
+        "totalWon",
+        "bestWin",
+        "ageConfirmed18",
+        "updatedAt"
+      ]
+    },
+    "BellsLeaderboardEntry": {
+      "title": "BellsLeaderboardEntry",
+      "description": "Public top-10 Bells of Velumiratio leaderboard entry.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 28 },
+        "mode": { "type": "string", "enum": ["demo", "buyer"] },
+        "score": { "type": "number" },
+        "bestWin": { "type": "number" },
+        "grandWins": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "displayName", "mode", "score", "bestWin", "grandWins", "updatedAt"]
+    },
+    "BellsSpinLog": {
+      "title": "BellsSpinLog",
+      "description": "Immutable spin audit record for Bells of Velumiratio.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "displayName": { "type": "string", "maxLength": 28 },
+        "mode": { "type": "string", "enum": ["demo", "buyer"] },
+        "bet": { "type": "number" },
+        "boostOn": { "type": "boolean" },
+        "cost": { "type": "number" },
+        "payout": { "type": "number" },
+        "triggeredBonus": { "type": "boolean" },
+        "bellResult": { "type": "string", "maxLength": 32 },
+        "poolBefore": { "type": "number" },
+        "poolAfter": { "type": "number" },
+        "preset": { "type": "string", "enum": ["normal", "festival", "tight", "custom"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "displayName",
+        "mode",
+        "bet",
+        "boostOn",
+        "cost",
+        "payout",
+        "triggeredBonus",
+        "bellResult",
+        "poolBefore",
+        "poolAfter",
+        "preset",
+        "createdAt"
+      ]
+    },
+    "BellsQrCode": {
+      "title": "BellsQrCode",
+      "description": "One-time pen buyer QR redemption code.",
+      "type": "object",
+      "properties": {
+        "code": { "type": "string", "pattern": "^[A-Z0-9\\-]{6,24}$", "maxLength": 24 },
+        "credits": { "type": "number" },
+        "penModel": { "type": "string", "maxLength": 60 },
+        "redeemed": { "type": "boolean" },
+        "redeemedBy": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "redeemedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["code", "credits", "penModel", "redeemed", "createdAt"]
+    },
+    "BellsAdminLog": {
+      "title": "BellsAdminLog",
+      "description": "Immutable admin preset/configuration change log (UID only, no email stored).",
+      "type": "object",
+      "properties": {
+        "adminUid": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 },
+        "action": { "type": "string", "maxLength": 60 },
+        "presetFrom": { "type": "string", "maxLength": 24 },
+        "presetTo": { "type": "string", "maxLength": 24 },
+        "note": { "type": "string", "maxLength": 180 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["adminUid", "action", "presetFrom", "presetTo", "note", "createdAt"]
+    },
+    "BellsAdminSecret": {
+      "title": "BellsAdminSecret",
+      "description": "Server-protected hashed 2nd-factor admin PIN (never plain text, never readable by guests).",
+      "type": "object",
+      "properties": {
+        "pinHash": { "type": "string", "minLength": 64, "maxLength": 128 },
+        "salt": { "type": "string", "minLength": 8, "maxLength": 64 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "pattern": "^[a-zA-Z0-9_\\-]+$", "maxLength": 128 }
+      },
+      "required": ["pinHash", "salt", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/bells_config/{configId}": {
+      "schema": { "$ref": "#/entities/BellsConfig" },
+      "description": "Global Bells of Velumiratio machine presets, pools, and last winner ticker."
+    },
+    "/bells_players/{userId}": {
+      "schema": { "$ref": "#/entities/BellsPlayer" },
+      "description": "Per-user private credit wallet and daily claim tracking."
+    },
+    "/bells_leaderboard/{entryId}": {
+      "schema": { "$ref": "#/entities/BellsLeaderboardEntry" },
+      "description": "Public top-10 Bells of Velumiratio leaderboard."
+    },
+    "/bells_spin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/BellsSpinLog" },
+      "description": "Immutable spin audit logs."
+    },
+    "/bells_qr_codes/{codeId}": {
+      "schema": { "$ref": "#/entities/BellsQrCode" },
+      "description": "One-time QR buyer credit redemption codes."
+    },
+    "/bells_admin_logs/{logId}": {
+      "schema": { "$ref": "#/entities/BellsAdminLog" },
+      "description": "Immutable admin preset & tuning audit history."
+    },
+    "/bells_admin_secrets/{docId}": {
+      "schema": { "$ref": "#/entities/BellsAdminSecret" },
+      "description": "Hashed 2nd-factor admin PIN (admin custom claim only)."
+    }
+  }
+}

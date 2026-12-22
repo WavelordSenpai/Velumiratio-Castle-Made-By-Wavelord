@@ -24,6 +24,7 @@ interface FloatingBuddyProps {
   onNavigateDrawing: () => void;
   onOpenGramophone: () => void;
   onOpenBugReport: () => void;
+  onRequestAdminUnlock?: () => void;
   voiceSettings: VoiceSettings;
   triniMode: boolean;
   overlayModeLabel: string;
@@ -52,12 +53,14 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
   onNavigateDrawing,
   onOpenGramophone,
   onOpenBugReport,
+  onRequestAdminUnlock,
   voiceSettings,
   triniMode,
   overlayModeLabel,
 }) => {
   const [menuOpen, setMenuOpen] = useState(false);
   const [aiChatOpen, setAiChatOpen] = useState(false);
+  const [holdingAdmin, setHoldingAdmin] = useState(false);
   // True viewport top-left coordinates (x from left, y from top) matching pointer clientX/clientY 1:1
   const [pos, setPos] = useState<{ x: number; y: number }>(() => {
     if (typeof window === 'undefined') return { x: 14, y: 520 };
@@ -66,18 +69,32 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
 
   const draggingRef = useRef(false);
   const movedRef = useRef(false);
+  const holdTriggeredRef = useRef(false);
+  const holdTimerRef = useRef<number | null>(null);
   const offsetRef = useRef({ x: 0, y: 0 });
+
+  const clearHoldTimer = useCallback(() => {
+    if (holdTimerRef.current !== null) {
+      window.clearTimeout(holdTimerRef.current);
+      holdTimerRef.current = null;
+    }
+    setHoldingAdmin(false);
+  }, []);
 
   useEffect(() => {
     const onResize = () => {
       setPos((prev) => clampBuddyPosition(prev.x, prev.y));
     };
     window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
+    return () => {
+      window.removeEventListener('resize', onResize);
+      clearHoldTimer();
+    };
+  }, [clearHoldTimer]);
 
   const releaseDrag = useCallback((el?: HTMLButtonElement | null, pointerId?: number) => {
     draggingRef.current = false;
+    clearHoldTimer();
     if (el && typeof pointerId === 'number') {
       try {
         if (el.hasPointerCapture(pointerId)) {
@@ -87,7 +104,7 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
         // Ignore
       }
     }
-  }, []);
+  }, [clearHoldTimer]);
 
   if (bubbleClosed && !collapsedToBubble) {
     return null;
@@ -98,10 +115,20 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
     e.preventDefault();
     draggingRef.current = true;
     movedRef.current = false;
+    holdTriggeredRef.current = false;
     offsetRef.current = {
       x: e.clientX - pos.x,
       y: e.clientY - pos.y,
     };
+    if (onRequestAdminUnlock) {
+      setHoldingAdmin(true);
+      holdTimerRef.current = window.setTimeout(() => {
+        holdTriggeredRef.current = true;
+        setHoldingAdmin(false);
+        setMenuOpen(false);
+        onRequestAdminUnlock();
+      }, 3000);
+    }
     try {
       e.currentTarget.setPointerCapture(e.pointerId);
     } catch {
@@ -117,6 +144,7 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
     );
     if (Math.hypot(next.x - pos.x, next.y - pos.y) > 4) {
       movedRef.current = true;
+      clearHoldTimer();
     }
     setPos(next);
   };
@@ -124,6 +152,7 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
   const onPointerUp = (e: React.PointerEvent<HTMLButtonElement>) => {
     if (!draggingRef.current) return;
     releaseDrag(e.currentTarget, e.pointerId);
+    if (holdTriggeredRef.current) return;
     if (!movedRef.current) {
       const next = !menuOpen;
       setMenuOpen(next);
@@ -172,7 +201,11 @@ export const FloatingBuddy: React.FC<FloatingBuddyProps> = ({
           onPointerUp={onPointerUp}
           onPointerCancel={onPointerCancel}
           aria-label="Floating Pen Buddy Menu"
-          className="animate-buddy-float group relative w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#0A0A0A] border-2 border-[#D4AF37] shadow-[0_0_20px_rgba(212,175,55,0.45)] flex items-center justify-center cursor-grab active:cursor-grabbing touch-none"
+          className={`animate-buddy-float group relative w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-[#0A0A0A] border-2 flex items-center justify-center cursor-grab active:cursor-grabbing touch-none transition ${
+            holdingAdmin
+              ? 'border-red-400 shadow-[0_0_26px_rgba(248,113,113,0.85)] scale-110'
+              : 'border-[#D4AF37] shadow-[0_0_20px_rgba(212,175,55,0.45)]'
+          }`}
         >
           {/* Cute Luxury Fountain Pen Character SVG with Gold Nib, Tiny Face & Gold W */}
           <svg viewBox="0 0 64 64" className="w-9 h-9 sm:w-11 sm:h-11 pointer-events-none" fill="none">

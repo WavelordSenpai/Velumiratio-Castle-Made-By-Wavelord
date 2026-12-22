@@ -86,7 +86,7 @@ const PAYMENT_LINK_FIELDS: Array<{
   { key: 'buyMeACoffee', label: 'Buy Me a Coffee Link', placeholder: 'https://buymeacoffee.com/...', group: 'Tips / Support' },
   { key: 'kofi', label: 'Ko-fi Link', placeholder: 'https://ko-fi.com/...', group: 'Tips / Support' },
   { key: 'patreon', label: 'Patreon Link', placeholder: 'https://patreon.com/...', group: 'Tips / Support' },
-  { key: 'whatsapp', label: 'WhatsApp Number or Link', placeholder: 'https://wa.me/1868... or 18685551234', group: 'Direct' },
+  { key: 'whatsapp', label: 'WhatsApp Number or Link', placeholder: 'https://wa.me/YOUR_NUMBER_HERE', group: 'Direct' },
 ];
 
 export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({

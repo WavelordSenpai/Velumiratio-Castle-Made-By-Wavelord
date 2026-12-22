@@ -1,3 +1,5 @@
+import { TEST_BUILD, isTestAdminPinValid } from '../config/testBuild';
+
 const PIN_HASH_STORAGE_KEY = 'velumiratio_admin_pin_hash';
 
 interface StoredPinRecord {
@@ -37,10 +39,12 @@ function readStoredRecord(): StoredPinRecord | null {
 }
 
 export function hasConfiguredAdminPin(): boolean {
+  if (TEST_BUILD) return true;
   return readStoredRecord() !== null;
 }
 
 export async function setupAdminPin(pin: string): Promise<boolean> {
+  if (TEST_BUILD) return isTestAdminPinValid(pin);
   if (!/^\d{4,8}$/.test(pin)) return false;
   const saltBytes = new Uint8Array(16);
   crypto.getRandomValues(saltBytes);
@@ -52,11 +56,16 @@ export async function setupAdminPin(pin: string): Promise<boolean> {
 }
 
 export async function verifyAdminPin(pin: string): Promise<boolean> {
+  // TEST_BUILD = true: PIN 0000 unlocks unified Test Admin mode in AI Studio preview & dev.
+  // TEST_BUILD = false: Test PIN is disabled automatically (no backdoor).
+  if (TEST_BUILD) {
+    return isTestAdminPinValid(pin);
+  }
+
   const record = readStoredRecord();
   if (!record || !/^\d{4,8}$/.test(pin)) return false;
   const candidateHash = await computeSaltedSha256Hex(record.saltHex, pin);
   if (candidateHash.length !== record.hashHex.length) return false;
-  // Constant-time comparison
   let diff = 0;
   for (let i = 0; i < candidateHash.length; i++) {
     diff |= candidateHash.charCodeAt(i) ^ record.hashHex.charCodeAt(i);

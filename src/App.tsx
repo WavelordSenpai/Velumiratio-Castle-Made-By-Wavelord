@@ -1,5 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import {
+  AlertTriangle,
+  Crown,
   Disc3,
   Home,
   Minimize2,
@@ -40,22 +42,53 @@ import {
   setBubbleStatusLog,
 } from './utils/errorLogger';
 import { BookCoverArt, GothicWMonogram, TinyCastleSketch } from './components/GothicCrest';
-import { VirtualDen3D } from './components/VirtualDen3D';
-import { PenStudio3D } from './components/PenStudio3D';
-import { DrawingStudio } from './components/DrawingStudio';
-import { ScanYourPen } from './components/ScanYourPen';
-import { LibraryReader } from './components/LibraryReader';
-import { GramophonePanel } from './components/GramophonePanel';
-import { PianoPanel } from './components/PianoPanel';
-import { ViolinStatuePanel } from './components/ViolinStatuePanel';
-import { ToothlessViewerModal } from './components/ToothlessViewerModal';
-import { SecretDrawerModal } from './components/SecretDrawerModal';
-import { GuestbookModal } from './components/GuestbookModal';
 import { CartDrawer, getCartItemKey } from './components/CartDrawer';
-import { CommissionsSection } from './components/CommissionsSection';
-import { DebugAndReportModal, type ModalTabId } from './components/DebugAndReportModal';
+import type { ModalTabId } from './components/DebugAndReportModal';
 import { FloatingBuddy } from './components/FloatingBuddy';
+import { AdminPinPad } from './components/AdminPinPad';
+import { TEST_BANNER_TEXT, TEST_BUILD } from './config/testBuild';
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
+
+// Lazy-load heavy 3D, PDF, and secondary modal modules so initial preview & Home load fast
+const VirtualDen3D = lazy(() =>
+  import('./components/VirtualDen3D').then((m) => ({ default: m.VirtualDen3D }))
+);
+const PenStudio3D = lazy(() =>
+  import('./components/PenStudio3D').then((m) => ({ default: m.PenStudio3D }))
+);
+const DrawingStudio = lazy(() =>
+  import('./components/DrawingStudio').then((m) => ({ default: m.DrawingStudio }))
+);
+const ScanYourPen = lazy(() =>
+  import('./components/ScanYourPen').then((m) => ({ default: m.ScanYourPen }))
+);
+const LibraryReader = lazy(() =>
+  import('./components/LibraryReader').then((m) => ({ default: m.LibraryReader }))
+);
+const GramophonePanel = lazy(() =>
+  import('./components/GramophonePanel').then((m) => ({ default: m.GramophonePanel }))
+);
+const PianoPanel = lazy(() =>
+  import('./components/PianoPanel').then((m) => ({ default: m.PianoPanel }))
+);
+const ViolinStatuePanel = lazy(() =>
+  import('./components/ViolinStatuePanel').then((m) => ({ default: m.ViolinStatuePanel }))
+);
+const ToothlessViewerModal = lazy(() =>
+  import('./components/ToothlessViewerModal').then((m) => ({ default: m.ToothlessViewerModal }))
+);
+const SecretDrawerModal = lazy(() =>
+  import('./components/SecretDrawerModal').then((m) => ({ default: m.SecretDrawerModal }))
+);
+const GuestbookModal = lazy(() =>
+  import('./components/GuestbookModal').then((m) => ({ default: m.GuestbookModal }))
+);
+const CommissionsSection = lazy(() =>
+  import('./components/CommissionsSection').then((m) => ({ default: m.CommissionsSection }))
+);
+const DebugAndReportModal = lazy(() =>
+  import('./components/DebugAndReportModal').then((m) => ({ default: m.DebugAndReportModal }))
+);
 import { pianoAudioEngine, type PianoPlaybackSnapshot } from './utils/pianoAudio';
 import { statueAudioEngine, type StatueAudioSnapshot } from './utils/statueAudio';
 import {
@@ -95,7 +128,6 @@ const INITIAL_PLAYLIST: MusicTrack[] = [
 const VALID_SECTIONS: AppSection[] = ['home', 'den', 'pen3d', 'draw', 'scanner', 'commissions', 'gallery'];
 
 export default function App() {
-  const [booting, setBooting] = useState(true);
   const [section, setSection] = useState<AppSection>(() => {
     try {
       const saved = sessionStorage.getItem('velumiratio_active_section') as AppSection | null;
@@ -187,8 +219,20 @@ export default function App() {
     }
   });
 
-  // Admin (in-memory only — forgotten on logout/reload/close), Preferences, Tutorial
+  // Admin (in-memory only — unified ONE PIN unlocks App + Bells + Gift Tree + Seasonal)
   const [isAdmin, setIsAdmin] = useState(false);
+  const [adminPinOpen, setAdminPinOpen] = useState(false);
+  const crownTapsRef = useRef<{ count: number; lastTs: number }>({ count: 0, lastTs: 0 });
+  const handleCrownTap = () => {
+    const now = Date.now();
+    const prev = crownTapsRef.current;
+    const nextCount = now - prev.lastTs < 1500 ? prev.count + 1 : 1;
+    crownTapsRef.current = { count: nextCount, lastTs: now };
+    if (nextCount >= 3) {
+      crownTapsRef.current = { count: 0, lastTs: 0 };
+      setAdminPinOpen(true);
+    }
+  };
   const [lowPowerMode, setLowPowerMode] = useState(false);
   const [triniMode, setTriniMode] = useState(false);
   const [musicAutoplay, setMusicAutoplay] = useState(false);
@@ -243,12 +287,10 @@ export default function App() {
 
   useEffect(() => {
     installGlobalErrorHandlers();
-    const timer = setTimeout(() => setBooting(false), 380);
     fetch('/api/health')
       .then((r) => r.json())
       .then((d) => setAiBackendConnected(Boolean(d.geminiConfigured)))
       .catch(() => setAiBackendConnected(false));
-    return () => clearTimeout(timer);
   }, []);
 
   // Sync HTML5 audio playback when currentTrack is an uploaded audio file
@@ -426,20 +468,6 @@ export default function App() {
         className="hidden"
       />
 
-      {/* Loading Screen */}
-      {booting && (
-        <div className="fixed inset-0 z-50 bg-[#0A0A0A] flex flex-col items-center justify-center gap-4">
-          <img
-            src="/icon.png"
-            alt="Velumiratio's Castle Crest"
-            className="w-24 h-24 rounded-2xl border border-[#D4AF37]/50 object-cover shadow-2xl"
-          />
-          <p className="font-serif-display text-2xl text-[#EBD078] tracking-wide">
-            Entering The Sanctum...
-          </p>
-        </div>
-      )}
-
       {/* FULL APP COLLAPSE MODE: When minimized to bubble, ONLY the bubble (+ mini music bar if active) renders */}
       {collapsedToBubble ? (
         <div className="fixed inset-0 bg-[#070605] flex flex-col items-center justify-center p-6 text-center">
@@ -467,23 +495,53 @@ export default function App() {
         </div>
       ) : (
         <>
+          {/* Persistent bright RED banner whenever Test Admin is active */}
+          {TEST_BUILD && isAdmin && (
+            <div className="bg-red-600 text-white px-3 py-1.5 text-[10px] sm:text-[11px] font-bold tracking-wide flex flex-wrap items-center justify-center gap-2 border-b border-red-300/70">
+              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
+              <span>{TEST_BANNER_TEXT}</span>
+              <button
+                type="button"
+                onClick={handleLockAdmin}
+                className="px-2 py-0.5 rounded bg-black/35 border border-white/40 text-[10px] hover:bg-black/55"
+              >
+                Lock Admin
+              </button>
+            </div>
+          )}
+
           {/* TOP BAR CONTRACT: Strictly 3 Zones separated by gap-8 */}
           <header className="sticky top-0 z-30 bg-[#0A0A0A]/95 border-b border-[#D4AF37]/25 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8">
-            {/* Zone 1: Single-line Brand Title */}
-            <button
-              type="button"
-              onClick={() => setSection('home')}
-              className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
-            >
-              <img
-                src="/icon.png"
-                alt="Velumiratio's Castle"
-                className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#D4AF37]/45 object-cover"
-              />
-              <span className="font-serif-display text-base sm:text-xl font-semibold text-[#F5EFE4] tracking-wide whitespace-nowrap shrink-0">
-                Velumiratio&apos;s Castle
-              </span>
-            </button>
+            {/* Zone 1: Single-line Brand Title + 3-Tap Crown Admin Trigger */}
+            <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
+              <button
+                type="button"
+                onClick={() => setSection('home')}
+                className="flex items-center gap-2 text-left whitespace-nowrap shrink-0"
+              >
+                <img
+                  src="/icon.png"
+                  alt="Velumiratio's Castle"
+                  className="w-7 h-7 sm:w-8 sm:h-8 rounded-lg border border-[#D4AF37]/45 object-cover"
+                />
+                <span className="font-serif-display text-base sm:text-xl font-semibold text-[#F5EFE4] tracking-wide whitespace-nowrap shrink-0">
+                  Velumiratio&apos;s Castle
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={handleCrownTap}
+                title="Castle Crest"
+                aria-label="Castle Crown"
+                className={`p-1.5 rounded-lg transition ${
+                  isAdmin
+                    ? 'text-red-400 bg-red-950/60 border border-red-500/60'
+                    : 'text-[#D4AF37]/80 hover:text-[#F5D878]'
+                }`}
+              >
+                <Crown className="w-4 h-4" />
+              </button>
+            </div>
 
             {/* Zone 2: 5 Single-Line Text Navigation Links */}
             <nav className="hidden lg:flex items-center gap-6 text-sm font-medium text-[#CEC4B4]">
@@ -842,12 +900,20 @@ export default function App() {
                 fallbackActionLabel="Inspect 3D Pen Instead"
                 onFallbackAction={() => setSection('pen3d')}
               >
-                <VirtualDen3D
-                  pens={pens}
-                  books={allBooks}
-                  lowPowerMode={lowPowerMode}
-                  theme={theme}
-                  isMusicPlaying={isPlaying}
+                <Suspense
+                  fallback={
+                    <div className="h-[calc(100vh-8rem)] min-h-[420px] flex flex-col items-center justify-center gap-3 bg-[#0A0A0A] text-[#EBD078]">
+                      <div className="w-8 h-8 rounded-full border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin" />
+                      <p className="font-serif-display text-xl tracking-wide">Opening The Sanctum...</p>
+                    </div>
+                  }
+                >
+                  <VirtualDen3D
+                    pens={pens}
+                    books={allBooks}
+                    lowPowerMode={lowPowerMode}
+                    theme={theme}
+                    isMusicPlaying={isPlaying}
                   isPianoPlaying={pianoSnap.isPlaying}
                   isStatuePlaying={statueSnap.isPlaying}
                   isModalOpen={
@@ -862,6 +928,9 @@ export default function App() {
                     modalTab !== null
                   }
                   isSecretDrawerOpen={secretDrawerOpen}
+                  isAdmin={isAdmin}
+                  onUnlockAdmin={handleUnlockAdmin}
+                  onLockAdmin={handleLockAdmin}
                   denPosterSrc={DEN_MOOD_IMG}
                   onSelectPenForInspector={(pen) => {
                     setActivePen(pen);
@@ -889,7 +958,8 @@ export default function App() {
                   }}
                   onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
                   onOpenGuestbook={() => setGuestbookOpen(true)}
-                />
+                  />
+                </Suspense>
               </SceneErrorBoundary>
             )}
 
@@ -916,47 +986,79 @@ export default function App() {
                   fallbackActionLabel="Open 2D Drawing Studio"
                   onFallbackAction={() => setSection('draw')}
                 >
-                  <PenStudio3D
-                    pen={activePen}
-                    lowPowerMode={lowPowerMode}
-                    onAddToCart={handleAddToCart}
-                    onTryToDraw={handleTryToDraw}
-                    onSaveToGallery={handleSaveDrawing}
-                  />
+                  <Suspense
+                    fallback={
+                      <div className="min-h-[380px] flex items-center justify-center text-sm text-[#EBD078]">
+                        Loading 3D Pen Studio...
+                      </div>
+                    }
+                  >
+                    <PenStudio3D
+                      pen={activePen}
+                      lowPowerMode={lowPowerMode}
+                      onAddToCart={handleAddToCart}
+                      onTryToDraw={handleTryToDraw}
+                      onSaveToGallery={handleSaveDrawing}
+                    />
+                  </Suspense>
                 </SceneErrorBoundary>
               </div>
             )}
 
             {section === 'draw' && (
               <SceneErrorBoundary title="Drawing Studio">
-                <DrawingStudio
-                  activePenName={drawingPenName}
-                  activeNibColor={drawingNibColor}
-                  initialInkColor={drawingInkHex}
-                  onSaveToGallery={handleSaveDrawing}
-                />
+                <Suspense
+                  fallback={
+                    <div className="min-h-[320px] flex items-center justify-center text-sm text-[#EBD078]">
+                      Loading Drawing Studio...
+                    </div>
+                  }
+                >
+                  <DrawingStudio
+                    activePenName={drawingPenName}
+                    activeNibColor={drawingNibColor}
+                    initialInkColor={drawingInkHex}
+                    onSaveToGallery={handleSaveDrawing}
+                  />
+                </Suspense>
               </SceneErrorBoundary>
             )}
 
             {section === 'scanner' && (
-              <ScanYourPen
-                isAdmin={isAdmin}
-                onUnlockAdmin={handleUnlockAdmin}
-                onSaveProduct={handleSaveCustomPen}
-                onInspectIn3D={(pen) => {
-                  setActivePen(pen);
-                  setSection('pen3d');
-                }}
-                sampleImageSrc={HERO_OMBRE_IMG}
-              />
+              <Suspense
+                fallback={
+                  <div className="min-h-[320px] flex items-center justify-center text-sm text-[#EBD078]">
+                    Loading Scanner...
+                  </div>
+                }
+              >
+                <ScanYourPen
+                  isAdmin={isAdmin}
+                  onUnlockAdmin={handleUnlockAdmin}
+                  onSaveProduct={handleSaveCustomPen}
+                  onInspectIn3D={(pen) => {
+                    setActivePen(pen);
+                    setSection('pen3d');
+                  }}
+                  sampleImageSrc={HERO_OMBRE_IMG}
+                />
+              </Suspense>
             )}
 
             {section === 'commissions' && (
-              <CommissionsSection
-                commissions={commissions}
-                onAddCommission={(c) => setCommissions((prev) => [c, ...prev])}
-                craftPhotoSrc={CRAFT_WORKBENCH_IMG}
-              />
+              <Suspense
+                fallback={
+                  <div className="min-h-[320px] flex items-center justify-center text-sm text-[#EBD078]">
+                    Loading Commissions...
+                  </div>
+                }
+              >
+                <CommissionsSection
+                  commissions={commissions}
+                  onAddCommission={(c) => setCommissions((prev) => [c, ...prev])}
+                  craftPhotoSrc={CRAFT_WORKBENCH_IMG}
+                />
+              </Suspense>
             )}
 
             {section === 'gallery' && (
@@ -1256,74 +1358,120 @@ export default function App() {
         </div>
       )}
 
-      {/* Modals & Drawers */}
-      <LibraryReader
-        open={libraryOpen}
-        books={allBooks}
-        initialBookId={libraryBookId}
-        onClose={() => {
-          setLibraryOpen(false);
-          setLibraryBookId(null);
-        }}
-        onUploadBook={handleUploadBook}
-        onDeleteUploadedBook={handleDeleteUploadedBook}
-      />
+      {/* Modals & Drawers (mounted on demand; Gramophone stays mounted when a YouTube track is active) */}
+      <Suspense fallback={null}>
+        {libraryOpen && (
+          <LibraryReader
+            open={libraryOpen}
+            books={allBooks}
+            initialBookId={libraryBookId}
+            onClose={() => {
+              setLibraryOpen(false);
+              setLibraryBookId(null);
+            }}
+            onUploadBook={handleUploadBook}
+            onDeleteUploadedBook={handleDeleteUploadedBook}
+          />
+        )}
 
-      <GramophonePanel
-        open={gramophoneOpen}
-        onClose={() => setGramophoneOpen(false)}
-        playlist={playlist}
-        currentTrack={currentTrack}
-        isPlaying={isPlaying}
-        volume={volume}
-        moodGallery={moodGallery}
-        onPlayTrack={handlePlayTrack}
-        onSyncPlayingState={(playing) => setIsPlaying(playing)}
-        onTogglePlay={() => {
-          if (!currentTrack && playlist[0]) {
-            handlePlayTrack(playlist[0]);
-          } else {
-            setIsPlaying((p) => !p);
-          }
-        }}
-        onNext={handleNextTrack}
-        onPrev={handlePrevTrack}
-        onVolumeChange={setVolume}
-        onAddTracks={(tracks) => setPlaylist((prev) => [...tracks, ...prev])}
-        onDeleteTrack={(id) => {
-          setPlaylist((prev) => {
-            const target = prev.find((t) => t.id === id);
-            if (target?.audioUrl?.startsWith('blob:')) {
-              URL.revokeObjectURL(target.audioUrl);
-            }
-            return prev.filter((t) => t.id !== id);
-          });
-          if (currentTrack?.id === id) {
-            setIsPlaying(false);
-            setCurrentTrack(null);
-          }
-        }}
-        onAddMoodPictures={(urls) => setMoodGallery((prev) => [...urls, ...prev])}
-      />
+        {(gramophoneOpen || currentTrack?.kind === 'youtube') && (
+          <GramophonePanel
+            open={gramophoneOpen}
+            onClose={() => setGramophoneOpen(false)}
+            playlist={playlist}
+            currentTrack={currentTrack}
+            isPlaying={isPlaying}
+            volume={volume}
+            moodGallery={moodGallery}
+            onPlayTrack={handlePlayTrack}
+            onSyncPlayingState={(playing) => setIsPlaying(playing)}
+            onTogglePlay={() => {
+              if (!currentTrack && playlist[0]) {
+                handlePlayTrack(playlist[0]);
+              } else {
+                setIsPlaying((p) => !p);
+              }
+            }}
+            onNext={handleNextTrack}
+            onPrev={handlePrevTrack}
+            onVolumeChange={setVolume}
+            onAddTracks={(tracks) => setPlaylist((prev) => [...tracks, ...prev])}
+            onDeleteTrack={(id) => {
+              setPlaylist((prev) => {
+                const target = prev.find((t) => t.id === id);
+                if (target?.audioUrl?.startsWith('blob:')) {
+                  URL.revokeObjectURL(target.audioUrl);
+                }
+                return prev.filter((t) => t.id !== id);
+              });
+              if (currentTrack?.id === id) {
+                setIsPlaying(false);
+                setCurrentTrack(null);
+              }
+            }}
+            onAddMoodPictures={(urls) => setMoodGallery((prev) => [...urls, ...prev])}
+          />
+        )}
 
-      <PianoPanel open={pianoOpen} onClose={() => setPianoOpen(false)} />
+        {pianoOpen && <PianoPanel open={pianoOpen} onClose={() => setPianoOpen(false)} />}
 
-      <ViolinStatuePanel open={statueOpen} onClose={() => setStatueOpen(false)} />
+        {statueOpen && <ViolinStatuePanel open={statueOpen} onClose={() => setStatueOpen(false)} />}
 
-      <ToothlessViewerModal
-        open={toothlessOpen}
-        initialCarId={activeCarModalId}
-        onClose={() => setToothlessOpen(false)}
-      />
+        {toothlessOpen && (
+          <ToothlessViewerModal
+            open={toothlessOpen}
+            initialCarId={activeCarModalId}
+            onClose={() => setToothlessOpen(false)}
+          />
+        )}
 
-      <SecretDrawerModal
-        open={secretDrawerOpen}
-        isAdmin={isAdmin}
-        onUnlockAdmin={handleUnlockAdmin}
-        onClose={() => setSecretDrawerOpen(false)}
-      />
+        {secretDrawerOpen && (
+          <SecretDrawerModal
+            open={secretDrawerOpen}
+            isAdmin={isAdmin}
+            onUnlockAdmin={handleUnlockAdmin}
+            onClose={() => setSecretDrawerOpen(false)}
+          />
+        )}
 
-      <GuestbookModal open={guestbookOpen} onClose={() => setGuestbookOpen(false)} />
+        {guestbookOpen && (
+          <GuestbookModal open={guestbookOpen} onClose={() => setGuestbookOpen(false)} />
+        )}
+
+        {modalTab !== null && (
+          <DebugAndReportModal
+            openTab={modalTab}
+            onClose={() => setModalTab(null)}
+            onChangeTab={(t) => setModalTab(t)}
+            isAdmin={isAdmin}
+            onUnlockAdmin={handleUnlockAdmin}
+            onLockAdmin={handleLockAdmin}
+            voiceSettings={voiceSettings}
+            onUpdateVoiceSettings={setVoiceSettings}
+            lowPowerMode={lowPowerMode}
+            onToggleLowPower={() => setLowPowerMode((v) => !v)}
+            triniMode={triniMode}
+            onToggleTriniMode={() => setTriniMode((v) => !v)}
+            musicAutoplay={musicAutoplay}
+            onToggleMusicAutoplay={() => setMusicAutoplay((v) => !v)}
+            onReplayTutorial={() => setShowTutorial(true)}
+            onCollapseToBubble={() => {
+              setBubbleClosed(false);
+              setCollapsedToBubble(true);
+              setBubbleStatusLog('Minimized');
+            }}
+            savedDrawingsCount={gallery.length}
+            cartAddsCount={cartAddsCount}
+            bugReports={bugReports}
+            onAddBugReport={(r) => setBugReports((prev) => [r, ...prev])}
+            aiBackendConnected={aiBackendConnected}
+            paymentProfiles={paymentProfiles}
+            onSavePaymentProfiles={handleSavePaymentProfiles}
+            theme={theme}
+            onChangeTheme={handleChangeTheme}
+          />
+        )}
+      </Suspense>
 
       <CartDrawer
         open={cartOpen}
@@ -1332,38 +1480,6 @@ export default function App() {
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         paymentProfiles={paymentProfiles}
-      />
-
-      <DebugAndReportModal
-        openTab={modalTab}
-        onClose={() => setModalTab(null)}
-        onChangeTab={(t) => setModalTab(t)}
-        isAdmin={isAdmin}
-        onUnlockAdmin={handleUnlockAdmin}
-        onLockAdmin={handleLockAdmin}
-        voiceSettings={voiceSettings}
-        onUpdateVoiceSettings={setVoiceSettings}
-        lowPowerMode={lowPowerMode}
-        onToggleLowPower={() => setLowPowerMode((v) => !v)}
-        triniMode={triniMode}
-        onToggleTriniMode={() => setTriniMode((v) => !v)}
-        musicAutoplay={musicAutoplay}
-        onToggleMusicAutoplay={() => setMusicAutoplay((v) => !v)}
-        onReplayTutorial={() => setShowTutorial(true)}
-        onCollapseToBubble={() => {
-          setBubbleClosed(false);
-          setCollapsedToBubble(true);
-          setBubbleStatusLog('Minimized');
-        }}
-        savedDrawingsCount={gallery.length}
-        cartAddsCount={cartAddsCount}
-        bugReports={bugReports}
-        onAddBugReport={(r) => setBugReports((prev) => [r, ...prev])}
-        aiBackendConnected={aiBackendConnected}
-        paymentProfiles={paymentProfiles}
-        onSavePaymentProfiles={handleSavePaymentProfiles}
-        theme={theme}
-        onChangeTheme={handleChangeTheme}
       />
 
       {/* Always-on Draggable Fountain Pen Bubble Companion */}
@@ -1377,10 +1493,30 @@ export default function App() {
         onNavigateDrawing={() => setSection('draw')}
         onOpenGramophone={() => setGramophoneOpen(true)}
         onOpenBugReport={() => setModalTab('report')}
+        onRequestAdminUnlock={() => setAdminPinOpen(true)}
         voiceSettings={voiceSettings}
         triniMode={triniMode}
         overlayModeLabel={overlayLabel}
       />
+
+      {adminPinOpen && (
+        <div
+          className="fixed inset-0 z-[90] bg-black/82 flex items-center justify-center p-4"
+          onClick={() => setAdminPinOpen(false)}
+        >
+          <div onClick={(e) => e.stopPropagation()}>
+            <AdminPinPad
+              compact
+              headingOverride="Unified Admin PIN"
+              onSuccess={() => {
+                handleUnlockAdmin();
+                setAdminPinOpen(false);
+              }}
+              onCancel={() => setAdminPinOpen(false)}
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -348,7 +348,6 @@ function buildBottleMesh(
     bodyW = 0.082;
     const body = new THREE.Mesh(new THREE.BoxGeometry(bodyW, 0.20, bodyW), glassMat);
     body.position.y = 0.10;
-    body.castShadow = true;
     g.add(body);
 
     const liq = new THREE.Mesh(new THREE.BoxGeometry(bodyW - 0.012, 0.145, bodyW - 0.012), liquidMat);
@@ -396,7 +395,6 @@ function buildBottleMesh(
       new THREE.Vector2(0.014, 0.242),
     ];
     const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 20), glassMat);
-    body.castShadow = true;
     g.add(body);
 
     const liq = new THREE.Mesh(new THREE.CylinderGeometry(0.026, 0.026, 0.105, 16), liquidMat);
@@ -428,7 +426,6 @@ function buildBottleMesh(
       new THREE.Vector2(0.015, totalH),
     ];
     const body = new THREE.Mesh(new THREE.LatheGeometry(pts, 24), glassMat);
-    body.castShadow = true;
     g.add(body);
 
     const liq = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.005, r - 0.005, 0.17, 18), liquidMat);
@@ -722,7 +719,6 @@ export function buildCigarLounge(): CigarLoungeAssembly {
     // Main rolled tobacco cylinder (along Z inside humidor row)
     const body = new THREE.Mesh(new THREE.CylinderGeometry(cR, cR * 0.96, cLen, 18), cMat);
     body.rotation.x = Math.PI / 2;
-    body.castShadow = true;
     cg.add(body);
 
     // Rounded triple cap at head end (-Z)

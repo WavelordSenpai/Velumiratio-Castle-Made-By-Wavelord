@@ -1,0 +1,246 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything unless explicitly matched below
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers — NO email, NO Gmail, NO client isAdmin flag trusted
+    function incoming() {
+      return request.resource.data;
+    }
+    function existing() {
+      return resource.data;
+    }
+    function isSignedIn() {
+      return request.auth != null;
+    }
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+    // Admin = ONLY server-assigned Custom Claim admin: true (set via Firebase Admin SDK / Cloud Function for the 2 admin UIDs)
+    function isAdmin() {
+      return isSignedIn() && request.auth.token.admin == true;
+    }
+
+    // Validation Blueprints
+    function isValidBellsConfig(data) {
+      return data.keys().hasAll([
+          'preset', 'modeLabel', 'targetRtpDemo', 'targetRtpBuyer',
+          'triggerOdds', 'bellP', 'finalCellP', 'grandPoolSeed',
+          'majorPoolSeed', 'grandPool', 'majorPool', 'prizeStock',
+          'maxPrizesPerMonth', 'baseGrandChance', 'activeBuyers7d',
+          'lastWinnerName', 'lastWinnerPrize', 'updatedAt', 'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'preset', 'modeLabel', 'targetRtpDemo', 'targetRtpBuyer',
+          'triggerOdds', 'bellP', 'finalCellP', 'grandPoolSeed',
+          'majorPoolSeed', 'grandPool', 'majorPool', 'prizeStock',
+          'maxPrizesPerMonth', 'baseGrandChance', 'activeBuyers7d',
+          'lastWinnerName', 'lastWinnerPrize', 'updatedAt', 'updatedBy'
+        ])
+        && data.preset in ['normal', 'festival', 'tight', 'custom']
+        && data.modeLabel is string && data.modeLabel.size() >= 2 && data.modeLabel.size() <= 40
+        && data.targetRtpDemo is number && data.targetRtpDemo >= 50 && data.targetRtpDemo <= 99
+        && data.targetRtpBuyer is number && data.targetRtpBuyer >= 50 && data.targetRtpBuyer <= 99
+        && data.triggerOdds is number && data.triggerOdds >= 10 && data.triggerOdds <= 500
+        && data.bellP is number && data.bellP >= 0.005 && data.bellP <= 0.25
+        && data.finalCellP is number && data.finalCellP >= 0.002 && data.finalCellP <= 0.15
+        && data.grandPoolSeed is number && data.grandPoolSeed >= 0
+        && data.majorPoolSeed is number && data.majorPoolSeed >= 0
+        && data.grandPool is number && data.grandPool >= 0
+        && data.majorPool is number && data.majorPool >= 0
+        && data.prizeStock is number && data.prizeStock >= 0 && data.prizeStock <= 1000
+        && data.maxPrizesPerMonth is number && data.maxPrizesPerMonth >= 0 && data.maxPrizesPerMonth <= 500
+        && data.baseGrandChance is number && data.baseGrandChance >= 0 && data.baseGrandChance <= 0.05
+        && data.activeBuyers7d is number && data.activeBuyers7d >= 1
+        && data.lastWinnerName is string && data.lastWinnerName.size() <= 40
+        && data.lastWinnerPrize is string && data.lastWinnerPrize.size() <= 80
+        && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy.size() <= 128;
+    }
+
+    function isValidPlayer(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'demoCredits', 'lastDailyClaimDay',
+          'buyerCredits', 'totalWon', 'bestWin', 'ageConfirmed18', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'demoCredits', 'lastDailyClaimDay',
+          'buyerCredits', 'totalWon', 'bestWin', 'ageConfirmed18', 'updatedAt'
+        ])
+        && data.userId is string && isValidId(data.userId)
+        && data.displayName is string && data.displayName.size() <= 28
+        && data.demoCredits is number && data.demoCredits >= 0 && data.demoCredits <= 1000000
+        && data.lastDailyClaimDay is string && data.lastDailyClaimDay.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.buyerCredits is number && data.buyerCredits >= 0 && data.buyerCredits <= 1000000
+        && data.totalWon is number && data.totalWon >= 0
+        && data.bestWin is number && data.bestWin >= 0
+        && data.ageConfirmed18 is bool
+        && data.updatedAt == request.time;
+    }
+
+    function isValidLeaderboard(data) {
+      return data.keys().hasAll(['userId', 'displayName', 'mode', 'score', 'bestWin', 'grandWins', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'displayName', 'mode', 'score', 'bestWin', 'grandWins', 'updatedAt'])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 28
+        && data.mode in ['demo', 'buyer']
+        && data.score is number && data.score >= 0 && data.score <= 100000000
+        && data.bestWin is number && data.bestWin >= 0 && data.bestWin <= 100000000
+        && data.grandWins is number && data.grandWins >= 0 && data.grandWins <= 10000
+        && data.updatedAt == request.time;
+    }
+
+    function isValidSpinLog(data) {
+      return data.keys().hasAll([
+          'userId', 'displayName', 'mode', 'bet', 'boostOn', 'cost',
+          'payout', 'triggeredBonus', 'bellResult', 'poolBefore', 'poolAfter',
+          'preset', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'displayName', 'mode', 'bet', 'boostOn', 'cost',
+          'payout', 'triggeredBonus', 'bellResult', 'poolBefore', 'poolAfter',
+          'preset', 'createdAt'
+        ])
+        && data.userId is string && data.userId == request.auth.uid
+        && data.displayName is string && data.displayName.size() <= 28
+        && data.mode in ['demo', 'buyer']
+        && data.bet is number && data.bet > 0 && data.bet <= 100
+        && data.boostOn is bool
+        && data.cost is number && data.cost > 0 && data.cost <= 200
+        && data.payout is number && data.payout >= 0
+        && data.triggeredBonus is bool
+        && data.bellResult is string && data.bellResult.size() <= 32
+        && data.poolBefore is number && data.poolBefore >= 0
+        && data.poolAfter is number && data.poolAfter >= 0
+        && data.preset in ['normal', 'festival', 'tight', 'custom']
+        && data.createdAt == request.time;
+    }
+
+    function isValidQrCode(data) {
+      return data.keys().hasAll(['code', 'credits', 'penModel', 'redeemed', 'createdAt'])
+        && data.keys().hasOnly(['code', 'credits', 'penModel', 'redeemed', 'redeemedBy', 'createdAt', 'redeemedAt'])
+        && data.code is string && data.code.matches('^[A-Z0-9\\-]{6,24}$')
+        && data.credits is number && data.credits >= 10 && data.credits <= 10000
+        && data.penModel is string && data.penModel.size() <= 60
+        && data.redeemed is bool;
+    }
+
+    function isValidAdminLog(data) {
+      return data.keys().hasAll(['adminUid', 'action', 'presetFrom', 'presetTo', 'note', 'createdAt'])
+        && data.keys().hasOnly(['adminUid', 'action', 'presetFrom', 'presetTo', 'note', 'createdAt'])
+        && data.adminUid == request.auth.uid
+        && data.action is string && data.action.size() <= 60
+        && data.presetFrom is string && data.presetFrom.size() <= 24
+        && data.presetTo is string && data.presetTo.size() <= 24
+        && data.note is string && data.note.size() <= 180
+        && data.createdAt == request.time;
+    }
+
+    function isValidAdminSecret(data) {
+      return data.keys().hasAll(['pinHash', 'salt', 'updatedAt', 'updatedBy'])
+        && data.keys().hasOnly(['pinHash', 'salt', 'updatedAt', 'updatedBy'])
+        && data.pinHash is string && data.pinHash.size() >= 64 && data.pinHash.size() <= 128
+        && data.salt is string && data.salt.size() >= 8 && data.salt.size() <= 64
+        && data.updatedAt == request.time
+        && data.updatedBy == request.auth.uid;
+    }
+
+    // Connection ping document
+    match /test/{docId} {
+      allow get: if isValidId(docId) && docId == 'connection';
+    }
+
+    // Bells of Velumiratio machine config & live promotional pools
+    match /bells_config/{configId} {
+      allow get: if isValidId(configId) && configId == 'main';
+      allow create: if isAdmin() && isValidId(configId) && configId == 'main' && isValidBellsConfig(incoming());
+      allow update: if isSignedIn() && isValidId(configId) && configId == 'main' && isValidBellsConfig(incoming()) && (
+        isAdmin() ||
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['grandPool', 'majorPool', 'updatedAt', 'updatedBy']) &&
+          incoming().grandPool >= existing().grandPool &&
+          incoming().majorPool >= existing().majorPool &&
+          incoming().grandPool - existing().grandPool <= 25 &&
+          incoming().majorPool - existing().majorPool <= 15 &&
+          incoming().updatedBy == request.auth.uid
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Private per-user wallet (strict owner isolation — no email stored)
+    match /bells_players/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow create: if isSignedIn() && isValidId(userId) && request.auth.uid == userId && incoming().userId == request.auth.uid && isValidPlayer(incoming());
+      allow update: if isSignedIn() && isValidId(userId) && isValidPlayer(incoming()) && (
+        isAdmin() ||
+        (
+          request.auth.uid == userId &&
+          incoming().userId == existing().userId &&
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'demoCredits', 'lastDailyClaimDay', 'buyerCredits',
+            'totalWon', 'bestWin', 'ageConfirmed18', 'updatedAt'
+          ])
+        )
+      );
+      allow delete: if false;
+    }
+
+    // Public Top-10 Leaderboard (Demo & Buyer; Admin Test spins NEVER write here)
+    match /bells_leaderboard/{entryId} {
+      allow list: if resource.data.score >= 0;
+      allow get: if isValidId(entryId);
+      allow create, update: if isSignedIn() && isValidId(entryId) && entryId == request.auth.uid && isValidLeaderboard(incoming());
+      allow delete: if isAdmin() && isValidId(entryId);
+    }
+
+    // Immutable spin audit logs (append-only by owner, readable by owner or admin claim)
+    match /bells_spin_logs/{logId} {
+      allow list: if isSignedIn() && (resource.data.userId == request.auth.uid || isAdmin());
+      allow get: if isSignedIn() && isValidId(logId) && (existing().userId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn() && isValidId(logId) && isValidSpinLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // One-time pen buyer QR redemption codes
+    match /bells_qr_codes/{codeId} {
+      allow get: if isSignedIn() && isValidId(codeId);
+      allow list: if isAdmin();
+      allow create: if isAdmin() && isValidId(codeId) && isValidQrCode(incoming()) && incoming().createdAt == request.time && incoming().redeemed == false;
+      allow update: if isSignedIn() && isValidId(codeId) && isValidQrCode(incoming()) && (
+        isAdmin() ||
+        (
+          existing().redeemed == false &&
+          incoming().redeemed == true &&
+          incoming().redeemedBy == request.auth.uid &&
+          incoming().redeemedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['redeemed', 'redeemedBy', 'redeemedAt']) &&
+          incoming().code == existing().code &&
+          incoming().credits == existing().credits &&
+          incoming().penModel == existing().penModel &&
+          incoming().createdAt == existing().createdAt
+        )
+      );
+      allow delete: if isAdmin() && isValidId(codeId);
+    }
+
+    // Immutable admin audit trail (UID only — no email stored)
+    match /bells_admin_logs/{logId} {
+      allow list: if isAdmin();
+      allow get: if isAdmin() && isValidId(logId);
+      allow create: if isAdmin() && isValidId(logId) && isValidAdminLog(incoming());
+      allow update, delete: if false;
+    }
+
+    // Hashed 2nd-factor admin PIN (never plain text, never guest-readable)
+    match /bells_admin_secrets/{docId} {
+      allow get: if isAdmin() && isValidId(docId) && docId == 'pin';
+      allow create, update: if isAdmin() && isValidId(docId) && docId == 'pin' && isValidAdminSecret(incoming());
+      allow delete: if false;
+    }
+  }
+}

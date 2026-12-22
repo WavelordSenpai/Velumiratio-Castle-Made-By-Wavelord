@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import {
   ArrowDown,
@@ -46,6 +46,8 @@ import {
   createFeatherQuillTexture,
 } from '../three/buildSanctumProps';
 import { buildCigarLounge, type CigarLoungeAssembly } from '../three/buildCigarLounge';
+import { buildBellsCabinet, type BellsCabinetAssembly } from '../three/buildBellsCabinet';
+import { loadLocalConfig } from '../bells/bellsFirebaseService';
 import { LoungeInfoModal } from './LoungeInfoModal';
 import {
   CIGAR_CUTTER_INFO,
@@ -56,6 +58,10 @@ import {
 import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
 import type { CastleTheme } from '../utils/themeManager';
 
+const BellsOfVelumiratioModal = lazy(() =>
+  import('./BellsOfVelumiratioModal').then((m) => ({ default: m.BellsOfVelumiratioModal }))
+);
+
 type DenTarget =
   | 'overview'
   | 'table'
@@ -65,7 +71,8 @@ type DenTarget =
   | 'piano'
   | 'statue'
   | 'window'
-  | 'guestbook';
+  | 'guestbook'
+  | 'bells';
 type TimePreset = 'auto' | 'day' | 'evening' | 'night';
 type ResolvedAtmosphere = 'day' | 'evening' | 'night';
 
@@ -90,6 +97,9 @@ interface VirtualDen3DProps {
   onOpenCar?: (carId: CarId) => void;
   onOpenSecretDrawer?: () => void;
   onOpenGuestbook?: () => void;
+  isAdmin?: boolean;
+  onUnlockAdmin?: () => void;
+  onLockAdmin?: () => void;
   denPosterSrc: string;
 }
 
@@ -106,6 +116,7 @@ const CAMERA_PRESETS: Record<
   statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
   window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
   guestbook: { pos: [1.15, 1.92, 2.65], look: [1.75, 1.05, 3.85] },
+  bells: { pos: [2.62, 1.72, 2.55], look: [3.16, 1.42, 4.44] },
 };
 
 const OBSTACLES_XZ = [
@@ -127,6 +138,8 @@ const OBSTACLES_XZ = [
   { minX: 2.08, maxX: 2.84, minZ: -2.9, maxZ: -1.34, maxY: 0.95 },
   // Castle Mini Bar (front-right open corner facing -X)
   { minX: 4.02, maxX: 4.76, minZ: 2.42, maxZ: 4.18, maxY: 1.95 },
+  // Bells of Velumiratio upright cabinet (Lounge corner beside Mini Bar)
+  { minX: 2.64, maxX: 3.68, minZ: 4.02, maxZ: 4.86, maxY: 2.45 },
 ];
 
 interface AtmospherePalette {
@@ -520,6 +533,9 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   onOpenCar,
   onOpenSecretDrawer,
   onOpenGuestbook,
+  isAdmin = false,
+  onUnlockAdmin,
+  onLockAdmin,
   denPosterSrc,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -572,6 +588,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
   const [loungeModal, setLoungeModal] = useState<LoungeModalPayload | null>(null);
   const cigarLoungeRef = useRef<CigarLoungeAssembly | null>(null);
+  const [bellsOpen, setBellsOpen] = useState(false);
+  const bellsCabinetRef = useRef<BellsCabinetAssembly | null>(null);
 
   const moveInputRef = useRef({ forward: 0, strafe: 0 });
 
@@ -2425,13 +2443,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     scene.add(cigarLoungeAsm.miniBarGroup);
     cigarLoungeRef.current = cigarLoungeAsm;
 
-    if (!isSoftwareGl) {
-      try {
-        renderer.compile(scene, camera);
-      } catch {
-        // Non-fatal pre-warm failure
-      }
-    }
+    // BELLS OF VELUMIRATIO 3D CABINET (Lounge corner beside Mini Bar, clear of cars/humidor/books/door)
+    makeContactShadow(1.12, 0.85, 3.16, 0.008, 4.44);
+    const bellsAsm = buildBellsCabinet(loadLocalConfig());
+    bellsAsm.setDarkGothic(themeRef.current === 'dark-gothic');
+    clickables.push(bellsAsm.hitMesh);
+    scene.add(bellsAsm.group);
+    bellsCabinetRef.current = bellsAsm;
+
+    // Avoid blocking main thread with synchronous full-scene shader pre-compilation on mount;
+    // WebGL compiles visible shaders naturally on the first animation frame.
 
     // KEYBOARD MOVEMENT (WASD / Arrows)
     const keysDown = new Set<string>();
@@ -2629,6 +2650,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           );
         });
         const loungeHumidorHit = hits.find((h) => h.object.userData?.action === 'lounge-humidor');
+        const bellsHit = hits.find((h) => h.object.userData?.action === 'bells-cabinet');
         const carPartHit = hits.find((h) => {
           const act = h.object.userData?.action;
           return act === 'car-roof' || act === 'car-door' || act === 'car-headlights';
@@ -2636,6 +2658,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         const carOpenHit = hits.find((h) => h.object.userData?.action === 'car-open');
         const data = (
           drawerHit ??
+          bellsHit ??
           loungeItemHit ??
           loungeHumidorHit ??
           carPartHit ??
@@ -2751,6 +2774,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
           setLoungeModal({ kind: 'bottle', data: bottle });
+        } else if (data.action === 'bells-cabinet') {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setActiveZone('bells');
+          desiredPresetRef.current = 'bells';
+          setBellsOpen(true);
         }
       }
     };
@@ -2866,9 +2895,11 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         drawnGothicTheme = isGothic;
         gardenAsm.setMood(activeMood, isGothic);
         cigarLoungeAsm.setDarkGothic(isGothic);
+        bellsAsm.setDarkGothic(isGothic);
       }
       gardenAsm.update(elapsedAtmos);
       cigarLoungeAsm.update(elapsedAtmos, dt);
+      bellsAsm.update(elapsedAtmos);
       writersSceneAsm.emberLight.intensity =
         0.28 + Math.sin(elapsedAtmos * 4.2) * 0.08 + Math.cos(elapsedAtmos * 9.1) * 0.04;
 
@@ -3235,6 +3266,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       guestbookAsm.dispose();
       cigarLoungeAsm.dispose();
       cigarLoungeRef.current = null;
+      bellsAsm.dispose();
+      bellsCabinetRef.current = null;
       gardenAsm.dispose();
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
@@ -3682,6 +3715,22 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
               <BookOpen className="w-3.5 h-3.5" />
               <span>Guestbook</span>
             </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('bells');
+                setBellsOpen(true);
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'bells'
+                  ? 'bg-[#14B8A6] text-[#052320] border-[#5EEAD4]'
+                  : 'bg-[#0C1D1C] text-[#5EEAD4] border-[#2DD4BF]/40 hover:border-[#2DD4BF]'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              <span>Bells Game</span>
+            </button>
           </div>
         )}
       </div>
@@ -3693,6 +3742,19 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           cigarLoungeRef.current?.setSelectedCigarId(null);
         }}
       />
+
+      {bellsOpen && (
+        <Suspense fallback={null}>
+          <BellsOfVelumiratioModal
+            open={bellsOpen}
+            isAdmin={isAdmin}
+            onUnlockAdmin={onUnlockAdmin}
+            onLockAdmin={onLockAdmin}
+            onClose={() => setBellsOpen(false)}
+            onConfigSync={(cfg) => bellsCabinetRef.current?.updateConfigDisplay(cfg)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 };

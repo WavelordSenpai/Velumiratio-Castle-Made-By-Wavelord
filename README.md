@@ -1,6 +1,6 @@
 # Velumiratio's Castle — Built by WaveLord
 
-Built by **WaveLord** (`thewavelord33@gmail.com`) for **Velumiratio Pen Studio** (`@velumiratio` / `avinashoreo78@gmail.com`).
+Built by **WaveLord** for **Velumiratio Pen Studio** (`@velumiratio`).
 
 > *"Each Pen Has Its Own Imperfections. No Two Are Exactly Alike. Commissions Welcome."*
 
@@ -56,9 +56,10 @@ npx cap open android
 ---
 
 ## Admin Access, Payment Settings & Bug Reports
-- **Main Admin (WaveLord):** `thewavelord33@gmail.com`
-- **Co-Admin (Velumiratio):** `avinashoreo78@gmail.com`
-Enter either admin email inside **Settings / Admin Mode** or **Payment Settings** to unlock the Photo-to-3D Pen Scanner, Admin Dashboard, and **WaveLord's Links / Avinash's Links** payment configuration.
+<!-- BEFORE GITHUB SYNC: Check no secrets. BEFORE LAUNCH: Set TEST_BUILD = false, remove 0000, enable Phone/Passkey + Custom Claims. -->
+- **Current Build (`TEST_BUILD = true`):** Unified **Test Admin Mode** (PIN `0000` ONLY — no phone auth, no Gmail login, no hardcoded emails). Unlocks App Admin, Bells Casino Admin, Gift Tree Preview, and Seasonal Engine preview in a **sandboxed** mode (never touches real pools, real leaderboard, real prize stock, or real gift unlock states).
+- **Entry Points:** Tap **Crown 3 times** in the header, **Hold Gold Pen Buddy 3 sec**, or **Settings → Admin → Enter PIN**.
+- **Production Launch:** Set `TEST_BUILD = false` in `src/config/testBuild.ts`, remove `0000`, enable **Phone Auth / Passkey** + server-side Firebase Custom Claims (`admin: true`) on the 2 authorized UIDs.
 
 ### Moving Payment Links to Netlify Environment Variables (Production)
 In browser preview, payment links save to `localStorage` (`velumiratio_payment_links`). When deploying live on Netlify for all visitors to see your links across devices:
