@@ -886,8 +886,8 @@ export function buildCigarLounge(): CigarLoungeAssembly {
      -------------------------------------------------------------------------- */
   const miniBarGroup = new THREE.Group();
   miniBarGroup.name = 'castle-mini-bar';
-  miniBarGroup.position.set(-5.06, 0, 4.30);
-  miniBarGroup.rotation.y = Math.PI / 2; // Flush against left wall, front faces +X into room!
+  miniBarGroup.position.set(5.06, 0, 4.10);
+  miniBarGroup.rotation.y = -Math.PI / 2; // Flush against right wall (Drawing Table side), front faces -X beside Bells!
 
   const bW = 1.62;
   const bD = 0.52;

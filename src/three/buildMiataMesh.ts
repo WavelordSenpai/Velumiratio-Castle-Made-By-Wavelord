@@ -51,6 +51,7 @@ export interface MiataAssembly {
   setHeadlightsOn: (on: boolean) => void;
   setUnderglowOn: (on: boolean) => void;
   setUnderglowBrightness: (level: number) => void;
+  setHeadrestTvVisible: (visible: boolean) => void;
   triggerTalkShow: () => void;
   updateAnimation: (dt: number, beatEnergy?: number, reactiveMode?: boolean) => void;
   dispose: () => void;
@@ -1207,6 +1208,39 @@ export function buildMiataMesh(options?: {
     interiorGroup.add(seat);
   });
 
+  // Admin-only subtle headrest / cabin TV screen (hidden when Admin is locked!)
+  const headrestTvGroup = new THREE.Group();
+  headrestTvGroup.position.set(0, 0.78, -0.60);
+  headrestTvGroup.rotation.x = -0.10;
+  headrestTvGroup.visible = false;
+  const tvMount = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.12, 0.036), glossBlackMat);
+  tvMount.position.set(0, -0.10, -0.02);
+  headrestTvGroup.add(tvMount);
+  const tvBezel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.30, 0.175, 0.020),
+    new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.25, metalness: 0.72 })
+  );
+  headrestTvGroup.add(tvBezel);
+  const tvGoldTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.31, 0.185, 0.012),
+    new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.3, metalness: 0.85 })
+  );
+  tvGoldTrim.position.z = -0.008;
+  headrestTvGroup.add(tvGoldTrim);
+  const tvScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.27, 0.145),
+    new THREE.MeshStandardMaterial({
+      color: 0x0b1622,
+      emissive: 0x1e3a5f,
+      emissiveIntensity: 0.65,
+      roughness: 0.12,
+      metalness: 0.25,
+    })
+  );
+  tvScreen.position.z = 0.011;
+  headrestTvGroup.add(tvScreen);
+  interiorGroup.add(headrestTvGroup);
+
   // Curved sweeping Dashboard Cowl spanning smoothly door-to-door
   const dashCurve = new THREE.CatmullRomCurve3([
     new THREE.Vector3(-0.72, 0.67, 0.42),
@@ -1826,6 +1860,9 @@ export function buildMiataMesh(options?: {
     },
     setUnderglowBrightness: (level: number) => {
       underglowBrightness = THREE.MathUtils.clamp(level, 0.15, 1.35);
+    },
+    setHeadrestTvVisible: (visible: boolean) => {
+      headrestTvGroup.visible = visible;
     },
     triggerTalkShow: () => {
       talkTimer = 1.4;

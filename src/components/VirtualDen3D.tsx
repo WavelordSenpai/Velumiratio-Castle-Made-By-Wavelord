@@ -27,6 +27,7 @@ import {
   Sun,
   Sunrise,
   Trees,
+  X,
 } from 'lucide-react';
 import type { LibraryBook, PenModel } from '../types';
 import {
@@ -126,11 +127,11 @@ const CAMERA_PRESETS: Record<
   bookshelf: { pos: [0, 2.02, -2.35], look: [0, 2.02, -4.65] },
   desk: { pos: [1.65, 1.82, 1.85], look: [3.55, 0.88, 0.55] },
   gramophone: { pos: [-1.55, 1.88, -1.35], look: [-3.55, 1.18, -3.35] },
-  piano: { pos: [2.05, 1.78, 3.65], look: [4.32, 0.96, 4.24] },
+  piano: { pos: [-1.45, 1.78, 3.60], look: [-3.85, 0.96, 3.60] },
   statue: { pos: [2.05, 1.85, -2.55], look: [3.18, 1.48, -4.38] },
   window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
-  guestbook: { pos: [1.80, 1.85, 3.05], look: [1.80, 1.05, 4.60] },
-  bells: { pos: [2.65, 1.72, 2.55], look: [4.96, 1.48, 2.55] },
+  guestbook: { pos: [-1.55, 1.80, 2.05], look: [-3.65, 1.05, 2.05] },
+  bells: { pos: [2.65, 1.72, 2.66], look: [5.00, 1.48, 2.66] },
 };
 
 const OBSTACLES_XZ = [
@@ -142,18 +143,18 @@ const OBSTACLES_XZ = [
   { minX: 3.0, maxX: 4.72, minZ: -3.48, maxZ: -0.75, maxY: 1.55 },
   // Gramophone corner table (back-left, untouched)
   { minX: -4.62, maxX: -2.75, minZ: -4.42, maxZ: -2.6, maxY: 1.85 },
-  // Grand Piano (front-right wall facing -X, clear of Rum Bar & Bells)
-  { minX: 2.55, maxX: 5.34, minZ: 3.48, maxZ: 5.02, maxY: 1.75 },
+  // Grand Piano (left wall quiet zone facing +X, away from Bar + Bells)
+  { minX: -4.92, maxX: -2.28, minZ: 2.86, maxZ: 4.34, maxY: 1.75 },
   // Roman Violin Statue + Pedestal (next to Bookshelf, untouched)
   { minX: 2.55, maxX: 3.82, minZ: -4.98, maxZ: -3.78, maxY: 2.65 },
-  // Guestbook Pedestal (front-right beside door, clear of middle walkway)
-  { minX: 1.36, maxX: 2.24, minZ: 4.18, maxZ: 5.00, maxY: 1.55 },
+  // Guestbook Pedestal (left quiet zone beside Piano, clear of middle walkway)
+  { minX: -4.08, maxX: -3.22, minZ: 1.62, maxZ: 2.48, maxY: 1.55 },
   // Cigar Lounge Coffee Table + Humidor (untouched)
   { minX: 2.08, maxX: 2.84, minZ: -2.9, maxZ: -1.34, maxY: 0.95 },
-  // Castle Rum Section / Mini Bar + stools (flush against left wall, facing +X, unobstructed)
-  { minX: -5.36, maxX: -4.22, minZ: 3.48, maxZ: 5.12, maxY: 1.95 },
-  // Bells of Velumiratio upright cabinet (flush against right wall, facing -X, clear >=1m play space)
-  { minX: 4.54, maxX: 5.34, minZ: 2.03, maxZ: 3.07, maxY: 2.45 },
+  // Castle Rum Section / Mini Bar + stools (Drawing Table right wall, aligned beside Bells, facing -X)
+  { minX: 4.18, maxX: 5.36, minZ: 3.29, maxZ: 4.91, maxY: 1.95 },
+  // Bells of Velumiratio upright cabinet (Drawing Table right wall, aligned beside Bar, facing -X)
+  { minX: 4.58, maxX: 5.38, minZ: 2.18, maxZ: 3.14, maxY: 2.45 },
 ];
 
 interface AtmospherePalette {
@@ -599,6 +600,13 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
   const isSecretDrawerOpenRef = useRef(isSecretDrawerOpen);
   isSecretDrawerOpenRef.current = isSecretDrawerOpen;
+
+  const isAdminRef = useRef(isAdmin);
+  isAdminRef.current = Boolean(isAdmin);
+
+  const [memorialOpen, setMemorialOpen] = useState(false);
+  const [memorialImgLoaded, setMemorialImgLoaded] = useState(false);
+  const [memorialImgFailed, setMemorialImgFailed] = useState(false);
 
   const hoveredBookIdRef = useRef<string | null>(null);
   const pullingBookIdRef = useRef<string | null>(null);
@@ -1520,6 +1528,165 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     engravingGroup.add(engravingArt);
     scene.add(engravingGroup);
 
+    // ADMIN-ONLY MEMORIAL PHOTO FRAME (right beside castle engraving, same height, matching dark wood / gold trim)
+    // Completely hidden when Admin is locked (no hint, no empty hook). Respectful & still.
+    const memorialGroup = new THREE.Group();
+    memorialGroup.position.set(5.26, 2.58, -4.22);
+    memorialGroup.rotation.y = -Math.PI / 2;
+    memorialGroup.visible = Boolean(isAdminRef.current);
+
+    const memFrameW = 1.46;
+    const memFrameH = frameH; // exact same height as castle engraving (1.88)
+    const memArtW = 1.20;
+    const memArtH = artH; // exact same art height as castle engraving (1.62)
+
+    const memBacking = new THREE.Mesh(
+      track(new THREE.BoxGeometry(memFrameW, memFrameH, 0.05)),
+      darkWoodMat
+    );
+    memBacking.position.set(0, 0, -0.005);
+    memorialGroup.add(memBacking);
+
+    const memMatBoard = new THREE.Mesh(
+      track(new THREE.BoxGeometry(memArtW + 0.12, memArtH + 0.12, 0.015)),
+      deepCabinetMat
+    );
+    memMatBoard.position.set(0, 0, 0.024);
+    memorialGroup.add(memMatBoard);
+
+    const memTopOuter = new THREE.Mesh(
+      track(new THREE.BoxGeometry(memFrameW + 0.04, outerBarThick, outerBarDepth)),
+      goldMat
+    );
+    memTopOuter.position.set(0, memFrameH / 2 - outerBarThick / 2, 0.032);
+    memorialGroup.add(memTopOuter);
+    const memBotOuter = memTopOuter.clone();
+    memBotOuter.position.y = -(memFrameH / 2 - outerBarThick / 2);
+    memorialGroup.add(memBotOuter);
+    const memLeftOuter = new THREE.Mesh(
+      track(new THREE.BoxGeometry(outerBarThick, memFrameH, outerBarDepth)),
+      goldMat
+    );
+    memLeftOuter.position.set(-(memFrameW / 2 - outerBarThick / 2), 0, 0.032);
+    memorialGroup.add(memLeftOuter);
+    const memRightOuter = memLeftOuter.clone();
+    memRightOuter.position.x = memFrameW / 2 - outerBarThick / 2;
+    memorialGroup.add(memRightOuter);
+
+    const memTopFillet = new THREE.Mesh(
+      track(new THREE.BoxGeometry(memArtW + filletT * 2, filletT, filletD)),
+      goldMat
+    );
+    memTopFillet.position.set(0, memArtH / 2 + filletT / 2, 0.038);
+    memorialGroup.add(memTopFillet);
+    const memBotFillet = memTopFillet.clone();
+    memBotFillet.position.y = -(memArtH / 2 + filletT / 2);
+    memorialGroup.add(memBotFillet);
+    const memLeftFillet = new THREE.Mesh(
+      track(new THREE.BoxGeometry(filletT, memArtH, filletD)),
+      goldMat
+    );
+    memLeftFillet.position.set(-(memArtW / 2 + filletT / 2), 0, 0.038);
+    memorialGroup.add(memLeftFillet);
+    const memRightFillet = memLeftFillet.clone();
+    memRightFillet.position.x = memArtW / 2 + filletT / 2;
+    memorialGroup.add(memRightFillet);
+
+    [
+      [-memFrameW / 2 + 0.04, memFrameH / 2 - 0.04],
+      [memFrameW / 2 - 0.04, memFrameH / 2 - 0.04],
+      [-memFrameW / 2 + 0.04, -memFrameH / 2 + 0.04],
+      [memFrameW / 2 - 0.04, -memFrameH / 2 + 0.04],
+    ].forEach(([rx, ry]) => {
+      const rosette = new THREE.Mesh(cornerRosetteGeo, goldMat);
+      rosette.scale.set(1, 1, 0.45);
+      rosette.position.set(rx, ry, 0.062);
+      memorialGroup.add(rosette);
+    });
+    const memCrest = new THREE.Mesh(track(new THREE.CylinderGeometry(0.095, 0.13, 0.06, 16)), goldMat);
+    memCrest.rotation.x = Math.PI / 2;
+    memCrest.scale.set(1.25, 0.55, 0.85);
+    memCrest.position.set(0, memFrameH / 2 + 0.015, 0.048);
+    memorialGroup.add(memCrest);
+
+    // Respectful dark charcoal/gold placeholder canvas ("In Loving Memory" / "Photo coming soon")
+    const memCanvas = document.createElement('canvas');
+    memCanvas.width = 512;
+    memCanvas.height = 688;
+    const memCtx = memCanvas.getContext('2d');
+    if (memCtx) {
+      const bgGrad = memCtx.createLinearGradient(0, 0, 0, 688);
+      bgGrad.addColorStop(0, '#181513');
+      bgGrad.addColorStop(0.5, '#12100e');
+      bgGrad.addColorStop(1, '#0c0a09');
+      memCtx.fillStyle = bgGrad;
+      memCtx.fillRect(0, 0, 512, 688);
+
+      memCtx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+      memCtx.lineWidth = 3;
+      memCtx.strokeRect(28, 28, 456, 632);
+      memCtx.strokeStyle = 'rgba(212, 175, 55, 0.2)';
+      memCtx.lineWidth = 1.5;
+      memCtx.strokeRect(42, 42, 428, 604);
+
+      memCtx.fillStyle = '#e7d5a8';
+      memCtx.font = 'italic 38px Georgia, serif';
+      memCtx.textAlign = 'center';
+      memCtx.fillText('In Loving Memory', 256, 336);
+
+      memCtx.fillStyle = 'rgba(231, 213, 168, 0.55)';
+      memCtx.font = '18px Georgia, serif';
+      memCtx.fillText('Photo coming soon', 256, 382);
+
+      memCtx.strokeStyle = 'rgba(212, 175, 55, 0.35)';
+      memCtx.lineWidth = 1;
+      memCtx.beginPath();
+      memCtx.moveTo(190, 412);
+      memCtx.lineTo(322, 412);
+      memCtx.stroke();
+    }
+    const memorialPlaceholderTex = track(new THREE.CanvasTexture(memCanvas));
+    memorialPlaceholderTex.colorSpace = THREE.SRGBColorSpace;
+    const memorialArtMat = track(
+      new THREE.MeshStandardMaterial({
+        map: memorialPlaceholderTex,
+        roughness: 0.68,
+        metalness: 0.04,
+      })
+    );
+
+    // SWAP MEMORIAL PHOTO HERE - replace memorial-friend.jpg
+    const memImg = new Image();
+    memImg.onload = () => {
+      if (disposed) return;
+      const realTex = track(new THREE.Texture(memImg));
+      realTex.colorSpace = THREE.SRGBColorSpace;
+      realTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+      realTex.needsUpdate = true;
+      memorialArtMat.map = realTex;
+      memorialArtMat.needsUpdate = true;
+    };
+    memImg.onerror = () => {
+      // Silently stay on respectful placeholder when photo file has not been uploaded yet
+    };
+    memImg.src = '/assets/images/memorial-friend.jpg';
+
+    const memorialArt = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(memArtW, memArtH)),
+      memorialArtMat
+    );
+    memorialArt.position.set(0, 0, 0.036);
+    memorialGroup.add(memorialArt);
+
+    const memorialHit = new THREE.Mesh(
+      track(new THREE.PlaneGeometry(memFrameW, memFrameH)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    memorialHit.position.set(0, 0, 0.06);
+    memorialHit.userData = { action: 'memorial-photo' };
+    memorialGroup.add(memorialHit);
+    scene.add(memorialGroup);
+
     // CENTER SHOP TABLE (Grounded with Plinth Feet, Brass Ferrules, Apron & H-Stretcher)
     makeContactShadow(4.1, 2.4, 0, 0.022, 0.1);
     const tableGroup = new THREE.Group();
@@ -1619,6 +1786,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
     // PENS ON TABLE — realistic fountain pen scale (<1/3 table length), lying flat inside velvet tray
     const clickables: THREE.Object3D[] = [];
+    clickables.push(memorialHit);
     const penAssemblies: Array<{ dispose: () => void }> = [];
     const displayedPens = pensRef.current.slice(0, 6);
     displayedPens.forEach((p, idx) => {
@@ -1729,7 +1897,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     const fillerMat = track(new THREE.MeshStandardMaterial({ roughness: 0.68, metalness: 0.1 }));
     const fillerPositions: Array<{ x: number; y: number; color: number; tilt?: number }> = [];
     const fillerPalette = [0x1c1917, 0x3f1016, 0x281b12, 0x162420, 0x352613];
-    [0.65, 3.08].forEach((sy, rIdx) => {
+    [3.08].forEach((sy, rIdx) => {
       for (let i = 0; i < 16; i++) {
         if (i === 7 || i === 8) continue;
         fillerPositions.push({
@@ -1756,20 +1924,31 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     shelfGroup.add(instancedFillers);
 
     const interactiveBooks: Book3DAssembly[] = [];
-    const showcaseBooks = booksRef.current.slice(0, 12);
+    const showcaseBooks = booksRef.current.slice(0, 20);
     const bookSlots = [
+      // Upper shelf (y = 2.54) — 6 books
       { x: -1.75, y: 2.54 },
       { x: -1.3, y: 2.54 },
       { x: -0.85, y: 2.54 },
       { x: 0.55, y: 2.54 },
       { x: 1.0, y: 2.54 },
       { x: 1.45, y: 2.54 },
+      // Middle shelf (y = 1.71) — 6 books
       { x: -1.75, y: 1.71 },
       { x: -1.3, y: 1.71 },
       { x: -0.85, y: 1.71 },
       { x: 0.55, y: 1.71 },
       { x: 1.0, y: 1.71 },
       { x: 1.45, y: 1.71 },
+      // Lower shelf (y = 0.88) — 8 books (fits all 19 public books!)
+      { x: -1.85, y: 0.88 },
+      { x: -1.42, y: 0.88 },
+      { x: -0.99, y: 0.88 },
+      { x: -0.56, y: 0.88 },
+      { x: 0.52, y: 0.88 },
+      { x: 0.95, y: 0.88 },
+      { x: 1.38, y: 0.88 },
+      { x: 1.81, y: 0.88 },
     ];
 
     showcaseBooks.forEach((bk, idx) => {
@@ -2430,12 +2609,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     deskGroup.add(deskHit);
     scene.add(deskGroup);
 
-    // RIGHT WALL (FRONT-RIGHT CORNER, AWAY FROM RUM BAR): PLAYABLE 88-KEY BLACK GRAND PIANO
+    // LEFT WALL (QUIET ZONE, AWAY FROM BAR + BELLS): PLAYABLE 88-KEY BLACK GRAND PIANO
     const pianoStatueAniso = Math.min(renderer.capabilities.getMaxAnisotropy?.() || 4, 8);
-    makeContactShadow(2.8, 2.0, 4.32, 0.008, 4.24);
+    makeContactShadow(2.8, 2.0, -3.85, 0.008, 3.60);
     const pianoAsm = buildGrandPianoMesh(pianoStatueAniso);
-    pianoAsm.group.position.set(4.32, 0, 4.24);
-    pianoAsm.group.rotation.y = Math.PI / 2; // Keyboard & bench face -X into the room
+    pianoAsm.group.position.set(-3.85, 0, 3.60);
+    pianoAsm.group.rotation.y = -Math.PI / 2; // Keyboard & bench face +X into the room
     clickables.push(pianoAsm.hitMesh);
     scene.add(pianoAsm.group);
 
@@ -2487,18 +2666,18 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       mclaren: universalCarAudioEngine.getSnapshot().cars.mclaren.talkPulseId,
     };
 
-    // ANCIENT TOME GUESTBOOK STAND (tucked beside front-right door trim, clear of walkway & piano)
-    makeContactShadow(0.92, 0.82, 1.80, 0.008, 4.60);
+    // ANCIENT TOME GUESTBOOK STAND (left quiet zone beside Piano — Piano + Guestbook together)
+    makeContactShadow(0.92, 0.82, -3.65, 0.008, 2.05);
     const guestbookAsm = buildGuestbookStand();
-    guestbookAsm.group.position.set(1.80, 0, 4.60);
-    guestbookAsm.group.rotation.y = Math.PI;
+    guestbookAsm.group.position.set(-3.65, 0, 2.05);
+    guestbookAsm.group.rotation.y = Math.PI / 2;
     clickables.push(guestbookAsm.hitMesh);
     clickables.push(doorPanel, groundsPlaque);
     scene.add(guestbookAsm.group);
 
-    // CIGAR LOUNGE (Coffee Table + Humidor untouched) & RUM SECTION / MINI BAR (flush against left wall)
+    // CIGAR LOUNGE (Coffee Table + Humidor untouched) & RUM SECTION / MINI BAR (Drawing Table right wall beside Bells)
     makeContactShadow(0.86, 1.62, 2.46, 0.008, -2.12);
-    makeContactShadow(0.92, 1.82, -4.85, 0.008, 4.30);
+    makeContactShadow(0.92, 1.82, 4.85, 0.008, 4.10);
     const cigarLoungeAsm = buildCigarLounge();
     cigarLoungeAsm.setDarkGothic(themeRef.current === 'dark-gothic');
     clickables.push(...cigarLoungeAsm.clickables);
@@ -2506,8 +2685,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     scene.add(cigarLoungeAsm.miniBarGroup);
     cigarLoungeRef.current = cigarLoungeAsm;
 
-    // BELLS OF VELUMIRATIO 3D CABINET (flush against right wall facing -X, dedicated spotlight, clear front)
-    makeContactShadow(0.86, 1.12, 4.96, 0.008, 2.55);
+    // BELLS OF VELUMIRATIO 3D CABINET (Drawing Table right wall beside Bar, facing -X, dedicated spotlight, clear front)
+    makeContactShadow(0.86, 1.12, 4.96, 0.008, 2.66);
     const bellsAsm = buildBellsCabinet(loadLocalConfig());
     bellsAsm.setDarkGothic(themeRef.current === 'dark-gothic');
     clickables.push(bellsAsm.hitMesh);
@@ -2515,8 +2694,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     bellsCabinetRef.current = bellsAsm;
 
     const bellsSpot = new THREE.SpotLight(0xffe7b3, 12, 9.5, Math.PI / 5.2, 0.55, 1.4);
-    bellsSpot.position.set(3.35, 4.25, 2.55);
-    bellsSpot.target.position.set(4.96, 1.48, 2.55);
+    bellsSpot.position.set(3.35, 4.25, 2.66);
+    bellsSpot.target.position.set(5.00, 1.48, 2.66);
     scene.add(bellsSpot, bellsSpot.target);
 
     // SEASONAL GIFT TREE(S) — Zone 1: Back-left corner by window, compact footprint, clear of walkway
@@ -2743,7 +2922,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
       raycaster.setFromCamera(pointer, camera);
-      const hits = raycaster.intersectObjects(clickables, false);
+      const rawHits = raycaster.intersectObjects(clickables, false);
+      const hits = rawHits.filter(
+        (h) => h.object.userData?.action !== 'memorial-photo' || isAdminRef.current
+      );
       if (hits.length > 0) {
         // Prioritize explicit gold W handle, lounge items, and car interactive parts
         const drawerHit = hits.find((h) => h.object.userData?.action === 'secret-drawer');
@@ -2895,6 +3077,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
           callbacksRef.current.onOpenGiftTree?.(data.eventId);
+        } else if (data.action === 'memorial-photo' && isAdminRef.current) {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setMemorialOpen(true);
         }
       }
     };
@@ -3015,6 +3201,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       gardenAsm.update(elapsedAtmos);
       cigarLoungeAsm.update(elapsedAtmos, dt);
       bellsAsm.update(elapsedAtmos);
+      memorialGroup.visible = Boolean(isAdminRef.current);
       for (let ti = 0; ti < seasonalTreeAsmsRef.current.length; ti++) {
         seasonalTreeAsmsRef.current[ti].update(elapsedAtmos);
       }
@@ -3221,6 +3408,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       miataAsm.setHeadlightsOn(miataState.headlightsOn);
       miataAsm.setUnderglowOn(miataState.underglowOn);
       miataAsm.setUnderglowBrightness(miataState.underglowBrightness);
+      miataAsm.setHeadrestTvVisible(Boolean(isAdminRef.current));
       if (miataState.talkPulseId !== lastCarTalkId.miata) {
         lastCarTalkId.miata = miataState.talkPulseId;
         miataAsm.triggerTalkShow();
@@ -3242,6 +3430,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       mclarenAsm.setHeadlightsOn(mclarenState.headlightsOn);
       mclarenAsm.setUnderglowOn(mclarenState.underglowOn);
       mclarenAsm.setUnderglowBrightness(mclarenState.underglowBrightness);
+      mclarenAsm.setHeadrestTvVisible(Boolean(isAdminRef.current));
       if (mclarenState.talkPulseId !== lastCarTalkId.mclaren) {
         lastCarTalkId.mclaren = mclarenState.talkPulseId;
         mclarenAsm.triggerTalkShow();
@@ -3931,6 +4120,53 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
             onConfigSync={(cfg) => bellsCabinetRef.current?.updateConfigDisplay(cfg)}
           />
         </Suspense>
+      )}
+
+      {/* Admin-only respectful enlarged Memorial Photo view (no animation, sound, or confetti) */}
+      {isAdmin && memorialOpen && (
+        <div
+          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
+          onClick={() => setMemorialOpen(false)}
+        >
+          <div
+            className="relative w-full max-w-md bg-[#12100E] border border-[#D4AF37]/45 rounded-lg p-5 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setMemorialOpen(false)}
+              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-[#1C1814] border border-[#D4AF37]/30 text-[#EAE2D3] flex items-center justify-center"
+              aria-label="Close"
+            >
+              <X className="w-4 h-4" />
+            </button>
+
+            <div className="border-2 border-[#D4AF37]/50 bg-[#0C0A09] aspect-[3/4] w-full flex items-center justify-center overflow-hidden">
+              {!memorialImgFailed && (
+                <img
+                  src="/assets/images/memorial-friend.jpg"
+                  alt="In Loving Memory"
+                  onLoad={() => setMemorialImgLoaded(true)}
+                  onError={() => setMemorialImgFailed(true)}
+                  className={memorialImgLoaded ? 'w-full h-full object-cover' : 'hidden'}
+                />
+              )}
+              {(!memorialImgLoaded || memorialImgFailed) && (
+                <div className="text-center px-6 py-8 border border-[#D4AF37]/25 m-4 flex flex-col items-center justify-center flex-1 h-[calc(100%-2rem)]">
+                  <p className="font-serif-display italic text-2xl text-[#E7D5A8]">
+                    In Loving Memory
+                  </p>
+                  <p className="text-xs text-[#E7D5A8]/55 mt-2">Photo coming soon</p>
+                  <div className="w-16 h-px bg-[#D4AF37]/30 mt-5" />
+                </div>
+              )}
+            </div>
+
+            <p className="text-center font-serif-display italic text-lg text-[#E7D5A8] mt-4">
+              In Loving Memory
+            </p>
+          </div>
+        </div>
       )}
     </div>
   );

@@ -37,6 +37,7 @@ export interface McLarenAssembly {
   setHeadlightsOn: (on: boolean) => void;
   setUnderglowOn: (on: boolean) => void;
   setUnderglowBrightness: (level: number) => void;
+  setHeadrestTvVisible: (visible: boolean) => void;
   triggerTalkShow: () => void;
   updateAnimation: (dt: number, beatEnergy?: number, reactiveMode?: boolean) => void;
   dispose: () => void;
@@ -455,25 +456,40 @@ function buildHoodAndNoseSurface(): THREE.BufferGeometry {
   );
 }
 
-/** Flush curved eye-socket teardrop headlight conforming EXACTLY to the front fender surface */
-function buildFlushEyeSocketGeo(side: 1 | -1, yLift = 0.005, widthShrink = 1.0): THREE.BufferGeometry {
+/**
+ * Accurate McLaren 720S Spider recessed horizontal "eye-socket" front fender intake light housing.
+ * Wide, low, sharply-angled horizontal cavity conforming flush to the front fender/nose curvature.
+ */
+function buildFlushEyeSocketGeo(
+  side: 1 | -1,
+  yLift = 0.004,
+  scaleU = 1.0,
+  scaleV = 1.0
+): THREE.BufferGeometry {
   return buildLoftedGrid(
-    14,
-    10,
+    18,
+    12,
     (u, v) => {
-      // u along Z (0 = rear tail corner, 1 = sharp front nose corner)
-      const z = 1.62 + u * 0.48;
-      // Sleek tapered almond / teardrop eye profile
-      const env = Math.sin(Math.pow(u, 0.78) * Math.PI);
-      const centerS = 0.69 + 0.09 * u;
-      const halfSpanS = (0.195 * env + 0.014) * widthShrink;
-      const absS = clamp(centerS + (v * 2 - 1) * halfSpanS, 0.34, 0.985);
+      // u spans HORIZONTALLY across the front corner (0 = inner nose side, 1 = swept outer fender corner)
+      const uCentered = (u - 0.5) * scaleU + 0.5;
+      const uClamped = clamp(uCentered, 0, 1);
+
+      // Swept low horizontal profile angling gracefully backward toward the wheel arch
+      const zCenter = 2.135 - Math.pow(uClamped, 1.18) * 0.285;
+      // Sleek sharp taper at inner nose tip and swept outer wing corner (never stretched vertically!)
+      const env = Math.sin(Math.pow(uClamped, 0.72) * Math.PI);
+      const halfSpanZ = (0.105 * env + 0.012) * scaleV;
+      const vOffset = (v * 2 - 1) * halfSpanZ;
+      const z = clamp(zCenter + vOffset, 1.72, 2.255);
+
+      const absS = clamp(0.41 + uClamped * 0.54, 0.34, 0.985);
       const edgeHw = halfWidthAt(z) - 0.095 - (z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 : 0);
       const x = side * absS * edgeHw;
-      const y = hoodSurfaceY(absS, z) + yLift;
+      // Slightly deeper along upper edge to sit seamlessly recessed under the fender lip
+      const y = hoodSurfaceY(absS, z) + yLift - (v > 0.5 ? 0.002 * (v - 0.5) : 0);
       return [x, y, z];
     },
-    side === 1
+    side === -1
   );
 }
 
@@ -1121,36 +1137,108 @@ export function buildMcLarenMesh(options?: {
   });
 
   /* --------------------------------------------------------------------------
-     2. SUNK-IN FLUSH "EYE-SOCKET" TEARDROP HEADLIGHTS (NOTHING FLOATING!)
+     2. ACCURATE McLAREN 720S SPIDER RECESSED HORIZONTAL "EYE-SOCKET" HEADLIGHTS
      -------------------------------------------------------------------------- */
   const headlightsHit = new THREE.Group();
   bodyRoot.add(headlightsHit);
 
+  const smokedCoverMat = new THREE.MeshPhysicalMaterial({
+    color: 0xdbeafe,
+    transparent: true,
+    opacity: 0.24,
+    roughness: 0.06,
+    metalness: 0.1,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.04,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+  const projectorHousingMat = new THREE.MeshStandardMaterial({
+    color: 0x161920,
+    roughness: 0.32,
+    metalness: 0.85,
+  });
+  const projectorRingMat = new THREE.MeshStandardMaterial({
+    color: 0xd1d5db,
+    roughness: 0.2,
+    metalness: 0.92,
+  });
+
   [-1, 1].forEach((side) => {
     const s = side as 1 | -1;
 
-    // Curved gloss-black eye-socket bezel conforming 100% FLUSH to front fender surface!
-    const socket = new THREE.Mesh(buildFlushEyeSocketGeo(s, 0.004, 1.0), glossBlackMat);
-    bodyRoot.add(socket);
+    // 1. Wide sculpted low horizontal gloss-black eye-socket bezel flush with front fender corner
+    const socketBezel = new THREE.Mesh(
+      buildFlushEyeSocketGeo(s, 0.0028, 1.0, 1.0),
+      glossBlackMat
+    );
+    bodyRoot.add(socketBezel);
 
-    // Subtle smoked inner recess rim
-    const innerRecess = new THREE.Mesh(buildFlushEyeSocketGeo(s, 0.006, 0.86), matteDarkMat);
+    // 2. Deeper matte-black recessed intake cavity inset cleanly inside bezel
+    const innerRecess = new THREE.Mesh(
+      buildFlushEyeSocketGeo(s, 0.0046, 0.88, 0.78),
+      matteDarkMat
+    );
     bodyRoot.add(innerRecess);
 
-    // Sleek thin steady white eye-shape LED blade nestled flush inside black eye-socket!
-    const ledCurvePts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 8; i++) {
-      const u = 0.14 + (i / 8) * 0.72;
-      const z = 1.62 + u * 0.48;
-      const absS = clamp(0.69 + 0.09 * u, 0.42, 0.94);
+    // 3. Dual recessed LED projector lenses positioned symmetrically inside the eye socket
+    const projectorSpecs = [
+      { u: 0.38, r: 0.025, zBias: 0.014 },
+      { u: 0.64, r: 0.022, zBias: -0.004 },
+    ];
+    projectorSpecs.forEach(({ u, r, zBias }) => {
+      const pz = clamp(2.135 - Math.pow(u, 1.18) * 0.285 + zBias, 1.76, 2.23);
+      const absS = clamp(0.41 + u * 0.54, 0.34, 0.96);
+      const edgeHw = halfWidthAt(pz) - 0.095 - (pz > 1.78 ? smoothstep(1.78, 2.28, pz) * 0.032 : 0);
+      const px = s * absS * edgeHw;
+      const py = hoodSurfaceY(absS, pz) + 0.007;
+
+      const projGroup = new THREE.Group();
+      projGroup.position.set(px, py, pz);
+      projGroup.rotation.y = s * -0.26;
+      projGroup.rotation.x = 0.28;
+
+      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.18, r * 1.05, 0.022, 16), projectorHousingMat);
+      barrel.rotation.x = Math.PI / 2;
+      projGroup.add(barrel);
+
+      const trimRing = new THREE.Mesh(new THREE.TorusGeometry(r * 1.06, 0.0035, 8, 18), projectorRingMat);
+      trimRing.position.z = 0.01;
+      projGroup.add(trimRing);
+
+      const lens = new THREE.Mesh(new THREE.SphereGeometry(r * 0.88, 14, 12), headlightMat);
+      lens.scale.set(1, 0.72, 0.45);
+      lens.position.z = 0.008;
+      projGroup.add(lens);
+
+      bodyRoot.add(projGroup);
+    });
+
+    // 4. Signature slim swept-back horizontal LED DRL blade along the LOWER outer rim of the cavity
+    const drlPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const u = 0.08 + (i / 10) * 0.84;
+      const zCenter = 2.135 - Math.pow(u, 1.18) * 0.285;
+      const env = Math.sin(Math.pow(u, 0.72) * Math.PI);
+      const halfSpanZ = 0.105 * env + 0.012;
+      // Follow the lower front lip (v ≈ 0.86 → forward/lower nose edge)
+      const z = clamp(zCenter + halfSpanZ * 0.72, 1.76, 2.248);
+      const absS = clamp(0.41 + u * 0.54, 0.34, 0.96);
       const edgeHw = halfWidthAt(z) - 0.095 - (z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 : 0);
-      ledCurvePts.push(new THREE.Vector3(s * absS * edgeHw, hoodSurfaceY(absS, z) + 0.011, z));
+      drlPts.push(new THREE.Vector3(s * absS * edgeHw, hoodSurfaceY(absS, z) + 0.0095, z));
     }
     const ledBlade = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ledCurvePts), 16, 0.011, 8, false),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlPts), 22, 0.0072, 8, false),
       headlightMat
     );
     bodyRoot.add(ledBlade);
+
+    // 5. Crystal flush smoked polycarbonate cover sealing the eye-socket cleanly
+    const lensCover = new THREE.Mesh(
+      buildFlushEyeSocketGeo(s, 0.013, 0.98, 0.96),
+      smokedCoverMat
+    );
+    bodyRoot.add(lensCover);
 
     // Flush subtle outer amber corner reflector tucked along outer fender skirt
     const marker = new THREE.Mesh(
@@ -1163,10 +1251,10 @@ export function buildMcLarenMesh(options?: {
 
     // Direct invisible Mesh hitbox for reliable clicking on both headlights
     const hlHitBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.42, 0.18, 0.48),
+      new THREE.BoxGeometry(0.46, 0.16, 0.42),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hlHitBox.position.set(s * 0.62, 0.56, 1.84);
+    hlHitBox.position.set(s * 0.58, 0.48, 2.02);
     hlHitBox.userData = { action: 'car-headlights', carId: 'mclaren' };
     headlightsHit.add(hlHitBox);
   });
@@ -1438,6 +1526,39 @@ export function buildMcLarenMesh(options?: {
   const consoleBox = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.22, 0.88), carbonMat);
   consoleBox.position.set(0, 0.33, 0.02);
   bodyRoot.add(consoleBox);
+
+  // Admin-only subtle headrest / cabin TV screen (hidden when Admin is locked!)
+  const headrestTvGroup = new THREE.Group();
+  headrestTvGroup.position.set(0, 0.74, -0.35);
+  headrestTvGroup.rotation.x = -0.10;
+  headrestTvGroup.visible = false;
+  const tvMount = new THREE.Mesh(new THREE.BoxGeometry(0.045, 0.10, 0.04), glossBlackMat);
+  tvMount.position.set(0, -0.09, -0.02);
+  headrestTvGroup.add(tvMount);
+  const tvBezel = new THREE.Mesh(
+    new THREE.BoxGeometry(0.32, 0.19, 0.022),
+    new THREE.MeshStandardMaterial({ color: 0x101216, roughness: 0.25, metalness: 0.72 })
+  );
+  headrestTvGroup.add(tvBezel);
+  const tvGoldTrim = new THREE.Mesh(
+    new THREE.BoxGeometry(0.33, 0.20, 0.012),
+    new THREE.MeshStandardMaterial({ color: 0xd4af37, roughness: 0.3, metalness: 0.85 })
+  );
+  tvGoldTrim.position.z = -0.008;
+  headrestTvGroup.add(tvGoldTrim);
+  const tvScreen = new THREE.Mesh(
+    new THREE.PlaneGeometry(0.29, 0.16),
+    new THREE.MeshStandardMaterial({
+      color: 0x0b1622,
+      emissive: 0x1e3a5f,
+      emissiveIntensity: 0.65,
+      roughness: 0.12,
+      metalness: 0.25,
+    })
+  );
+  tvScreen.position.z = 0.012;
+  headrestTvGroup.add(tvScreen);
+  bodyRoot.add(headrestTvGroup);
 
   // Flat-bottom 3-spoke forged racing steering wheel facing driver (-X)
   const wheelPivot = new THREE.Group();
@@ -1801,6 +1922,9 @@ export function buildMcLarenMesh(options?: {
     setHeadlightsOn,
     setUnderglowOn,
     setUnderglowBrightness,
+    setHeadrestTvVisible: (visible: boolean) => {
+      headrestTvGroup.visible = visible;
+    },
     triggerTalkShow,
     updateAnimation,
     dispose,

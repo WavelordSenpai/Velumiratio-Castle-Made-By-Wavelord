@@ -15,8 +15,10 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Tv,
   X,
 } from 'lucide-react';
+import { CarCinemaPanel } from './CarCinemaPanel';
 import {
   buildMcLarenMesh,
   MCLAREN_PAINT_OPTIONS,
@@ -38,6 +40,7 @@ import {
 interface ToothlessViewerModalProps {
   open: boolean;
   initialCarId?: CarId;
+  isAdmin?: boolean;
   onClose: () => void;
 }
 
@@ -51,6 +54,7 @@ const MCLAREN_PHOTOS = [
 export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   open,
   initialCarId = 'miata',
+  isAdmin = false,
   onClose,
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
@@ -65,6 +69,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   );
   const [showPhotos, setShowPhotos] = useState(false);
   const [talkStatus, setTalkStatus] = useState<string | null>(null);
+  const [cinemaOpen, setCinemaOpen] = useState(false);
 
   const carIdRef = useRef<CarId>(carId);
   carIdRef.current = carId;
@@ -78,6 +83,16 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     return universalCarAudioEngine.subscribe(setSnap);
   }, []);
 
+  // Immediately close Car Cinema & pause car audio if Admin locks or modal closes
+  useEffect(() => {
+    if (!isAdmin || !open) {
+      setCinemaOpen(false);
+      if (!isAdmin) {
+        universalCarAudioEngine.pause();
+      }
+    }
+  }, [isAdmin, open]);
+
   // When modal opens, activate the requested car (transferring music seamlessly if already playing!)
   useEffect(() => {
     if (open) {
@@ -87,6 +102,10 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       setTalkStatus(null);
     }
   }, [open, initialCarId]);
+
+  const handleCloseCinema = () => {
+    setCinemaOpen(false);
+  };
 
   const handleSelectCar = (nextId: CarId) => {
     setCarId(nextId);
@@ -110,6 +129,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       miata.setHeadlightsOn(s.headlightsOn);
       miata.setUnderglowOn(s.underglowOn);
       miata.setUnderglowBrightness(s.underglowBrightness);
+      miata.setHeadrestTvVisible(Boolean(isAdmin));
       if (s.talkPulseId !== lastTalkRef.current.miata) {
         lastTalkRef.current.miata = s.talkPulseId;
         miata.triggerTalkShow();
@@ -127,12 +147,13 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       mclaren.setHeadlightsOn(s.headlightsOn);
       mclaren.setUnderglowOn(s.underglowOn);
       mclaren.setUnderglowBrightness(s.underglowBrightness);
+      mclaren.setHeadrestTvVisible(Boolean(isAdmin));
       if (s.talkPulseId !== lastTalkRef.current.mclaren) {
         lastTalkRef.current.mclaren = s.talkPulseId;
         mclaren.triggerTalkShow();
       }
     }
-  }, [snap]);
+  }, [snap, isAdmin]);
 
   // Mount interactive 3D turntable scene for the currently selected car
   useEffect(() => {
@@ -243,6 +264,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       miata.setHeadlightsOn(s.headlightsOn);
       miata.setUnderglowOn(s.underglowOn);
       miata.setUnderglowBrightness(s.underglowBrightness);
+      miata.setHeadrestTvVisible(Boolean(isAdmin));
       miataRef.current = miata;
       mclarenRef.current = null;
       activeGroup = miata.group;
@@ -262,6 +284,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       mclaren.setHeadlightsOn(s.headlightsOn);
       mclaren.setUnderglowOn(s.underglowOn);
       mclaren.setUnderglowBrightness(s.underglowBrightness);
+      mclaren.setHeadrestTvVisible(Boolean(isAdmin));
       mclarenRef.current = mclaren;
       miataRef.current = null;
       activeGroup = mclaren.group;
@@ -380,8 +403,8 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
             </h2>
             <p className="text-[11px] sm:text-xs text-[#EBD078] truncate">
               {carId === 'miata'
-                ? 'Tap Roof to fold · Tap Doors or Headlights · Universal Car Sound System'
-                : 'Spider Top · Dihedral Butterfly Doors · Tap Headlights · Universal Car Sound System'}
+                ? 'Tap Roof to fold · Tap Doors or Headlights'
+                : 'Spider Top · Dihedral Butterfly Doors · Tap Headlights'}
             </p>
           </div>
 
@@ -443,6 +466,15 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
               <RotateCcw className="w-3.5 h-3.5" />
               <span>Reset</span>
             </button>
+
+            {/* Admin-only 3-tab Car Cinema overlay (MP4s + YouTube IFrame API + Wavelord's Playlist) */}
+            {isAdmin && cinemaOpen && (
+              <CarCinemaPanel
+                carId={carId}
+                isAdmin={isAdmin}
+                onClose={handleCloseCinema}
+              />
+            )}
           </div>
         ) : (
           <div className="p-4 sm:p-6 bg-[#0E0B09] space-y-4 max-h-[430px] overflow-y-auto">
@@ -612,10 +644,35 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
               <span>Talk</span>
             </button>
 
+            {isAdmin && (
+              <button
+                type="button"
+                onClick={() => {
+                  if (cinemaOpen) {
+                    handleCloseCinema();
+                  } else {
+                    setShowPhotos(false);
+                    setCinemaOpen(true);
+                  }
+                }}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                  cinemaOpen
+                    ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                    : 'bg-[#1D1813] text-[#F5EFE4] border-[#D4AF37]/45 hover:border-[#D4AF37]'
+                }`}
+              >
+                <Tv className="w-4 h-4" />
+                <span>Car Cinema</span>
+              </button>
+            )}
+
             {carId === 'mclaren' && (
               <button
                 type="button"
-                onClick={() => setShowPhotos((v) => !v)}
+                onClick={() => {
+                  if (cinemaOpen) handleCloseCinema();
+                  setShowPhotos((v) => !v);
+                }}
                 className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
                   showPhotos
                     ? 'bg-[#3A020D] text-[#F5EFE4] border-[#D4AF37]/60'
@@ -628,88 +685,90 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
             )}
           </div>
 
-          {/* ONE Shared Universal Car Sound System */}
-          <div className="pt-2.5 border-t border-white/10 space-y-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-2 min-w-0">
-                <p className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] flex items-center gap-1.5 whitespace-nowrap">
-                  <Music className="w-3.5 h-3.5" />
-                  <span>Universal Car Sound System · Active: {carId === 'miata' ? 'Miata MX-5' : 'McLaren'}</span>
-                </p>
-              </div>
+          {/* Admin-only Shared Universal Car Sound System (completely hidden when locked) */}
+          {isAdmin && (
+            <div className="pt-2.5 border-t border-white/10 space-y-2.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <p className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] flex items-center gap-1.5 whitespace-nowrap">
+                    <Music className="w-3.5 h-3.5" />
+                    <span>Universal Car Sound System · Active: {carId === 'miata' ? 'Miata MX-5' : 'McLaren'}</span>
+                  </p>
+                </div>
 
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => universalCarAudioEngine.prevTrack()}
-                  className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
-                  aria-label="Previous song"
-                >
-                  <SkipBack className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => universalCarAudioEngine.togglePlayPause(carId)}
-                  className="min-h-[34px] px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1"
-                  aria-label={snap.isPlaying ? 'Pause car music' : 'Play car music'}
-                >
-                  {snap.isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                  <span>{snap.isPlaying ? 'Pause' : 'Play'}</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => universalCarAudioEngine.nextTrack()}
-                  className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
-                  aria-label="Next song"
-                >
-                  <SkipForward className="w-3.5 h-3.5" />
-                </button>
-                <label className="flex items-center gap-1.5 text-[11px] text-[#CFC5B6] ml-1">
-                  <span>Vol</span>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.05}
-                    value={snap.volume}
-                    onChange={(e) => universalCarAudioEngine.setVolume(Number(e.target.value))}
-                    className="w-20 accent-[#D4AF37]"
-                    aria-label="Universal car sound volume"
-                  />
-                </label>
-              </div>
-            </div>
-
-            {snap.audioError && <p className="text-[11px] text-[#F5C2C7]">{snap.audioError}</p>}
-
-            <div className="flex flex-wrap gap-2">
-              {UNIVERSAL_CAR_PLAYLIST.map((track) => {
-                const isCurrent = snap.currentTrackId === track.id;
-                const active = isCurrent && snap.isPlaying;
-                return (
+                <div className="flex items-center gap-2">
                   <button
-                    key={track.id}
                     type="button"
-                    onClick={() =>
-                      isCurrent
-                        ? universalCarAudioEngine.togglePlayPause(carId)
-                        : universalCarAudioEngine.playTrack(track.id, carId)
-                    }
-                    className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border transition ${
-                      active
-                        ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
-                        : isCurrent
-                          ? 'bg-[#3A020D] border-[#D4AF37] text-[#F3DFA0]'
-                          : 'bg-[#191512] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
-                    }`}
+                    onClick={() => universalCarAudioEngine.prevTrack()}
+                    className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
+                    aria-label="Previous song"
                   >
-                    {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                    <span>{track.title}</span>
+                    <SkipBack className="w-3.5 h-3.5" />
                   </button>
-                );
-              })}
+                  <button
+                    type="button"
+                    onClick={() => universalCarAudioEngine.togglePlayPause(carId)}
+                    className="min-h-[34px] px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1"
+                    aria-label={snap.isPlaying ? 'Pause car music' : 'Play car music'}
+                  >
+                    {snap.isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    <span>{snap.isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => universalCarAudioEngine.nextTrack()}
+                    className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
+                    aria-label="Next song"
+                  >
+                    <SkipForward className="w-3.5 h-3.5" />
+                  </button>
+                  <label className="flex items-center gap-1.5 text-[11px] text-[#CFC5B6] ml-1">
+                    <span>Vol</span>
+                    <input
+                      type="range"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={snap.volume}
+                      onChange={(e) => universalCarAudioEngine.setVolume(Number(e.target.value))}
+                      className="w-20 accent-[#D4AF37]"
+                      aria-label="Universal car sound volume"
+                    />
+                  </label>
+                </div>
+              </div>
+
+              {snap.audioError && <p className="text-[11px] text-[#F5C2C7]">{snap.audioError}</p>}
+
+              <div className="flex flex-wrap gap-2">
+                {UNIVERSAL_CAR_PLAYLIST.map((track) => {
+                  const isCurrent = snap.currentTrackId === track.id;
+                  const active = isCurrent && snap.isPlaying;
+                  return (
+                    <button
+                      key={track.id}
+                      type="button"
+                      onClick={() =>
+                        isCurrent
+                          ? universalCarAudioEngine.togglePlayPause(carId)
+                          : universalCarAudioEngine.playTrack(track.id, carId)
+                      }
+                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border transition ${
+                        active
+                          ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
+                          : isCurrent
+                            ? 'bg-[#3A020D] border-[#D4AF37] text-[#F3DFA0]'
+                            : 'bg-[#191512] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                      }`}
+                    >
+                      {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                      <span>{track.title}</span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-          </div>
+          )}
         </div>
       </div>
     </div>

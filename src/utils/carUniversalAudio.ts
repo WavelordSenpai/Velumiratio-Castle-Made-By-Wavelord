@@ -23,6 +23,27 @@ export const UNIVERSAL_CAR_PLAYLIST: CarMusicTrack[] = [
     src: '/assets/aistudio/Serhat_Durmus_-_Hislerim__ft._Zerrin__262034ec.mp3',
   },
   {
+    id: 'clair-de-lune',
+    title: 'Clair de Lune (Studio Version)',
+    artist: 'Claude Debussy',
+    kind: 'mp3',
+    src: '/assets/aistudio/Clair_de_Lune__Studio_Version__2cb57098.mp3',
+  },
+  {
+    id: 'caprice-24',
+    title: 'Caprice No. 24',
+    artist: 'Niccolò Paganini',
+    kind: 'mp3',
+    src: '/assets/aistudio/Niccol__Paganini_-_Caprice_No._24_002b06ef.mp3',
+  },
+  {
+    id: 'swan-lake',
+    title: 'Swan Lake (Swan Theme)',
+    artist: 'Pyotr Ilyich Tchaikovsky',
+    kind: 'mp3',
+    src: '/assets/aistudio/Tchaikovsky_-_Swan_Lake__Swan_Theme__7672cd66.mp3',
+  },
+  {
     id: 'night-drive',
     title: 'Midnight Cruise',
     artist: 'Velumiratio Studio',

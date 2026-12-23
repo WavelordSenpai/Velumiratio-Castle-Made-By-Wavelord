@@ -536,6 +536,7 @@ export default function App() {
 
   const handleLockAdmin = () => {
     void logoutAdminSession();
+    universalCarAudioEngine.pause();
     setIsAdmin(false);
     addDebugLog('info', 'Admin', 'Admin locked.');
   };
@@ -1662,6 +1663,7 @@ export default function App() {
           <ToothlessViewerModal
             open={toothlessOpen}
             initialCarId={activeCarModalId}
+            isAdmin={isAdmin}
             onClose={() => setToothlessOpen(false)}
           />
         )}

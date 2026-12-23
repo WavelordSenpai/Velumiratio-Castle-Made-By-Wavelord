@@ -344,6 +344,118 @@ export const LIBRARY_BOOKS: LibraryBook[] = [
       `Non quia difficilia sunt non audemus, sed quia non audemus difficilia sunt.\n\nIt is not because things are difficult that we do not dare; it is because we do not dare that they are difficult.\n\n— Lucius Annaeus Seneca, Epistulae Morales\n\n[Illuminated Black Baccara Ink Placeholder — Replace with full Latin PDF.]`,
     ],
   },
+  {
+    id: 'breaking-the-habit-pdf',
+    title: 'Breaking the Habit of Being Yourself',
+    author: 'Dr. Joe Dispenza',
+    editionNote: 'Public Library PDF Edition',
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'heart-eye',
+    },
+    pdfUrl: '/assets/aistudio/Breaking_the_Habit_of_Being_Yourself-Joe_Dispenza__8c937c9a.pdf',
+    pages: [
+      'Full PDF Edition — Breaking the Habit of Being Yourself by Dr. Joe Dispenza. Opens directly inside the Library Reader.',
+    ],
+  },
+  {
+    id: 'you-are-the-placebo-pdf',
+    title: 'You Are the Placebo',
+    author: 'Dr. Joe Dispenza',
+    editionNote: 'Public Library PDF Edition',
+    cover: {
+      leatherType: 'dark-wood-leather',
+      motif: 'heart-eye',
+    },
+    pdfUrl: '/assets/aistudio/You_Are_the_Placebo-_Dr.Joe_Dispenza_0a2c5bc4.pdf',
+    pages: [
+      'Full PDF Edition — You Are the Placebo by Dr. Joe Dispenza. Opens directly inside the Library Reader.',
+    ],
+  },
+  {
+    id: 'crime-and-punishment-pdf',
+    title: 'Crime and Punishment (Full PDF)',
+    author: 'Fyodor Dostoevsky',
+    editionNote: 'Complete Constance Garnett Translation · PDF',
+    cover: {
+      leatherType: 'blood-red-leather',
+      motif: 'underground',
+    },
+    pdfUrl: '/assets/aistudio/Crime_and_Punishment__Fyodor_Dostoevsky__Constance_Garnett_etc.___z-library.sk__1lib.sk__z-lib.sk__40934387.pdf',
+    pages: [
+      'Complete PDF Edition — Crime and Punishment by Fyodor Dostoevsky.',
+    ],
+  },
+  {
+    id: 'brothers-karamazov-pdf',
+    title: 'The Brothers Karamazov',
+    author: 'Fyodor Dostoevsky',
+    editionNote: 'Public Library PDF Edition',
+    cover: {
+      leatherType: 'dark-wood-leather',
+      motif: 'castle',
+    },
+    pdfUrl: '/assets/aistudio/The_Brothers_Karamazov__Fyodor_Dostoevsky___z-library.sk__1lib.sk__z-lib.sk__4a3cd22d.pdf',
+    pages: [
+      'Complete PDF Edition — The Brothers Karamazov by Fyodor Dostoevsky.',
+    ],
+  },
+  {
+    id: 'the-idiot-pdf',
+    title: 'The Idiot',
+    author: 'Fyodor Dostoevsky',
+    editionNote: 'Public Library PDF Edition',
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'underground',
+    },
+    pdfUrl: '/assets/aistudio/The_Idiot__Fyodor_Dostoevsky___z-library.sk__1lib.sk__z-lib.sk__bb8ff755.pdf',
+    pages: [
+      'Complete PDF Edition — The Idiot by Fyodor Dostoevsky.',
+    ],
+  },
+  {
+    id: 'ovid-metamorphoses-pdf',
+    title: 'Metamorphoses',
+    author: 'Ovid (tr. A. D. Melville)',
+    editionNote: 'Classical Latin Epic · PDF Edition',
+    cover: {
+      leatherType: 'blood-red-leather',
+      motif: 'castle',
+    },
+    pdfUrl: '/assets/aistudio/Ovid_Metamorphoses__Ovid__A._D._Melville__E._J._Kenney___z-library.sk__1lib.sk__z-lib.sk__aa1828ad.pdf',
+    pages: [
+      'Complete PDF Edition — Ovid: Metamorphoses, translated by A. D. Melville.',
+    ],
+  },
+  {
+    id: 'virgil-complete-works-pdf',
+    title: 'Complete Works of Virgil (Illustrated)',
+    author: 'Virgil',
+    editionNote: 'Delphi Ancient Classics · PDF Edition',
+    cover: {
+      leatherType: 'dark-wood-leather',
+      motif: 'castle',
+    },
+    pdfUrl: '/assets/aistudio/Delphi_Complete_Works_of_Virgil__Illustrated___Delphi_Ancient_Classics_Book_3___Virgil___z-library.sk__1lib.sk__z-lib.sk__70c1ff21.pdf',
+    pages: [
+      'Complete Illustrated PDF Edition — Delphi Complete Works of Virgil.',
+    ],
+  },
+  {
+    id: 'poe-complete-tales-pdf',
+    title: 'Complete Tales & Poems of Edgar Allan Poe',
+    author: 'Edgar Allan Poe',
+    editionNote: 'Bonded Leather Edition · Full PDF',
+    cover: {
+      leatherType: 'black-leather',
+      motif: 'raven',
+    },
+    pdfUrl: '/assets/aistudio/The_Complete_Tales_and_Poems_of_Edgar_Allan_Poe__Bonded_Leather_Edition___Edgar_Allan_Poe__Poe__Edgar_Allan____z-library.sk__1lib.sk__z-lib.sk__328088a8.pdf',
+    pages: [
+      'Complete PDF Edition — The Complete Tales and Poems of Edgar Allan Poe.',
+    ],
+  },
 ];
 
 export const DAILY_QUOTES = [
