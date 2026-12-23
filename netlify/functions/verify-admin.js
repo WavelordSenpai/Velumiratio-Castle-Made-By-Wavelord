@@ -23,7 +23,8 @@ export const handler = async (event) => {
     return { statusCode: 204, headers: corsHeaders, body: '' };
   }
 
-  const configuredPasscode = (process.env.ADMIN_ONLY || '').trim();
+  const configuredPasscode =
+    typeof process.env.ADMIN_ONLY === 'string' ? process.env.ADMIN_ONLY.trim() : '';
 
   if (event.httpMethod === 'GET') {
     return {

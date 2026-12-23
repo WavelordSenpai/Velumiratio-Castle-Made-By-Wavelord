@@ -46,7 +46,7 @@ const ADMIN_SESSION_TTL_MS = 4 * 60 * 60 * 1000;
 const adminSessions = new Map<string, number>();
 
 function getEnvAdminCode(): string {
-  return (process.env.ADMIN_ONLY || '').trim();
+  return typeof process.env.ADMIN_ONLY === 'string' ? process.env.ADMIN_ONLY.trim() : '';
 }
 
 function issueAdminSessionToken(): string {
