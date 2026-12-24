@@ -37,6 +37,10 @@ import {
   STUDIO_BRAND,
 } from './data/catalog';
 import {
+  WAVE_LORD_POETRY_BOOK,
+  WAVE_LORD_POETRY_BOOK_ID,
+} from './data/waveLordPoetry';
+import {
   addDebugLog,
   installGlobalErrorHandlers,
   setBubbleStatusLog,
@@ -49,6 +53,7 @@ import { AdminPinPad } from './components/AdminPinPad';
 import { isAdminSessionActive, logoutAdminSession, setAdminSessionActive } from './utils/adminPin';
 import { SceneErrorBoundary } from './components/SceneErrorBoundary';
 import { PwaUpdateBanner } from './components/PwaUpdateBanner';
+import { hasNativeAndroidOverlay } from './utils/platform';
 
 // Lazy-load heavy 3D, PDF, and secondary modal modules so initial preview & Home load fast
 const VirtualDen3D = lazy(() =>
@@ -177,6 +182,21 @@ export default function App() {
     }
   }, [section]);
 
+  // iOS / Android backgrounding safety: keep active section saved when app enters background
+  useEffect(() => {
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') {
+        try {
+          sessionStorage.setItem('velumiratio_active_section', section);
+        } catch {
+          // Ignore
+        }
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => document.removeEventListener('visibilitychange', onVisibilityChange);
+  }, [section]);
+
   // Pens & Inspector State
   const [pens, setPens] = useState<PenModel[]>(() => {
     try {
@@ -235,6 +255,33 @@ export default function App() {
   const [secretDrawerOpen, setSecretDrawerOpen] = useState(false);
   const [guestbookOpen, setGuestbookOpen] = useState(false);
   const [modalTab, setModalTab] = useState<ModalTabId | null>(null);
+  const [hasVisitedDen, setHasVisitedDen] = useState(() => section === 'den');
+  const lastDenSwitchRef = useRef<number>(0);
+  const lastCarOpenRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (section === 'den') {
+      setHasVisitedDen(true);
+    }
+  }, [section]);
+
+  const openDenDebounced = () => {
+    const now = Date.now();
+    if (section === 'den' && now - lastDenSwitchRef.current < 1000) return;
+    if (now - lastDenSwitchRef.current < 350) return;
+    lastDenSwitchRef.current = now;
+    setHasVisitedDen(true);
+    setSection('den');
+  };
+
+  const openCarPreviewDebounced = (carId: CarId) => {
+    const now = Date.now();
+    if (now - lastCarOpenRef.current < 1000) return;
+    lastCarOpenRef.current = now;
+    setActiveCarModalId(carId);
+    universalCarAudioEngine.selectCar(carId);
+    setToothlessOpen(true);
+  };
 
   // Payment Links (Separate profiles for WaveLord & Avinash, saved in localStorage)
   const [paymentProfiles, setPaymentProfiles] = useState<PaymentProfilesState>(() => {
@@ -538,6 +585,10 @@ export default function App() {
     void logoutAdminSession();
     universalCarAudioEngine.pause();
     setIsAdmin(false);
+    setLibraryBookId((curr) => (curr === WAVE_LORD_POETRY_BOOK_ID ? null : curr));
+    if (libraryBookId === WAVE_LORD_POETRY_BOOK_ID) {
+      setLibraryOpen(false);
+    }
     addDebugLog('info', 'Admin', 'Admin locked.');
   };
 
@@ -633,7 +684,11 @@ export default function App() {
     handlePlayTrack(prev);
   };
 
-  const allBooks: LibraryBook[] = [...uploadedBooks, ...LIBRARY_BOOKS];
+  const allBooks: LibraryBook[] = [
+    ...(isAdmin ? [WAVE_LORD_POETRY_BOOK] : []),
+    ...uploadedBooks,
+    ...LIBRARY_BOOKS,
+  ].filter((b) => !b.adminOnly || isAdmin);
 
   const handleUploadBook = (newBook: LibraryBook) => {
     setUploadedBooks((prev) => {
@@ -665,6 +720,7 @@ export default function App() {
   };
 
   const handleOpenLibrary = (bookId?: string) => {
+    if (bookId === WAVE_LORD_POETRY_BOOK_ID && !isAdmin) return;
     setLibraryBookId(bookId ?? null);
     setLibraryOpen(true);
   };
@@ -689,7 +745,7 @@ export default function App() {
       {collapsedToBubble ? (
         <div
           id="minimizedScreen"
-          className="fixed inset-0 bg-[#070605] flex flex-col items-center justify-center p-6 text-center"
+          className="fixed inset-0 bg-[#070605] flex flex-col items-center justify-center p-6 pt-[calc(1.5rem+env(safe-area-inset-top,0px))] pb-[calc(1.5rem+env(safe-area-inset-bottom,0px))] text-center"
         >
           <img
             src="/icon.png"
@@ -730,7 +786,7 @@ export default function App() {
           {/* TOP BAR CONTRACT: Strictly 3 Zones separated by gap-8 */}
           <header
             id="topbar"
-            className="sticky top-0 z-30 bg-[#0A0A0A]/95 border-b border-[#D4AF37]/25 px-3 sm:px-6 h-14 sm:h-16 flex items-center justify-between gap-4 sm:gap-8"
+            className="sticky top-0 z-30 bg-[#0A0A0A]/95 border-b border-[#D4AF37]/25 px-3 sm:px-6 pt-[env(safe-area-inset-top,0px)] pl-[max(0.75rem,env(safe-area-inset-left,0px))] pr-[max(0.75rem,env(safe-area-inset-right,0px))] min-h-14 sm:min-h-16 flex items-center justify-between gap-4 sm:gap-8"
           >
             {/* Zone 1: Single-line Brand Title + 3-Tap Crown Admin Trigger */}
             <div className="flex items-center gap-1.5 whitespace-nowrap shrink-0">
@@ -777,7 +833,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setSection(item.id)}
+                  onClick={() => (item.id === 'den' ? openDenDebounced() : setSection(item.id))}
                   className={`whitespace-nowrap shrink-0 transition-colors hover:text-[#D4AF37] ${
                     section === item.id ? 'text-[#D4AF37] underline underline-offset-8' : ''
                   }`}
@@ -826,7 +882,7 @@ export default function App() {
                 <button
                   key={tab.id}
                   type="button"
-                  onClick={() => setSection(tab.id)}
+                  onClick={() => (tab.id === 'den' ? openDenDebounced() : setSection(tab.id))}
                   className={`min-h-[32px] sm:min-h-[36px] px-2.5 py-1 rounded-lg text-[11px] sm:text-xs whitespace-nowrap transition ${
                     section === tab.id
                       ? 'bg-[#D4AF37]/20 text-[#F3DFA0] border border-[#D4AF37]/45'
@@ -895,7 +951,7 @@ export default function App() {
                 data-act="minimizeToBubble"
                 onClick={() => {
                   setBubbleClosed(false);
-                  if (window.AndroidBridge?.minimizeToBubble) {
+                  if (hasNativeAndroidOverlay() && window.AndroidBridge?.minimizeToBubble) {
                     window.AndroidBridge.minimizeToBubble();
                     return;
                   }
@@ -961,7 +1017,7 @@ export default function App() {
                         <div className="flex flex-wrap gap-3">
                           <button
                             type="button"
-                            onClick={() => setSection('den')}
+                            onClick={() => openDenDebounced()}
                             className="min-h-[48px] px-6 py-3 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-sm flex items-center gap-2 hover:bg-[#E7C658] transition"
                           >
                             <Sparkles className="w-4 h-4" />
@@ -1109,6 +1165,7 @@ export default function App() {
                             author={b.author}
                             cover={b.cover}
                             coverImageUrl={b.coverImageUrl}
+                            customCover={b.customCover}
                             compact
                           />
                         </div>
@@ -1119,83 +1176,79 @@ export default function App() {
               </div>
             )}
 
-            {section === 'den' && (
-              <SceneErrorBoundary
-                title="The Sanctum 3D"
-                fallbackActionLabel="Inspect 3D Pen Instead"
-                onFallbackAction={() => setSection('pen3d')}
-              >
-                <Suspense
-                  fallback={
-                    <div className="h-[calc(100vh-8rem)] min-h-[420px] flex flex-col items-center justify-center gap-3 bg-[#0A0A0A] text-[#EBD078]">
-                      <div className="w-8 h-8 rounded-full border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin" />
-                      <p className="font-serif-display text-xl tracking-wide">Opening The Sanctum...</p>
-                    </div>
-                  }
+            {hasVisitedDen && (
+              <div className={section === 'den' ? 'block' : 'hidden'} aria-hidden={section !== 'den'}>
+                <SceneErrorBoundary
+                  title="The Sanctum 3D"
+                  fallbackActionLabel="Inspect 3D Pen Instead"
+                  onFallbackAction={() => setSection('pen3d')}
                 >
-                  <VirtualDen3D
-                    pens={pens}
-                    books={allBooks}
-                    lowPowerMode={lowPowerMode}
-                    theme={theme}
-                    isMusicPlaying={isPlaying}
-                  isPianoPlaying={pianoSnap.isPlaying}
-                  isStatuePlaying={statueSnap.isPlaying}
-                  isModalOpen={
-                    exploreCastleOpen ||
-                    giftTreeOpen ||
-                    libraryOpen ||
-                    gramophoneOpen ||
-                    pianoOpen ||
-                    statueOpen ||
-                    toothlessOpen ||
-                    secretDrawerOpen ||
-                    guestbookOpen ||
-                    cartOpen ||
-                    modalTab !== null
-                  }
-                  isSecretDrawerOpen={secretDrawerOpen}
-                  isAdmin={isAdmin}
-                  onUnlockAdmin={handleUnlockAdmin}
-                  onLockAdmin={handleLockAdmin}
-                  denPosterSrc={DEN_MOOD_IMG}
-                  onSelectPenForInspector={(pen) => {
-                    setActivePen(pen);
-                    setSection('pen3d');
-                  }}
-                  onAddToCart={handleAddToCart}
-                  onOpenBookshelf={(bookId) => handleOpenLibrary(bookId)}
-                  onOpenDrawingDesk={() => setSection('draw')}
-                  onOpenGramophone={() => setGramophoneOpen(true)}
-                  onOpenPiano={() => setPianoOpen(true)}
-                  onOpenStatue={() => {
-                    setStatueOpen(true);
-                    if (!statueAudioEngine.getSnapshot().isPlaying) {
-                      statueAudioEngine.playTrack();
+                  <Suspense
+                    fallback={
+                      <div className="h-[calc(100vh-8rem)] min-h-[420px] flex flex-col items-center justify-center gap-3 bg-[#0A0A0A] text-[#EBD078]">
+                        <div className="w-8 h-8 rounded-full border-2 border-[#D4AF37]/30 border-t-[#D4AF37] animate-spin" />
+                        <p className="font-serif-display text-xl tracking-wide">Opening The Sanctum...</p>
+                      </div>
                     }
-                  }}
-                  onOpenToothless={() => {
-                    setActiveCarModalId('miata');
-                    setToothlessOpen(true);
-                  }}
-                  onOpenCar={(carId) => {
-                    setActiveCarModalId(carId);
-                    universalCarAudioEngine.selectCar(carId);
-                    setToothlessOpen(true);
-                  }}
-                  onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
-                  onOpenGuestbook={() => setGuestbookOpen(true)}
-                  onOpenExploreCastle={() => setExploreCastleOpen(true)}
-                  exploreCastleCoins={exploreCastleCoins}
-                  visibleSeasonalTrees={visibleSeasonalTrees}
-                  onOpenGiftTree={(eventId) => {
-                    setActiveSeasonalEventId(eventId);
-                    setGiftTreeStartTab('tree');
-                    setGiftTreeOpen(true);
-                  }}
-                  />
-                </Suspense>
-              </SceneErrorBoundary>
+                  >
+                    <VirtualDen3D
+                      isActive={section === 'den'}
+                      pens={pens}
+                      books={allBooks}
+                      lowPowerMode={lowPowerMode}
+                      theme={theme}
+                      isMusicPlaying={isPlaying}
+                      isPianoPlaying={pianoSnap.isPlaying}
+                      isStatuePlaying={statueSnap.isPlaying}
+                      isModalOpen={
+                        exploreCastleOpen ||
+                        giftTreeOpen ||
+                        libraryOpen ||
+                        gramophoneOpen ||
+                        pianoOpen ||
+                        statueOpen ||
+                        toothlessOpen ||
+                        secretDrawerOpen ||
+                        guestbookOpen ||
+                        cartOpen ||
+                        modalTab !== null
+                      }
+                      isSecretDrawerOpen={secretDrawerOpen}
+                      isAdmin={isAdmin}
+                      onUnlockAdmin={handleUnlockAdmin}
+                      onLockAdmin={handleLockAdmin}
+                      denPosterSrc={DEN_MOOD_IMG}
+                      onSelectPenForInspector={(pen) => {
+                        setActivePen(pen);
+                        setSection('pen3d');
+                      }}
+                      onAddToCart={handleAddToCart}
+                      onOpenBookshelf={(bookId) => handleOpenLibrary(bookId)}
+                      onOpenDrawingDesk={() => setSection('draw')}
+                      onOpenGramophone={() => setGramophoneOpen(true)}
+                      onOpenPiano={() => setPianoOpen(true)}
+                      onOpenStatue={() => {
+                        setStatueOpen(true);
+                        if (!statueAudioEngine.getSnapshot().isPlaying) {
+                          statueAudioEngine.playTrack();
+                        }
+                      }}
+                      onOpenToothless={() => openCarPreviewDebounced('miata')}
+                      onOpenCar={(carId) => openCarPreviewDebounced(carId)}
+                      onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
+                      onOpenGuestbook={() => setGuestbookOpen(true)}
+                      onOpenExploreCastle={() => setExploreCastleOpen(true)}
+                      exploreCastleCoins={exploreCastleCoins}
+                      visibleSeasonalTrees={visibleSeasonalTrees}
+                      onOpenGiftTree={(eventId) => {
+                        setActiveSeasonalEventId(eventId);
+                        setGiftTreeStartTab('tree');
+                        setGiftTreeOpen(true);
+                      }}
+                    />
+                  </Suspense>
+                </SceneErrorBoundary>
+              </div>
             )}
 
             {section === 'pen3d' && (
@@ -1607,6 +1660,7 @@ export default function App() {
             open={libraryOpen}
             books={allBooks}
             initialBookId={libraryBookId}
+            isAdmin={isAdmin}
             onClose={() => {
               setLibraryOpen(false);
               setLibraryBookId(null);

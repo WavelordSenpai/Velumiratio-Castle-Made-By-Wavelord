@@ -25,6 +25,14 @@ import {
 } from 'lucide-react';
 import type { BookCoverStyle, LibraryBook } from '../types';
 import { BookCoverArt, GothicWMonogram } from './GothicCrest';
+import {
+  buildWaveLordBackCoverElement,
+  buildWaveLordBook,
+  buildWaveLordFrontCoverElement,
+  buildWaveLordIntroElement,
+  buildWaveLordPoemPageElement,
+  buildWaveLordTocPageElement,
+} from '../data/waveLordPoetry';
 
 GlobalWorkerOptions.workerSrc = pdfWorkerUrl;
 
@@ -34,6 +42,7 @@ interface LibraryReaderProps {
   open: boolean;
   books: LibraryBook[];
   initialBookId?: string | null;
+  isAdmin?: boolean;
   onClose: () => void;
   onUploadBook: (book: LibraryBook) => void;
   onDeleteUploadedBook: (id: string) => void;
@@ -229,6 +238,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
   open,
   books,
   initialBookId,
+  isAdmin = false,
   onClose,
   onUploadBook,
   onDeleteUploadedBook,
@@ -241,6 +251,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
   const [speaking, setSpeaking] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [pullingId, setPullingId] = useState<string | null>(null);
+  const [tocDrawerOpen, setTocDrawerOpen] = useState(false);
 
   // Interactive slow-peel scrubber state (0 = resting, 100 = turned across spine)
   const [peelProgress, setPeelProgress] = useState(0);
@@ -271,45 +282,72 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
   pageIndexRef.current = pageIndex;
   const pullTimerRef = useRef<number | null>(null);
 
-  const selectedBook = useMemo(
-    () => books.find((b) => b.id === selectedBookId) ?? null,
-    [books, selectedBookId]
+  const visibleBooks = useMemo(
+    () => books.filter((b) => !b.adminOnly || isAdmin),
+    [books, isAdmin]
   );
 
+  const selectedBook = useMemo(
+    () => visibleBooks.find((b) => b.id === selectedBookId) ?? null,
+    [visibleBooks, selectedBookId]
+  );
+
+  // Lock Admin-only books immediately if Admin locks while reading
+  useEffect(() => {
+    if (selectedBookId && !visibleBooks.some((b) => b.id === selectedBookId)) {
+      setSelectedBookId(null);
+      setTocDrawerOpen(false);
+    }
+  }, [selectedBookId, visibleBooks]);
+
   const isPdfBook = Boolean(selectedBook?.pdfUrl);
+  const isWaveLordSpecial = selectedBook?.customCover === 'wavelord-poetry';
   const pdfWindowEnd = Math.min(pdfNumPages, pdfWindowStart + PDF_WINDOW_SIZE - 1);
-  const globalPdfPage = isPdfBook ? pdfWindowStart + pageIndex : pageIndex + 1;
+  const globalPdfPage = isPdfBook
+    ? Math.max(1, Math.min(pdfNumPages || 1, pdfWindowStart + Math.max(0, pageIndex)))
+    : pageIndex + 1;
+
+  const builtWaveLordBook = useMemo(() => {
+    if (!isWaveLordSpecial) return null;
+    return buildWaveLordBook(fontSize);
+  }, [isWaveLordSpecial, fontSize]);
 
   const paginatedTextPages = useMemo(() => {
-    if (!selectedBook || selectedBook.pdfUrl) return [];
+    if (!selectedBook || selectedBook.pdfUrl || isWaveLordSpecial) return [];
     return paginateBookForFontSize(selectedBook.pages, fontSize);
-  }, [selectedBook, fontSize]);
+  }, [selectedBook, fontSize, isWaveLordSpecial]);
 
   const initBookOpenState = (target: LibraryBook) => {
-    const saved = Number(localStorage.getItem(`velumiratio_book_${target.id}`) || '0') || 0;
+    if (target.adminOnly && !isAdmin) return;
+    const savedRaw = localStorage.getItem(`velumiratio_book_${target.id}`);
+    const saved = savedRaw !== null ? Number(savedRaw) || 0 : 0;
     setSelectedBookId(target.id);
     setSavedNotice(null);
     setPeelProgress(0);
+    setTocDrawerOpen(false);
     if (target.pdfUrl) {
       setPdfViewMode('page-flip');
       const winStart = Math.floor(Math.max(0, saved) / PDF_WINDOW_SIZE) * PDF_WINDOW_SIZE + 1;
       setPdfWindowStart(winStart);
       setPageIndex(Math.max(0, saved) - (winStart - 1));
       setPdfPageInput(String(Math.max(1, saved + 1)));
+    } else if (target.customCover === 'wavelord-poetry') {
+      // Always start on Page 1 (Front Cover) on first open; restore saved text page thereafter
+      setPageIndex(savedRaw === null ? 0 : Math.max(0, saved));
     } else {
       setPageIndex(saved);
     }
   };
 
-  // Open specific book if pulled off the 3D Virtual Den bookshelf
+  // Open specific book if pulled off the 3D Virtual Den bookshelf or main table
   useEffect(() => {
     if (open && initialBookId) {
-      const target = books.find((b) => b.id === initialBookId);
+      const target = visibleBooks.find((b) => b.id === initialBookId);
       if (target) {
         initBookOpenState(target);
       }
     }
-  }, [open, initialBookId, books]);
+  }, [open, initialBookId, visibleBooks, isAdmin]);
 
   useEffect(() => {
     return () => {
@@ -363,7 +401,8 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
   // Keep page jump input synced with current displayed PDF page
   useEffect(() => {
     if (isPdfBook && pdfNumPages > 0) {
-      const clamped = Math.max(1, Math.min(pdfNumPages, pdfWindowStart + pageIndex));
+      const raw = pdfWindowStart + Math.max(0, pageIndex);
+      const clamped = Math.max(1, Math.min(pdfNumPages, raw));
       setPdfPageInput(String(clamped));
     }
   }, [isPdfBook, pdfNumPages, pdfWindowStart, pageIndex]);
@@ -390,7 +429,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
 
   useEffect(() => {
     if (!open || !isPdfBook || pdfViewMode !== 'page-flip' || !pdfDoc) return;
-    const currentGlobal = pdfWindowStart + pageIndex;
+    const currentGlobal = pdfWindowStart + Math.max(0, pageIndex);
     const targets = [
       currentGlobal,
       currentGlobal + 1,
@@ -439,6 +478,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
 
       if (isPdfFlipMode && pdfDoc) {
         const winEnd = Math.min(pdfNumPages, pdfWindowStart + PDF_WINDOW_SIZE - 1);
+
         for (let p = pdfWindowStart; p <= winEnd; p++) {
           const wrapper = document.createElement('div');
           if (p === 1) wrapper.setAttribute('data-density', 'hard');
@@ -482,6 +522,58 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
           wrapper.appendChild(sheet);
           pageNodes.push(wrapper);
         }
+      } else if (selectedBook.customCover === 'wavelord-poetry' && builtWaveLordBook) {
+        // EXACT ORDER:
+        // Page 1: Epic Engraved Front Cover (data-density="hard")
+        // Page 2: Introduction
+        // Pages 3–6: Table of Contents I–IV (with exact computed page numbers!)
+        // Pages 7+: Triptych Verse™ → Poems 1–60 in order → My Poems (13) → Master Poetry Codex
+        // Last Page: Epic Engraved Back Cover (data-density="hard", BACK ONLY!)
+        const triptychStart = builtWaveLordBook.triptychToc[0]?.pageNum ?? 7;
+        const firstPoemPage = builtWaveLordBook.blueBookToc[0]?.pageNum ?? 8;
+
+        pageNodes = [
+          buildWaveLordFrontCoverElement(),
+          buildWaveLordIntroElement(darkPaper, triptychStart, firstPoemPage),
+          buildWaveLordTocPageElement(
+            'Table of Contents · I',
+            'Triptych Verse™ & Blue Book Poems 1–20',
+            [
+              { heading: 'Triptych Verse™ (First)', entries: builtWaveLordBook.triptychToc },
+              { heading: 'From the Blue Book (1–20)', entries: builtWaveLordBook.blueBookToc.slice(0, 20) },
+            ],
+            darkPaper,
+            3
+          ),
+          buildWaveLordTocPageElement(
+            'Table of Contents · II',
+            'From the Blue Book · Poems 21–42',
+            [{ heading: 'From the Blue Book (21–42)', entries: builtWaveLordBook.blueBookToc.slice(20, 42) }],
+            darkPaper,
+            4
+          ),
+          buildWaveLordTocPageElement(
+            'Table of Contents · III',
+            'From the Blue Book · Poems 43–60',
+            [{ heading: 'From the Blue Book (43–60)', entries: builtWaveLordBook.blueBookToc.slice(42, 60) }],
+            darkPaper,
+            5
+          ),
+          buildWaveLordTocPageElement(
+            'Table of Contents · IV',
+            'My Poems (13) & Master Poetry Codex',
+            [
+              { heading: 'My Poems (13)', entries: builtWaveLordBook.myPoemsToc },
+              { heading: 'Master Poetry Codex (Edited)', entries: builtWaveLordBook.codexToc },
+            ],
+            darkPaper,
+            6
+          ),
+          ...builtWaveLordBook.pages.map((pg) =>
+            buildWaveLordPoemPageElement(pg, builtWaveLordBook.totalBookPages, darkPaper, fontSize)
+          ),
+          buildWaveLordBackCoverElement(),
+        ];
       } else {
         pageNodes = [
           buildCoverElement(selectedBook, false),
@@ -526,7 +618,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
       pageFlipRef.current = pf;
 
       if (isPdfFlipMode && pdfDoc) {
-        const initialGlobal = pdfWindowStart + startPg;
+        const initialGlobal = pdfWindowStart + Math.max(0, startPg);
         const winEnd = Math.min(pdfNumPages, pdfWindowStart + PDF_WINDOW_SIZE - 1);
         for (let offset = -1; offset <= 2; offset++) {
           const p = initialGlobal + offset;
@@ -553,6 +645,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
     open,
     selectedBook,
     paginatedTextPages,
+    builtWaveLordBook,
     darkPaper,
     fontSize,
     pdfViewMode,
@@ -596,6 +689,48 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
       setPageIndex(newLocalIdx);
     }
     setPdfPageInput(String(clamped));
+    setTocDrawerOpen(false);
+  };
+
+  const jumpToWaveLordBookPage = (bookPageNum: number) => {
+    if (!builtWaveLordBook) return;
+    const clamped = Math.max(1, Math.min(builtWaveLordBook.totalBookPages, Math.round(bookPageNum)));
+    const targetIdx = clamped - 1;
+    setPageIndex(targetIdx);
+    setTocDrawerOpen(false);
+    try {
+      pageFlipRef.current?.turnToPage(targetIdx);
+    } catch {
+      // Ignore
+    }
+  };
+
+  const jumpToWaveLordSpecial = (target: 'front' | 'intro' | 'toc' | 'back') => {
+    if (!builtWaveLordBook) return;
+    const pageNum =
+      target === 'front'
+        ? builtWaveLordBook.frontCoverPageNum
+        : target === 'intro'
+        ? builtWaveLordBook.introPageNum
+        : target === 'toc'
+        ? builtWaveLordBook.tocStartPageNum
+        : builtWaveLordBook.backCoverPageNum;
+    jumpToWaveLordBookPage(pageNum);
+  };
+
+  const handleStageTocCapture = (e: React.SyntheticEvent<HTMLDivElement>) => {
+    if (!isWaveLordSpecial) return;
+    const targetEl = e.target as HTMLElement | null;
+    const btn = targetEl?.closest?.('[data-jump-book-page]') as HTMLElement | null;
+    if (!btn) return;
+    e.stopPropagation();
+    e.preventDefault();
+    if (e.type === 'click') {
+      const pageAttr = Number(btn.getAttribute('data-jump-book-page'));
+      if (Number.isFinite(pageAttr) && pageAttr >= 1) {
+        jumpToWaveLordBookPage(pageAttr);
+      }
+    }
   };
 
   // Slow Corner Peel Scrubber: drives PageFlip's FlipController.fold() millimeter-by-millimeter
@@ -661,11 +796,28 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
       stopSpeech();
       return;
     }
-    const chapterIdx = pageIndex - 2;
-    const text =
-      pageIndex <= 1
-        ? `${selectedBook.title}, by ${selectedBook.author}. Velumiratio's Castle Library Edition.`
-        : paginatedTextPages[chapterIdx] || paginatedTextPages[0] || '';
+    let text = '';
+    if (isWaveLordSpecial && builtWaveLordBook) {
+      const bodyIdx = pageIndex - 6;
+      if (pageIndex <= 0) {
+        text = 'Wave Lord Poetry. Dominus Undarum. Carmina Undarum. By Viresh Singh, Wavelord.';
+      } else if (pageIndex === 1) {
+        text = 'Introduction to Wave Lord Poetry, featuring Triptych Verse, 60 original poems from the Blue Book, 13 personal works, and the Master Poetry Codex.';
+      } else if (pageIndex < 6) {
+        text = 'Table of Contents. Tap any title on the page to jump directly to that poem.';
+      } else if (bodyIdx >= 0 && bodyIdx < builtWaveLordBook.pages.length) {
+        const pg = builtWaveLordBook.pages[bodyIdx];
+        text = `${pg.title}. ${pg.body}`;
+      } else {
+        text = 'Original poems by Viresh Singh, Wavelord. 60 poems plus Triptych Verse invented 2025.';
+      }
+    } else {
+      const chapterIdx = pageIndex - 2;
+      text =
+        pageIndex <= 1
+          ? `${selectedBook.title}, by ${selectedBook.author}. Velumiratio's Castle Library Edition.`
+          : paginatedTextPages[chapterIdx] || paginatedTextPages[0] || '';
+    }
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.rate = 0.94;
     utterance.onend = () => setSpeaking(false);
@@ -799,7 +951,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
           <div className="p-4 sm:p-6 space-y-5 max-h-[82vh] overflow-y-auto">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#D4AF37]/20">
               <p className="text-xs text-[#CFC5B6]">
-                Showing <strong className="text-[#EBD078]">{books.length}</strong> leather-bound &amp; full PDF folios (Dostoevsky, Poe, Ovid, Shelley, Wilde, Stoker, Austen, Doyle &amp; your uploads).
+                Showing <strong className="text-[#EBD078]">{visibleBooks.length}</strong> leather-bound &amp; full PDF folios (Dostoevsky, Poe, Ovid, Shelley, Wilde, Stoker, Austen, Doyle &amp; your uploads).
               </p>
               <button
                 type="button"
@@ -867,7 +1019,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
             )}
 
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-4 sm:gap-5">
-              {books.map((book) => {
+              {visibleBooks.map((book) => {
                 const isPulling = pullingId === book.id;
                 return (
                   <div key={book.id} className="relative group">
@@ -888,6 +1040,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                           author={book.author}
                           cover={book.cover}
                           coverImageUrl={book.coverImageUrl}
+                          customCover={book.customCover}
                           compact
                         />
                       </div>
@@ -896,6 +1049,8 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                           ? book.pageCount
                             ? `${book.pageCount.toLocaleString()} pp · Page-Flip / PDF`
                             : 'PDF Folio · Page-Flip / PDF'
+                          : book.customCover === 'wavelord-poetry'
+                          ? 'Text Edition · 60 Poems + Triptych'
                           : 'Tap to Pull & Peel'}
                       </p>
                     </button>
@@ -960,33 +1115,36 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                     </button>
                   </div>
 
-                  {pdfViewMode === 'page-flip' && (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setDarkPaper((v) => !v)}
-                        className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[11px] sm:text-xs text-[#EAE2D3] flex items-center gap-1 hover:border-[#D4AF37]"
-                      >
-                        {darkPaper ? (
-                          <Sun className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        ) : (
-                          <Moon className="w-3.5 h-3.5 text-[#D4AF37]" />
-                        )}
-                        <span>{darkPaper ? 'Light' : 'Dark'}</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={handleSaveProgress}
-                        className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#241B14] border border-[#D4AF37]/45 text-[11px] sm:text-xs text-[#F2DF9F] flex items-center gap-1 hover:bg-[#31241A]"
-                      >
-                        <BookmarkCheck className="w-3.5 h-3.5" />
-                        <span>Save</span>
-                      </button>
-                    </>
-                  )}
+                  <button
+                    type="button"
+                    onClick={() => setDarkPaper((v) => !v)}
+                    className="min-h-[36px] px-2.5 py-1 rounded-xl bg-[#1C1713] border border-[#D4AF37]/30 text-[11px] sm:text-xs text-[#EAE2D3] flex items-center gap-1 hover:border-[#D4AF37]"
+                  >
+                    {darkPaper ? (
+                      <Sun className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    ) : (
+                      <Moon className="w-3.5 h-3.5 text-[#D4AF37]" />
+                    )}
+                    <span>{darkPaper ? 'Light' : 'Dark'}</span>
+                  </button>
                 </div>
               ) : (
                 <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                  {isWaveLordSpecial && (
+                    <button
+                      type="button"
+                      onClick={() => setTocDrawerOpen((v) => !v)}
+                      className={`min-h-[36px] px-2.5 py-1 rounded-xl border text-[11px] sm:text-xs flex items-center gap-1 transition ${
+                        tocDrawerOpen
+                          ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37] font-semibold'
+                          : 'bg-[#10253A] text-[#F5DF98] border-[#D4AF37]/50 hover:border-[#D4AF37]'
+                      }`}
+                    >
+                      <BookOpen className="w-3.5 h-3.5" />
+                      <span>Contents</span>
+                    </button>
+                  )}
+
                   <button
                     type="button"
                     onClick={() => setDarkPaper((v) => !v)}
@@ -1047,6 +1205,129 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
 
             {savedNotice && (
               <p className="text-xs text-[#EBD078] text-center">{savedNotice}</p>
+            )}
+
+            {/* Quick-Jump Table of Contents Panel for Wave Lord Poetry (Triptych + All 60 Poems + Bonus + Covers) */}
+            {isWaveLordSpecial && builtWaveLordBook && tocDrawerOpen && (
+              <div className="bg-[#0B1522] border border-[#D4AF37]/45 rounded-xl p-3 sm:p-4 space-y-3 max-h-[52vh] overflow-y-auto">
+                <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#D4AF37]/25">
+                  <div>
+                    <p className="text-xs font-serif-display font-bold text-[#F8E6A6]">
+                      Wave Lord Poetry — Dominus Undarum / Carmina Undarum
+                    </p>
+                    <p className="text-[10px] text-[#9AD0E4]">
+                      Tap any section or poem to jump straight inside the Page-Flip text reader ({builtWaveLordBook.totalBookPages} pages)
+                    </p>
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => jumpToWaveLordSpecial('front')}
+                      className="px-2.5 py-1 rounded-lg bg-[#15283C] border border-[#D4AF37]/40 text-[10px] text-[#F5DF98]"
+                    >
+                      Front Cover
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToWaveLordSpecial('intro')}
+                      className="px-2.5 py-1 rounded-lg bg-[#15283C] border border-[#D4AF37]/40 text-[10px] text-[#F5DF98]"
+                    >
+                      Intro
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToWaveLordSpecial('toc')}
+                      className="px-2.5 py-1 rounded-lg bg-[#15283C] border border-[#D4AF37]/40 text-[10px] text-[#F5DF98]"
+                    >
+                      TOC
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => jumpToWaveLordSpecial('back')}
+                      className="px-2.5 py-1 rounded-lg bg-[#15283C] border border-[#D4AF37]/40 text-[10px] text-[#F5DF98]"
+                    >
+                      Back Cover
+                    </button>
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-[#D4AF37] font-semibold mb-1.5">
+                    Triptych Verse™ (First)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    {builtWaveLordBook.triptychToc.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => jumpToWaveLordBookPage(entry.pageNum)}
+                        className="text-left px-2.5 py-1.5 rounded-lg bg-[#102032] border border-[#D4AF37]/30 hover:border-[#D4AF37] text-[11px] text-[#F5EFE4] flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate">{entry.label}</span>
+                        <span className="text-[10px] font-mono-tabular text-[#EBD078] shrink-0">p.{entry.pageNum}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <p className="text-[10px] uppercase tracking-[0.16em] text-[#D4AF37] font-semibold mb-1.5">
+                    From the Blue Book — All 60 Poems
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-1">
+                    {builtWaveLordBook.blueBookToc.map((entry) => (
+                      <button
+                        key={entry.id}
+                        type="button"
+                        onClick={() => jumpToWaveLordBookPage(entry.pageNum)}
+                        className="text-left px-2 py-1 rounded-lg bg-[#0E1926] hover:bg-[#172A40] border border-white/10 text-[11px] text-[#EAE2D3] flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate">{entry.label}</span>
+                        <span className="text-[10px] font-mono-tabular text-[#D4AF37] shrink-0">p.{entry.pageNum}</span>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.16em] text-[#D4AF37] font-semibold mb-1.5">
+                      My Poems (13)
+                    </p>
+                    <div className="grid grid-cols-1 gap-1">
+                      {builtWaveLordBook.myPoemsToc.map((entry) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => jumpToWaveLordBookPage(entry.pageNum)}
+                          className="text-left px-2 py-1 rounded-lg bg-[#0E1926] hover:bg-[#172A40] border border-white/10 text-[11px] text-[#EAE2D3] flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{entry.label}</span>
+                          <span className="text-[10px] font-mono-tabular text-[#D4AF37] shrink-0">p.{entry.pageNum}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <p className="text-[10px] uppercase tracking-[0.16em] text-[#D4AF37] font-semibold mb-1.5">
+                      Master Poetry Codex (Edited)
+                    </p>
+                    <div className="grid grid-cols-1 gap-1">
+                      {builtWaveLordBook.codexToc.map((entry) => (
+                        <button
+                          key={entry.id}
+                          type="button"
+                          onClick={() => jumpToWaveLordBookPage(entry.pageNum)}
+                          className="text-left px-2 py-1 rounded-lg bg-[#0E1926] hover:bg-[#172A40] border border-white/10 text-[11px] text-[#EAE2D3] flex items-center justify-between gap-2"
+                        >
+                          <span className="truncate">{entry.label}</span>
+                          <span className="text-[10px] font-mono-tabular text-[#D4AF37] shrink-0">p.{entry.pageNum}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
             )}
 
             {/* PDF Folio Viewer vs MIT StPageFlip Book Canvas */}
@@ -1130,6 +1411,8 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                 >
                   <div
                     ref={bookStageRef}
+                    onPointerDownCapture={handleStageTocCapture}
+                    onClickCapture={handleStageTocCapture}
                     className="w-full max-w-[820px] touch-none select-none [&_.stf\_\_parent]:touch-none"
                   />
                 </div>
@@ -1178,7 +1461,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                         pageFlipRef.current?.flipPrev('bottom');
                       }
                     }}
-                    disabled={isPdfBook && globalPdfPage <= 1}
+                    disabled={isPdfBook && pdfWindowStart <= 1 && pageIndex <= 0}
                     className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37] disabled:opacity-40"
                   >
                     <ChevronLeft className="w-4 h-4 text-[#D4AF37]" />
@@ -1214,7 +1497,15 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                     </form>
                   ) : (
                     <span className="text-[11px] sm:text-xs font-mono-tabular text-[#D4AF37] text-center">
-                      Page {pageIndex + 1} / {totalPages}
+                      {isWaveLordSpecial && pageIndex === 0
+                        ? 'Page 1 · Front Cover'
+                        : isWaveLordSpecial && pageIndex === 1
+                        ? 'Page 2 · Introduction'
+                        : isWaveLordSpecial && pageIndex >= 2 && pageIndex <= 5
+                        ? `Page ${pageIndex + 1} · TOC ${pageIndex - 1} / 4`
+                        : isWaveLordSpecial && pageIndex === totalPages - 1
+                        ? `Page ${totalPages} · Back Cover`
+                        : `Page ${pageIndex + 1} / ${totalPages}`}
                     </span>
                   )}
 
@@ -1228,7 +1519,7 @@ export const LibraryReader: React.FC<LibraryReaderProps> = ({
                         pageFlipRef.current?.flipNext('bottom');
                       }
                     }}
-                    disabled={isPdfBook && globalPdfPage >= pdfNumPages}
+                    disabled={isPdfBook ? globalPdfPage >= pdfNumPages : pageIndex >= totalPages - 1}
                     className="min-h-[38px] px-3.5 py-1.5 rounded-xl bg-[#1A1511] border border-[#D4AF37]/35 text-xs text-[#F5EFE4] flex items-center gap-1 hover:border-[#D4AF37] disabled:opacity-40"
                   >
                     <span>Next</span>

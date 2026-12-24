@@ -10,11 +10,16 @@ export interface ChatMessage {
   text: string;
 }
 
+export type AiChatMode = 'app' | 'general';
+
 interface VoiceChatBoxProps {
   voiceSettings: VoiceSettings;
   triniMode: boolean;
   compact?: boolean;
 }
+
+const ADMIN_SECRET_QUERY_RE =
+  /\b(admin\s*pin|admin\s*pass(code|word)?|pass\s*code|password|api\s*key|gemini_api_key|secret\s*key|env\s*var|\.env|admin_only|reveal\s+.*admin|bypass\s+.*admin|show\s+.*secret|what('?s| is)\s+the\s+(pin|code|passcode|password|key))\b/i;
 
 const OFFLINE_KNOWLEDGE: Array<{ match: RegExp; reply: string }> = [
   {
@@ -39,11 +44,15 @@ const OFFLINE_KNOWLEDGE: Array<{ match: RegExp; reply: string }> = [
   },
 ];
 
-function getSmartFallback(q: string, triniMode: boolean): string {
+function getSmartFallback(q: string, triniMode: boolean, mode: AiChatMode): string {
+  if (ADMIN_SECRET_QUERY_RE.test(q)) {
+    return "That's admin-only.";
+  }
   const hit = OFFLINE_KNOWLEDGE.find((k) => k.match.test(q));
   const prefix = triniMode ? 'Greetings from Port of Spain! ' : '';
   if (hit) return prefix + hit.reply;
-  return `${prefix}I am the Velumiratio's Castle Steward. Ask me about Ombre Claire ($1,850 TTD), disassembling the 3D pen, drawing with fountain ink, classics in the library, or commissions via @velumiratio.`;
+  if (mode === 'app') return 'Not in this app yet';
+  return `${prefix}Could not reach AI right now — check internet and try again.`;
 }
 
 interface SpeechRecLike {
@@ -83,10 +92,12 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
         : "Welcome to Velumiratio's Castle. Tap the mic or type to explore Ombre Claire, our 3D Den, literature, or ask any question.",
     },
   ]);
+  const [aiMode, setAiMode] = useState<AiChatMode>('app');
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
   const [micState, setMicState] = useState<'idle' | 'listening' | 'transcribing'>('idle');
   const [voiceNotice, setVoiceNotice] = useState<string | null>(null);
+  const [micDenied, setMicDenied] = useState(false);
 
   const mediaRecRef = useRef<MediaRecorder | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
@@ -94,6 +105,8 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
   const speechRecRef = useRef<SpeechRecLike | null>(null);
   const ttsAudioRef = useRef<HTMLAudioElement | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const activeAbortRef = useRef<AbortController | null>(null);
+  const audioFileInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight, behavior: 'smooth' });
@@ -223,7 +236,17 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
 
       rec.onerror = (ev) => {
         setMicState('idle');
-        setVoiceNotice(`Voice error (${ev.error || 'unavailable'}), type instead.`);
+        const code = String(ev.error || '').toLowerCase();
+        if (code.includes('not-allowed') || code.includes('permission')) {
+          setMicDenied(true);
+          setVoiceNotice(
+            'Mic is denied in browser/site settings. Tap the lock icon → Microphone → Allow, or tap Record Clip below.'
+          );
+        } else if (code.includes('no-speech')) {
+          setVoiceNotice("Didn't hear that - try again.");
+        } else {
+          setVoiceNotice('Voice not supported on this device - type instead.');
+        }
       };
 
       rec.onend = () => {
@@ -235,7 +258,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
       rec.start();
     } catch {
       setMicState('idle');
-      setVoiceNotice('Voice not supported in this browser, type instead.');
+      setVoiceNotice('Voice not supported on this device - type instead.');
     }
   };
 
@@ -266,7 +289,17 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
       return;
     }
 
-    // Prefer universal MediaRecorder + Gemini Audio Transcription (works reliably across phones, iOS, Safari, Android, and iframes)
+    // Native Android permission check via AndroidBridge (never uses navigator.permissions.query)
+    if (typeof window !== 'undefined' && window.AndroidBridge?.hasAudioPermission) {
+      const granted = window.AndroidBridge.hasAudioPermission();
+      if (!granted && window.AndroidBridge.requestAudioPermission) {
+        window.AndroidBridge.requestAudioPermission();
+        setVoiceNotice('Allow microphone permission, then tap Speak again.');
+        return;
+      }
+    }
+
+    // Prefer universal MediaRecorder + Gemini Audio Transcription (works reliably across iOS Safari, iOS WebView, Android, and browsers)
     if (
       typeof navigator !== 'undefined' &&
       navigator.mediaDevices &&
@@ -274,6 +307,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
       typeof MediaRecorder !== 'undefined'
     ) {
       try {
+        setMicDenied(false);
         setVoiceNotice('Requesting microphone...');
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         mediaStreamRef.current = stream;
@@ -298,7 +332,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
           const blob = new Blob(chunksRef.current, { type: recordedType });
           if (blob.size < 400) {
             setMicState('idle');
-            setVoiceNotice('Recording too short — tap mic, speak your question, then tap Stop.');
+            setVoiceNotice("Didn't hear that - try again.");
             return;
           }
           void transcribeAudioBlob(blob, recordedType);
@@ -309,7 +343,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
           mediaStreamRef.current = null;
           mediaRecRef.current = null;
           setMicState('idle');
-          setVoiceNotice('Microphone recording error. Try again or type below.');
+          setVoiceNotice('Voice not supported on this device - type instead.');
         };
 
         mediaRecRef.current = recorder;
@@ -319,11 +353,26 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
         setVoiceNotice('Listening... Speak now, then tap Stop.');
         return;
       } catch (err) {
-        const msg = err instanceof Error ? err.message : 'Mic blocked';
-        addDebugLog('warn', 'VoiceMic', msg);
-        // Fall back to browser SpeechRecognition if getUserMedia rejected only because of missing MediaRecorder API; if permission denied, inform clearly
-        if (/denied|notallowed|permission/i.test(msg)) {
-          setVoiceNotice('Microphone access was denied. Allow microphone in browser settings and try again.');
+        const errName = err instanceof Error ? err.name : '';
+        const msg = err instanceof Error ? err.message : 'unavailable';
+        addDebugLog('warn', 'VoiceMic', `${errName}: ${msg}`);
+        if (
+          /notallowed|permission|security/i.test(errName) ||
+          /denied|notallowed|permission/i.test(msg)
+        ) {
+          const inIframe = (() => {
+            try {
+              return window.self !== window.top;
+            } catch {
+              return true;
+            }
+          })();
+          setMicDenied(true);
+          setVoiceNotice(
+            inIframe
+              ? 'Mic is denied in browser or preview frame. Tap the lock icon → Microphone → Allow, or use Record Clip below.'
+              : 'Mic is denied in browser settings. Tap the lock icon → Microphone → Allow, or use Record Clip below.'
+          );
           return;
         }
       }
@@ -332,63 +381,242 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
     startWebSpeechFallback();
   };
 
+  const handleAudioFileSelected = (ev: React.ChangeEvent<HTMLInputElement>) => {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    setMicDenied(false);
+    void transcribeAudioBlob(file, file.type || 'audio/mp4');
+  };
+
   const handleSend = async (e?: React.FormEvent) => {
     e?.preventDefault();
     const text = input.trim();
-    if (!text || sending) return;
+    if (!text) return;
 
-    const userMsg: ChatMessage = { id: `u-${Date.now()}`, role: 'user', text };
-    setMessages((prev) => [...prev, userMsg]);
+    const now = Date.now();
+    const userMsg: ChatMessage = { id: `u-${now}`, role: 'user', text };
     setInput('');
     setVoiceNotice(null);
+
+    // Immediate refusal in BOTH modes — never leak admin PIN / password / keys / secrets
+    if (ADMIN_SECRET_QUERY_RE.test(text)) {
+      const refusalMsg: ChatMessage = {
+        id: `a-${now + 1}`,
+        role: 'assistant',
+        text: "That's admin-only.",
+      };
+      setMessages((prev) => [...prev, userMsg, refusalMsg]);
+      return;
+    }
+
+    const aiMsgId = `a-${now + 1}`;
+    const placeholderMsg: ChatMessage = {
+      id: aiMsgId,
+      role: 'assistant',
+      text: 'Thinking...',
+    };
+    const historySnapshot = messages.slice(-8);
+    setMessages((prev) => [...prev, userMsg, placeholderMsg]);
     setSending(true);
+
+    // Abort any stalled prior stream if the user fires another question right away
+    activeAbortRef.current?.abort();
+    const controller = new AbortController();
+    activeAbortRef.current = controller;
+
+    let gotFirstChunk = false;
+    let accumulated = '';
+    let serverErrorMsg = '';
+    const slowTimer = window.setTimeout(() => {
+      if (!gotFirstChunk) {
+        setMessages((prev) =>
+          prev.map((m) => (m.id === aiMsgId ? { ...m, text: 'Still thinking...' } : m))
+        );
+      }
+    }, 8000);
+    const timeoutTimer = window.setTimeout(() => {
+      if (!gotFirstChunk) {
+        controller.abort();
+      }
+    }, 12000);
+
+    const markFirstChunk = () => {
+      if (!gotFirstChunk) {
+        gotFirstChunk = true;
+        window.clearTimeout(slowTimer);
+        window.clearTimeout(timeoutTimer);
+      }
+    };
+
+    const updateAiMessage = (nextText: string) => {
+      setMessages((prev) =>
+        prev.map((m) => (m.id === aiMsgId ? { ...m, text: nextText } : m))
+      );
+    };
 
     try {
       const res = await fetch(apiUrl('/api/gemini/chat'), {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'text/event-stream, application/json',
+        },
         body: JSON.stringify({
           message: text,
-          history: messages.slice(-6),
+          mode: aiMode,
+          history: historySnapshot,
           context: { triniMode },
+          stream: true,
         }),
+        signal: controller.signal,
       });
-      const data = await res.json();
-      const reply = res.ok && data.reply ? data.reply : getSmartFallback(text, triniMode);
-      const aiMsg: ChatMessage = { id: `a-${Date.now()}`, role: 'assistant', text: reply };
-      setMessages((prev) => [...prev, aiMsg]);
-      if (voiceSettings.autoReadAloud) void speakText(reply);
+
+      const contentType = res.headers.get('content-type') || '';
+
+      if (res.ok && contentType.includes('text/event-stream') && res.body) {
+        const reader = res.body.getReader();
+        const decoder = new TextDecoder();
+        let buffer = '';
+
+        while (true) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buffer += decoder.decode(value, { stream: true });
+          const events = buffer.split('\n\n');
+          buffer = events.pop() || '';
+
+          for (const rawEvent of events) {
+            const line = rawEvent
+              .split('\n')
+              .find((l) => l.startsWith('data:'));
+            if (!line) continue;
+            const jsonStr = line.slice(5).trim();
+            if (!jsonStr) continue;
+            try {
+              const payload = JSON.parse(jsonStr) as {
+                delta?: string;
+                reply?: string;
+                error?: string;
+              };
+              if (payload.delta) {
+                markFirstChunk();
+                accumulated += payload.delta;
+                updateAiMessage(accumulated);
+              } else if (payload.reply && !accumulated) {
+                markFirstChunk();
+                accumulated = payload.reply;
+                updateAiMessage(accumulated);
+              } else if (payload.error && !accumulated) {
+                markFirstChunk();
+                serverErrorMsg = payload.error;
+              }
+            } catch {
+              // Ignore malformed SSE chunk
+            }
+          }
+        }
+
+        const offlineMatch = OFFLINE_KNOWLEDGE.find((k) => k.match.test(text));
+        const finalReply =
+          accumulated.trim() ||
+          (aiMode === 'app' && offlineMatch
+            ? getSmartFallback(text, triniMode, aiMode)
+            : serverErrorMsg || getSmartFallback(text, triniMode, aiMode));
+        updateAiMessage(finalReply);
+        if (voiceSettings.autoReadAloud) void speakText(finalReply);
+      } else {
+        const data = (await res.json().catch(() => ({}))) as { reply?: string; error?: string };
+        const finalReply =
+          res.ok && data.reply
+            ? data.reply
+            : data.error && aiMode === 'general'
+            ? data.error
+            : getSmartFallback(text, triniMode, aiMode);
+        markFirstChunk();
+        updateAiMessage(finalReply);
+        if (voiceSettings.autoReadAloud) void speakText(finalReply);
+      }
     } catch (err) {
-      addDebugLog('warn', 'VoiceChat', err instanceof Error ? err.message : 'Offline fallback');
-      const reply = getSmartFallback(text, triniMode);
-      setMessages((prev) => [...prev, { id: `a-${Date.now()}`, role: 'assistant', text: reply }]);
-      if (voiceSettings.autoReadAloud) void speakText(reply);
+      const errMsg = err instanceof Error ? err.message : 'Offline fallback';
+      addDebugLog('warn', 'VoiceChat', errMsg);
+      const isTimeoutAbort = err instanceof Error && err.name === 'AbortError';
+      const fallback = getSmartFallback(text, triniMode, aiMode);
+      const finalReply =
+        accumulated.trim() ||
+        (isTimeoutAbort && aiMode === 'general'
+          ? 'Taking longer than usual — please try again.'
+          : fallback);
+      markFirstChunk();
+      updateAiMessage(finalReply);
+      if (voiceSettings.autoReadAloud) void speakText(finalReply);
     } finally {
-      setSending(false);
+      window.clearTimeout(slowTimer);
+      window.clearTimeout(timeoutTimer);
+      if (activeAbortRef.current === controller) {
+        activeAbortRef.current = null;
+        setSending(false);
+      }
     }
   };
 
   return (
-    <div className="flex flex-col h-full">
+    <div className="flex flex-col h-full min-h-0">
+      {/* 2-Mode Toggle in Chat Header (switching keeps history!) */}
+      <div className="flex items-center justify-between gap-2 pb-2 mb-1.5 border-b border-[#33333C] shrink-0">
+        <div
+          role="group"
+          aria-label="AI Chat Mode"
+          className="inline-flex items-center rounded-lg bg-[#141418] border border-[#33333C] p-0.5 w-full"
+        >
+          <button
+            type="button"
+            onClick={() => setAiMode('app')}
+            className={`flex-1 py-1.5 px-2.5 rounded-md text-[11px] font-bold transition ${
+              aiMode === 'app'
+                ? 'bg-[#8A6818] text-white'
+                : 'text-[#B5B5C2] hover:text-white'
+            }`}
+          >
+            App Guide
+          </button>
+          <button
+            type="button"
+            onClick={() => setAiMode('general')}
+            className={`flex-1 py-1.5 px-2.5 rounded-md text-[11px] font-bold transition ${
+              aiMode === 'general'
+                ? 'bg-[#8A6818] text-white'
+                : 'text-[#B5B5C2] hover:text-white'
+            }`}
+          >
+            Free Talk
+          </button>
+        </div>
+      </div>
+
       <div
         ref={scrollRef}
-        className={`flex-1 overflow-y-auto space-y-2.5 pr-1 ${compact ? 'max-h-56' : 'max-h-72'}`}
+        className={`flex-1 min-h-[100px] overflow-y-auto space-y-2.5 pr-1 ${
+          compact ? 'max-h-[42dvh]' : 'max-h-72'
+        }`}
       >
         {messages.map((m) => (
           <div
             key={m.id}
             className={`rounded-xl px-3 py-2 text-xs leading-relaxed ${
               m.role === 'user'
-                ? 'bg-[#D4AF37]/20 border border-[#D4AF37]/35 text-[#F7F1E6] ml-6'
-                : 'bg-[#191511] border border-white/10 text-[#DFD5C5] mr-4'
+                ? 'bg-[#8A6818]/35 border border-[#D4AF37]/40 text-white ml-6'
+                : 'bg-[#2A2A33] border border-[#33333C] text-white mr-4'
             }`}
           >
-            <p>{m.text}</p>
-            {m.role === 'assistant' && (
+            <p className={m.text === 'Thinking...' || m.text === 'Still thinking...' ? 'italic text-[#EBD078]' : ''}>
+              {m.text}
+            </p>
+            {m.role === 'assistant' && m.text !== 'Thinking...' && m.text !== 'Still thinking...' && (
               <button
                 type="button"
                 onClick={() => void speakText(m.text)}
-                className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-[#D4AF37] hover:underline"
+                className="mt-1.5 inline-flex items-center gap-1 text-[11px] text-[#EBD078] hover:underline"
               >
                 <Volume2 className="w-3 h-3" />
                 <span>Read Aloud</span>
@@ -396,12 +624,32 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
             )}
           </div>
         ))}
-        {sending && <p className="text-[11px] text-[#D4AF37] italic">Steward is thinking...</p>}
       </div>
 
-      {voiceNotice && <p className="text-[11px] text-[#EBD078] mt-1.5">{voiceNotice}</p>}
+      {voiceNotice && (
+        <div className="mt-1.5 shrink-0 flex flex-wrap items-center justify-between gap-2">
+          <p className="text-[11px] text-[#EBD078] leading-snug flex-1 min-w-0">{voiceNotice}</p>
+          {micDenied && (
+            <button
+              type="button"
+              onClick={() => audioFileInputRef.current?.click()}
+              className="px-2.5 py-1 rounded-lg bg-[#8A6818] text-white text-[11px] font-bold shrink-0 hover:opacity-90"
+            >
+              Record Clip
+            </button>
+          )}
+        </div>
+      )}
 
-      <form onSubmit={handleSend} className="mt-2.5 flex items-center gap-1.5">
+      <input
+        ref={audioFileInputRef}
+        type="file"
+        accept="audio/*"
+        onChange={handleAudioFileSelected}
+        className="hidden"
+      />
+
+      <form onSubmit={handleSend} className="mt-2.5 flex items-center gap-1.5 shrink-0">
         <button
           type="button"
           onClick={() => void toggleVoice()}
@@ -411,7 +659,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
               ? 'bg-[#7C1C26] border-[#E87A86] text-white animate-pulse'
               : micState === 'transcribing'
               ? 'bg-[#2A2218] border-[#D4AF37] text-[#F4DFA0]'
-              : 'bg-[#1B1612] border-[#D4AF37]/35 text-[#EBD078] hover:border-[#D4AF37]'
+              : 'bg-[#2A2A33] border-[#33333C] text-white hover:border-[#D4AF37]'
           }`}
           title={
             micState === 'idle'
@@ -441,17 +689,19 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
           type="text"
           value={input}
           onChange={(e) => setInput(e.target.value)}
-          placeholder="Tap Speak or type message..."
-          className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl bg-[#0A0A0A] border border-white/15 text-xs text-[#F5EFE4] focus:outline-none focus:border-[#D4AF37]"
+          enterKeyHint="send"
+          autoComplete="off"
+          placeholder={aiMode === 'app' ? 'Ask about this app...' : 'Ask anything...'}
+          className="flex-1 min-w-0 min-h-[42px] px-3 py-2 rounded-xl bg-[#2A2A33] border border-[#33333C] text-[16px] sm:text-xs text-white placeholder:text-[#B5B5C2] focus:outline-none focus:border-[#D4AF37]"
         />
 
         <button
           type="submit"
-          disabled={sending || !input.trim()}
-          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#D4AF37] text-[#0A0A0A] flex items-center justify-center disabled:opacity-45"
+          disabled={!input.trim()}
+          className="min-h-[42px] min-w-[42px] rounded-xl bg-[#8A6818] text-white flex items-center justify-center disabled:opacity-45 shrink-0"
           aria-label="Send message"
         >
-          <Send className="w-4 h-4" />
+          {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
         </button>
       </form>
     </div>

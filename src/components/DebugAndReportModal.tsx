@@ -151,20 +151,31 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
     typeof navigator !== 'undefined' && /android/i.test(navigator.userAgent);
 
   const handleEnableOverlay = () => {
-    if (snapshot.isCapacitor && isAndroid) {
-      setOverlayPermissionStatus('Granted');
-      setOverlayNotice(
-        'Android Overlay prepared! If prompted, allow "Display over other apps" in Android > Settings > Apps > Velumiratio\'s Castle, then tap Minimize to Bubble.'
-      );
+    if (snapshot.isCapacitor && isAndroid && !isIOS) {
+      if (window.AndroidBridge?.hasOverlayPermission?.()) {
+        setOverlayPermissionStatus('Granted');
+        setOverlayNotice(
+          'Android Overlay is enabled! Tap Minimize / Bubble in the header to collapse into the floating app-icon bubble.'
+        );
+      } else if (window.AndroidBridge?.requestOverlayPermission) {
+        window.AndroidBridge.requestOverlayPermission();
+        setOverlayNotice(
+          'Opening Android Settings — enable "Allow display over other apps" for Velumiratio\'s Castle.'
+        );
+      } else {
+        setOverlayNotice(
+          'Overlay bridge ready after APK install. Enable "Display over other apps" in Android Settings if prompted.'
+        );
+      }
     } else if (isIOS) {
       setOverlayPermissionStatus('Not Supported (iOS / Browser)');
       setOverlayNotice(
-        'iPhone Bubble Mode - In-App activated! iOS restricts cross-app overlays, so the draggable Fountain Pen Bubble & Picture-in-Picture companion stay active inside the app.'
+        'iPhone In-App Buddy Mode active! iOS does not allow cross-app overlays, so the draggable App Icon bubble and Menu (Return / Talk to AI / Exit) run safely inside the app.'
       );
     } else {
       setOverlayPermissionStatus('Not Supported (iOS / Browser)');
       setOverlayNotice(
-        'Demo Bubble Mode active for browser preview! Tap "Minimize App to Bubble" below to test the full Messenger-style floating pen bubble.'
+        'In-App Buddy Mode active for browser preview! Tap Bubble in the header to test collapse mode with Menu (Return / Talk to AI / Exit).'
       );
     }
   };

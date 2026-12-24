@@ -12,6 +12,7 @@ declare global {
   interface Window {
     Capacitor?: {
       isNativePlatform?: () => boolean;
+      getPlatform?: () => string;
     };
     AndroidBridge?: PlatformBridge;
     skipSplash?: () => void;
@@ -27,12 +28,48 @@ export function isCapacitor(): boolean {
   return false;
 }
 
+export function isIOS(): boolean {
+  if (typeof window === 'undefined') return false;
+  const capPlatform = window.Capacitor?.getPlatform?.();
+  if (capPlatform === 'ios') return true;
+  if (capPlatform === 'android') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  if (/iphone|ipad|ipod/i.test(ua)) return true;
+  // iPadOS 13+ reports Macintosh with touch points
+  if (
+    typeof navigator !== 'undefined' &&
+    navigator.platform === 'MacIntel' &&
+    navigator.maxTouchPoints > 1
+  ) {
+    return true;
+  }
+  return false;
+}
+
+export function isAndroid(): boolean {
+  if (typeof window === 'undefined') return false;
+  const capPlatform = window.Capacitor?.getPlatform?.();
+  if (capPlatform === 'android') return true;
+  if (capPlatform === 'ios') return false;
+  const ua = typeof navigator !== 'undefined' ? navigator.userAgent : '';
+  return /android/i.test(ua);
+}
+
+/**
+ * True ONLY on native Android Capacitor builds with the overlay bridge attached.
+ * Always false on iPhone/iOS (iOS does not allow cross-app floating overlays).
+ */
+export function hasNativeAndroidOverlay(): boolean {
+  if (isIOS()) return false;
+  return isCapacitor() && isAndroid() && Boolean(window.AndroidBridge?.minimizeToBubble);
+}
+
 const DEFAULT_NETLIFY_API_BASE = 'https://velumiratio-castle.netlify.app';
 
 /**
  * Returns the API base URL.
  * - On web / Netlify / AI Studio dev: '' (relative /api/* and /.netlify/functions/*)
- * - In Capacitor APK: uses VITE_API_BASE when set, otherwise the live Netlify site URL
+ * - In Capacitor APK / IPA: uses VITE_API_BASE when set, otherwise the live Netlify site URL
  */
 export function getApiBase(): string {
   if (!isCapacitor()) return '';

@@ -137,6 +137,7 @@ interface BookCoverCardProps {
   author: string;
   cover: BookCoverStyle;
   coverImageUrl?: string;
+  customCover?: 'wavelord-poetry';
   compact?: boolean;
 }
 
@@ -145,8 +146,122 @@ export const BookCoverArt: React.FC<BookCoverCardProps> = ({
   author,
   cover,
   coverImageUrl,
+  customCover,
   compact = false,
 }) => {
+  if (customCover === 'wavelord-poetry') {
+    return (
+      <div
+        className={`relative w-full h-full rounded-r-md rounded-l-sm border border-[#D4AF37]/80 shadow-2xl overflow-hidden flex flex-col justify-between items-center text-center select-none ${
+          compact ? 'p-2.5' : 'p-4'
+        }`}
+        style={{
+          background: '#040A14',
+          boxShadow:
+            'inset 10px 0 20px rgba(0,0,0,0.82), inset 0 0 32px rgba(0,0,0,0.58), 0 14px 30px rgba(0,0,0,0.75)',
+        }}
+      >
+        <img
+          src="/assets/covers/wavelord_poetry_epic.jpg"
+          alt="Wave Lord Poetry engraved gothic castle and waves cover"
+          className="absolute inset-0 w-full h-full object-cover pointer-events-none"
+          style={{ filter: 'brightness(0.84) contrast(1.08)' }}
+        />
+        <div
+          className="absolute inset-0 pointer-events-none"
+          style={{
+            background:
+              'linear-gradient(180deg, rgba(4,10,20,0.74) 0%, rgba(4,10,20,0.22) 28%, rgba(4,10,20,0.62) 56%, rgba(4,10,20,0.86) 100%)',
+          }}
+        />
+        <div className="absolute inset-y-0 left-2 w-px bg-[#D4AF37]/35 pointer-events-none" />
+
+        <p
+          className={`relative z-10 tracking-[0.2em] uppercase text-[#FCEBA8] font-semibold ${
+            compact ? 'text-[6.5px] pt-1' : 'text-[8px] pt-1.5'
+          }`}
+          style={{ textShadow: '0 2px 6px rgba(0,0,0,0.95)' }}
+        >
+          Velumiratio Edition · MMXXV
+        </p>
+
+        <div
+          className="relative z-10 flex flex-col items-center my-auto w-full px-1.5 py-2 rounded-lg"
+          style={{
+            background:
+              'radial-gradient(ellipse at center, rgba(4,10,20,0.70) 0%, rgba(4,10,20,0.18) 76%, transparent 100%)',
+          }}
+        >
+          <h3
+            className={`font-serif-display font-extrabold tracking-[0.1em] leading-tight ${
+              compact ? 'text-[14px]' : 'text-xl sm:text-2xl'
+            }`}
+            style={{
+              background: 'linear-gradient(180deg, #FFF6CC 0%, #E7C458 46%, #B5851A 78%, #F6DD86 100%)',
+              WebkitBackgroundClip: 'text',
+              WebkitTextFillColor: 'transparent',
+              filter: 'drop-shadow(0 2px 2px rgba(0,0,0,0.95)) drop-shadow(0 0 10px rgba(212,175,55,0.45))',
+            }}
+          >
+            WAVE LORD
+            <br />
+            POETRY
+          </h3>
+
+          <div
+            className="w-14 h-px my-1.5"
+            style={{ background: 'linear-gradient(90deg, transparent, #F6DD86, transparent)' }}
+          />
+
+          <div className="space-y-1">
+            <div className={compact ? 'text-[7px] leading-tight' : 'text-[9px] leading-tight'}>
+              <span
+                className="font-bold tracking-[0.16em] text-[#FCEBA8] uppercase block"
+                style={{ textShadow: '0 2px 5px rgba(0,0,0,0.98)' }}
+              >
+                Dominus Undarum
+              </span>
+              <span
+                className="italic text-[#9FDDF0]"
+                style={{ textShadow: '0 1px 4px rgba(0,0,0,0.98)' }}
+              >
+                Lord of the Waves
+              </span>
+            </div>
+            <div className={compact ? 'text-[7px] leading-tight' : 'text-[9px] leading-tight'}>
+              <span
+                className="font-bold tracking-[0.16em] text-[#FCEBA8] uppercase block"
+                style={{ textShadow: '0 2px 5px rgba(0,0,0,0.98)' }}
+              >
+                Carmina Undarum
+              </span>
+              <span
+                className="italic text-[#9FDDF0]"
+                style={{ textShadow: '0 1px 4px rgba(0,0,0,0.98)' }}
+              >
+                Songs of the Waves
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="relative z-10 w-full pb-1">
+          <div
+            className="w-16 h-px mx-auto mb-1"
+            style={{ background: 'linear-gradient(90deg, transparent, #D4AF37, transparent)' }}
+          />
+          <p
+            className={`text-[#FFF2C6] font-bold tracking-[0.08em] ${
+              compact ? 'text-[7.5px]' : 'text-[10px]'
+            }`}
+            style={{ textShadow: '0 2px 5px rgba(0,0,0,0.98)' }}
+          >
+            Viresh Singh / Wavelord™
+          </p>
+        </div>
+      </div>
+    );
+  }
   const leatherBg =
     cover.leatherType === 'blood-red-leather'
       ? 'bg-gradient-to-br from-[#3D0D14] via-[#24070B] to-[#120406]'

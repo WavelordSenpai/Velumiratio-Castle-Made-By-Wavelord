@@ -11,6 +11,12 @@ const config = {
   android: {
     allowMixedContent: true,
   },
+  ios: {
+    contentInset: 'automatic',
+    allowsLinkPreview: false,
+    backgroundColor: '#0A0A0A',
+    preferredContentMode: 'mobile',
+  },
   plugins: {
     SplashScreen: {
       launchShowDuration: 1500,

@@ -7,10 +7,12 @@ export interface WavelordPlateOptions {
   height?: number;
 }
 
-let cachedPlateTexture: THREE.CanvasTexture | null = null;
+const cachedPlateTextures = new Map<string, THREE.CanvasTexture>();
 
-function getWavelordPlateTexture(): THREE.CanvasTexture {
-  if (cachedPlateTexture) return cachedPlateTexture;
+function getPlateTexture(topLine: string, bottomLine: string, badgeChar: string): THREE.CanvasTexture {
+  const key = `${topLine}|${bottomLine}|${badgeChar}`;
+  const existing = cachedPlateTextures.get(key);
+  if (existing) return existing;
 
   const w = 1024;
   const h = 480;
@@ -57,7 +59,7 @@ function getWavelordPlateTexture(): THREE.CanvasTexture {
       ctx.fill();
     });
 
-    // Small antique gold W emblem in top-right corner
+    // Small antique gold emblem in top-right corner
     ctx.save();
     ctx.fillStyle = '#141210';
     ctx.fillRect(w - 178, 56, 76, 76);
@@ -68,47 +70,49 @@ function getWavelordPlateTexture(): THREE.CanvasTexture {
     ctx.font = 'bold 50px Georgia, serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('W', w - 140, 96);
+    ctx.fillText(badgeChar, w - 140, 96);
     ctx.restore();
 
-    // Line 1: WAVELORD (bold, ultra sharp, centered)
+    // Line 1 (bold, ultra sharp, centered)
     ctx.fillStyle = '#0D0E10';
-    ctx.font = '900 116px "Plus Jakarta Sans", Arial, sans-serif';
+    ctx.font = topLine.length > 6
+      ? '900 116px "Plus Jakarta Sans", Arial, sans-serif'
+      : '900 132px "Plus Jakarta Sans", Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText('WAVELORD', w * 0.47, h * 0.36);
+    ctx.fillText(topLine, w * 0.47, h * 0.35);
 
     // Subtle divider rule
     ctx.fillStyle = '#B8942A';
     ctx.fillRect(w * 0.22, h * 0.54, w * 0.5, 6);
 
-    // Line 2: 2255 (extra bold, huge, readable up close)
+    // Line 2 (extra bold, huge, crisp and readable)
     ctx.fillStyle = '#0D0E10';
-    ctx.font = '900 162px "JetBrains Mono", "Arial Black", monospace';
-    ctx.fillText('2255', w * 0.47, h * 0.77);
+    ctx.font = bottomLine.length > 4
+      ? '900 152px "JetBrains Mono", "Arial Black", monospace'
+      : '900 162px "JetBrains Mono", "Arial Black", monospace';
+    ctx.fillText(bottomLine, w * 0.47, h * 0.77);
   }
 
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 8;
-  cachedPlateTexture = tex;
+  cachedPlateTextures.set(key, tex);
   return tex;
 }
 
-/**
- * Reusable Velumiratio Castle license plate mesh:
- * Clean white/silver plate, black border, small gold W in corner.
- *   Line 1: WAVELORD
- *   Line 2: 2255
- * Front faces +Z by default; pass rotateY = Math.PI for rear bumper.
- * Reused automatically by both the McLaren and Toothless Mazda (Car #2).
- */
-export function buildWavelordPlateMesh(options?: WavelordPlateOptions): THREE.Group {
+function buildPlateMesh(
+  topLine: string,
+  bottomLine: string,
+  badgeChar: string,
+  meshName: string,
+  options?: WavelordPlateOptions
+): THREE.Group {
   const width = options?.width ?? 0.5;
   const height = options?.height ?? 0.23;
 
   const group = new THREE.Group();
-  group.name = 'wavelord-2255-plate';
+  group.name = meshName;
 
   // Slim matte-black backing bracket so plate never looks floating or paper-thin
   const backing = new THREE.Mesh(
@@ -126,7 +130,7 @@ export function buildWavelordPlateMesh(options?: WavelordPlateOptions): THREE.Gr
   const face = new THREE.Mesh(
     new THREE.PlaneGeometry(width, height),
     new THREE.MeshStandardMaterial({
-      map: getWavelordPlateTexture(),
+      map: getPlateTexture(topLine, bottomLine, badgeChar),
       roughness: 0.28,
       metalness: 0.18,
     })
@@ -138,8 +142,21 @@ export function buildWavelordPlateMesh(options?: WavelordPlateOptions): THREE.Gr
 }
 
 /**
- * Helper to attach BOTH front (+Z) and rear (-Z) WAVELORD 2255 plates
- * flush to any vehicle group so McLaren and future Toothless Mazda share the exact same standard.
+ * Reusable McLaren 720S license plate mesh: WAVELORD / 2255
+ */
+export function buildWavelordPlateMesh(options?: WavelordPlateOptions): THREE.Group {
+  return buildPlateMesh('WAVELORD', '2255', 'W', 'wavelord-2255-plate', options);
+}
+
+/**
+ * Reusable Miata MX-5 ND license plate mesh: UMESH / 61566
+ */
+export function buildUmeshPlateMesh(options?: WavelordPlateOptions): THREE.Group {
+  return buildPlateMesh('UMESH', '61566', 'U', 'umesh-61566-plate', options);
+}
+
+/**
+ * Helper to attach BOTH front (+Z) and rear (-Z) WAVELORD 2255 plates (McLaren 720S).
  */
 export function attachWavelordPlatesToVehicle(
   vehicleGroup: THREE.Group,
@@ -163,6 +180,39 @@ export function attachWavelordPlatesToVehicle(
   vehicleGroup.add(frontPlate);
 
   const rearPlate = buildWavelordPlateMesh(plateOpts);
+  rearPlate.position.set(...rearPos);
+  rearPlate.rotation.y = Math.PI;
+  if (options?.rearTiltX) rearPlate.rotation.x = options.rearTiltX;
+  vehicleGroup.add(rearPlate);
+
+  return { frontPlate, rearPlate };
+}
+
+/**
+ * Helper to attach BOTH front (+Z) and rear (-Z) UMESH 61566 plates (Miata MX-5 ND only).
+ */
+export function attachUmeshPlatesToVehicle(
+  vehicleGroup: THREE.Group,
+  frontPos: [number, number, number],
+  rearPos: [number, number, number],
+  options?: {
+    frontTiltX?: number;
+    rearTiltX?: number;
+    width?: number;
+    height?: number;
+  }
+): { frontPlate: THREE.Group; rearPlate: THREE.Group } {
+  const plateOpts: WavelordPlateOptions = {
+    width: options?.width ?? 0.5,
+    height: options?.height ?? 0.23,
+  };
+
+  const frontPlate = buildUmeshPlateMesh(plateOpts);
+  frontPlate.position.set(...frontPos);
+  if (options?.frontTiltX) frontPlate.rotation.x = options.frontTiltX;
+  vehicleGroup.add(frontPlate);
+
+  const rearPlate = buildUmeshPlateMesh(plateOpts);
   rearPlate.position.set(...rearPos);
   rearPlate.rotation.y = Math.PI;
   if (options?.rearTiltX) rearPlate.rotation.x = options.rearTiltX;

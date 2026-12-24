@@ -42,6 +42,8 @@ export interface LibraryBook {
   coverImageUrl?: string;
   pageCount?: number;
   isUploaded?: boolean;
+  adminOnly?: boolean;
+  customCover?: 'wavelord-poetry';
 }
 
 export interface YouTubeSearchResult {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { attachWavelordPlatesToVehicle } from './buildLicensePlate';
+import { attachUmeshPlatesToVehicle } from './buildLicensePlate';
 import {
   computeUniversalLightOutput,
   createGlassLensBeamRig,
@@ -489,6 +489,65 @@ function buildFrontBumperWrap(): THREE.BufferGeometry {
 }
 
 /**
+ * Seals the vertical seam between the front bumper outer edge (u = ±1) and the curved
+ * front fender leading edge (z = 1.61) with a smooth rounded Soul Red corner wrap.
+ */
+function buildFrontCornerSeamBridge(side: -1 | 1): THREE.BufferGeometry {
+  const vSteps = 18;
+  const tSteps = 6;
+  const fenderZ = 1.61;
+  const hw = evalHalfWidth(fenderZ);
+  const yBot = evalBottomY(fenderZ);
+  const yTop = evalBeltlineY(fenderZ);
+  const h = Math.max(0.06, yTop - yBot);
+
+  const profile: ReadonlyArray<[number, number]> = [
+    [0.00, -0.055],
+    [0.08, 0.008],
+    [0.28, 0.042],
+    [0.54, 0.056],
+    [0.78, 0.032],
+    [0.93, -0.012],
+    [1.00, -0.072],
+  ];
+
+  const sampleProfileX = (yf: number): number => {
+    const clamped = THREE.MathUtils.clamp(yf, 0, 1);
+    for (let i = 0; i < profile.length - 1; i++) {
+      const [y0, x0] = profile[i];
+      const [y1, x1] = profile[i + 1];
+      if (clamped >= y0 && clamped <= y1) {
+        const k = (clamped - y0) / (y1 - y0);
+        return side * (hw + THREE.MathUtils.lerp(x0, x1, k));
+      }
+    }
+    return side * (hw + profile[profile.length - 1][1]);
+  };
+
+  const rows: THREE.Vector3[][] = [];
+  for (let vi = 0; vi <= vSteps; vi++) {
+    const v = vi / vSteps;
+    const [bx, by, bz] = evalFrontBumperPoint(side, v);
+    const fx = sampleProfileX(v);
+    const fy = yBot + h * v;
+    const row: THREE.Vector3[] = [];
+    for (let ti = 0; ti <= tSteps; ti++) {
+      const t = ti / tSteps;
+      const smooth = t * t * (3 - 2 * t);
+      const bulge = Math.sin(t * Math.PI) * 0.012;
+      const x = THREE.MathUtils.lerp(bx, fx, smooth) + side * bulge;
+      const y = THREE.MathUtils.lerp(by, fy, smooth);
+      // Slight backward tuck past z = 1.61 at the trailing edge so it overlaps cleanly inside the fender
+      const targetZ = fenderZ - (ti === tSteps ? 0.038 : 0.0);
+      const z = THREE.MathUtils.lerp(bz, targetZ, Math.pow(t, 1.35)) + bulge * 0.6;
+      row.push(new THREE.Vector3(x, y, z));
+    }
+    rows.push(row);
+  }
+  return buildLoftedGrid(rows, side === 1);
+}
+
+/**
  * Builds a slim curved contour surface strictly matching the ND headlight "glasses" shape.
  * Supports convex optical lens curvature via `bulge` (0 = flat to bumper, >0 = smooth curved glass dome).
  */
@@ -940,28 +999,33 @@ export function buildMiataMesh(options?: {
   group.add(floorPan);
 
   // Dark inner arch liners behind every wheel so arches have true recessed depth from all angles
-  const linerGeo = new THREE.CylinderGeometry(ARCH_RADIUS - 0.01, ARCH_RADIUS - 0.01, 0.32, 24, 1, true, 0, Math.PI);
-  const linerPositions: Array<[number, number, number]> = [
-    [-0.69, WHEEL_RADIUS, FRONT_AXLE_Z],
-    [0.69, WHEEL_RADIUS, FRONT_AXLE_Z],
-    [-0.70, WHEEL_RADIUS, REAR_AXLE_Z],
-    [0.70, WHEEL_RADIUS, REAR_AXLE_Z],
+  // Front liners slightly inset & narrower so dark liner never peeks at the front bumper/fender corner
+  const frontLinerGeo = new THREE.CylinderGeometry(ARCH_RADIUS - 0.022, ARCH_RADIUS - 0.022, 0.26, 24, 1, true, 0, Math.PI);
+  const rearLinerGeo = new THREE.CylinderGeometry(ARCH_RADIUS - 0.012, ARCH_RADIUS - 0.012, 0.30, 24, 1, true, 0, Math.PI);
+  const linerPositions: Array<[number, number, number, boolean]> = [
+    [-0.655, WHEEL_RADIUS, FRONT_AXLE_Z, true],
+    [0.655, WHEEL_RADIUS, FRONT_AXLE_Z, true],
+    [-0.695, WHEEL_RADIUS, REAR_AXLE_Z, false],
+    [0.695, WHEEL_RADIUS, REAR_AXLE_Z, false],
   ];
   const linerMat = new THREE.MeshStandardMaterial({
     color: 0x09090c,
     roughness: 0.94,
     side: THREE.DoubleSide,
   });
-  linerPositions.forEach(([lx, ly, lz]) => {
-    const liner = new THREE.Mesh(linerGeo, linerMat);
+  linerPositions.forEach(([lx, ly, lz, isFront]) => {
+    const liner = new THREE.Mesh(isFront ? frontLinerGeo : rearLinerGeo, linerMat);
     liner.rotation.z = Math.PI / 2; // axis along X, half-arch covers top (+Y) cleanly over wheel!
     liner.position.set(lx, ly, lz);
     group.add(liner);
 
     // Inner flat vertical bulkhead behind wheel so you never see through the engine bay / trunk
-    const bulkhead = new THREE.Mesh(new THREE.CircleGeometry(ARCH_RADIUS - 0.005, 22), linerMat);
+    const bulkhead = new THREE.Mesh(
+      new THREE.CircleGeometry(isFront ? ARCH_RADIUS - 0.016 : ARCH_RADIUS - 0.008, 22),
+      linerMat
+    );
     bulkhead.rotation.y = lx > 0 ? Math.PI / 2 : -Math.PI / 2;
-    bulkhead.position.set(lx - Math.sign(lx) * 0.14, ly, lz);
+    bulkhead.position.set(lx - Math.sign(lx) * (isFront ? 0.12 : 0.14), ly, lz);
     group.add(bulkhead);
   });
 
@@ -990,11 +1054,18 @@ export function buildMiataMesh(options?: {
     group.add(sideMarker);
   });
 
-  // Curved wrapped front bumper fascia
+  // Curved wrapped front bumper fascia + seamless front fender-to-bumper corner bridges
   const frontBumper = new THREE.Mesh(buildFrontBumperWrap(), bodyPaintMat);
   frontBumper.castShadow = true;
   frontBumper.receiveShadow = true;
   group.add(frontBumper);
+
+  ([-1, 1] as const).forEach((side) => {
+    const cornerBridge = new THREE.Mesh(buildFrontCornerSeamBridge(side), bodyPaintMat);
+    cornerBridge.castShadow = true;
+    cornerBridge.receiveShadow = true;
+    group.add(cornerBridge);
+  });
 
   // Left & Right curved muscular rear quarter haunches (with real carved wheel arch cutouts!)
   ([-1, 1] as const).forEach((side) => {
@@ -1274,36 +1345,36 @@ export function buildMiataMesh(options?: {
   // --- 4. EXPOSED REAR DETAILS: ROUND+BLADE TAILLIGHTS, MX-5 BADGE, DUAL EXHAUST, DIFFUSER ---
   ([-1, 1] as const).forEach((side) => {
     const tl = new THREE.Group();
-    // Flush on exact curved rear corner surface at x = ±0.56
-    tl.position.set(side * 0.56, 0.635, -1.785);
-    tl.rotation.y = Math.PI - side * 0.36;
+    // Flush on exact curved rear corner surface at x = ±0.535, angled tangent to trunk curve
+    tl.position.set(side * 0.535, 0.635, -1.812);
+    tl.rotation.y = Math.PI - side * 0.44;
 
-    // Dark recessed oval tail bezel
-    const bezel = new THREE.Mesh(new THREE.SphereGeometry(0.088, 16, 12), headlightHousingMat);
-    bezel.scale.set(1.08, 0.96, 0.34);
+    // Dark recessed slim oval tail bezel nestled into the rear panel
+    const bezel = new THREE.Mesh(new THREE.SphereGeometry(0.084, 16, 12), headlightHousingMat);
+    bezel.scale.set(1.02, 0.90, 0.20);
     tl.add(bezel);
 
     // Signature ND glowing round outer LED ring
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.068, 0.016, 10, 26), taillightMat);
-    ring.position.set(0, 0, 0.025);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.064, 0.014, 10, 26), taillightMat);
+    ring.position.set(0, 0, 0.018);
     tl.add(ring);
 
     // Inner dark reflector dot
-    const innerDot = new THREE.Mesh(new THREE.CircleGeometry(0.036, 14), headlightHousingMat);
-    innerDot.position.set(0, 0, 0.028);
+    const innerDot = new THREE.Mesh(new THREE.CircleGeometry(0.034, 14), headlightHousingMat);
+    innerDot.position.set(0, 0, 0.020);
     tl.add(innerDot);
 
-    // Sleek horizontal inward LED blade pointing across rear quarter
-    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.036, 0.028), taillightMat);
-    blade.position.set(-side * 0.16, 0.008, 0.02);
-    blade.rotation.y = side * 0.16;
+    // Sleek horizontal INWARD LED blade sweeping cleanly toward the center emblem (never jutting outward!)
+    const blade = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.028, 0.020), taillightMat);
+    blade.position.set(side * 0.145, 0.004, 0.014);
+    blade.rotation.y = -side * 0.06;
     tl.add(blade);
 
     group.add(tl);
 
     // Rear lower side brake reflector vent flush on curved rear corner
-    const refl = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.022), taillightMat);
-    refl.position.set(side * 0.60, 0.30, -1.775);
+    const refl = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.022, 0.020), taillightMat);
+    refl.position.set(side * 0.585, 0.30, -1.772);
     refl.rotation.y = -side * 0.42;
     group.add(refl);
   });
@@ -1886,8 +1957,8 @@ export function buildMiataMesh(options?: {
     edgeGlowLights.push(pl);
   });
 
-  // --- 10. FRONT & REAR WAVELORD 2255 LICENSE PLATES (Proud & flat in front grille & rear bumper!) ---
-  attachWavelordPlatesToVehicle(
+  // --- 10. FRONT & REAR UMESH 61566 LICENSE PLATES (Miata only!) ---
+  attachUmeshPlatesToVehicle(
     group,
     [0, 0.295, 2.054],
     [0, 0.39, -2.004],

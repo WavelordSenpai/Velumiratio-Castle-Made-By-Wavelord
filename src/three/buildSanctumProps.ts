@@ -361,9 +361,9 @@ export function buildWritersTableScene(): WritersTableScene {
     metalness: 0.08,
   });
 
-  // 1. Black Baccara Rose Ink Pot + Quill (front-left open space near existing inkwell)
+  // 1. Black Baccara Rose Ink Pot + Quill (positioned cleanly behind Wave Lord Poetry book, zero overlap)
   const inkGroup = new THREE.Group();
-  inkGroup.position.set(-1.38, tableTopY, 0.56);
+  inkGroup.position.set(-1.36, tableTopY, 0.34);
 
   // Brass tray saucer under inkwell
   const saucer = new THREE.Mesh(
@@ -879,76 +879,7 @@ export function buildWritersTableScene(): WritersTableScene {
 
   group.add(glassGroup);
 
-  // 4. Ancient Latin Book with Calligraphy & Illuminated First Letter + Gold Edges
-  const latinGroup = new THREE.Group();
-  latinGroup.position.set(-0.46, tableTopY, -0.58);
-  latinGroup.rotation.y = 0.22;
-
-  const coverTex = createIlluminatedLatinCoverTexture();
-  const pageTex = createFirstPageParchmentTexture();
-
-  const bookBaseMat = new THREE.MeshStandardMaterial({
-    color: 0x270408,
-    roughness: 0.6,
-  });
-  const goldEdgeMat = new THREE.MeshStandardMaterial({
-    color: 0xd4af37,
-    metalness: 0.85,
-    roughness: 0.3,
-  });
-
-  // Bottom leather cover
-  const botCover = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.014, 0.44), bookBaseMat);
-  botCover.position.y = 0.007;
-  botCover.castShadow = true;
-  latinGroup.add(botCover);
-
-  // Gold-edged page block
-  const pagesBlock = new THREE.Mesh(new THREE.BoxGeometry(0.315, 0.052, 0.415), goldEdgeMat);
-  pagesBlock.position.set(0.006, 0.04, 0);
-  latinGroup.add(pagesBlock);
-
-  // Illuminated First Page peeking open slightly on top of pages
-  const firstPage = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.305, 0.405),
-    new THREE.MeshStandardMaterial({ map: pageTex, roughness: 0.82 })
-  );
-  firstPage.rotation.x = -Math.PI / 2;
-  firstPage.position.set(0.006, 0.068, 0);
-  latinGroup.add(firstPage);
-
-  // Top ornate illuminated cover propped slightly open at spine so you see both cover & first page
-  const topCoverGroup = new THREE.Group();
-  topCoverGroup.position.set(-0.155, 0.072, 0);
-  topCoverGroup.rotation.z = 0.38; // gracefully slightly propped
-  const topCover = new THREE.Mesh(new THREE.BoxGeometry(0.34, 0.016, 0.44), [
-    bookBaseMat,
-    bookBaseMat,
-    new THREE.MeshStandardMaterial({ map: coverTex, roughness: 0.48 }),
-    bookBaseMat,
-    bookBaseMat,
-    bookBaseMat,
-  ]);
-  topCover.position.set(0.17, 0.008, 0);
-  topCover.castShadow = true;
-  topCoverGroup.add(topCover);
-  latinGroup.add(topCoverGroup);
-
-  // Spine
-  const spine = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.086, 0.44), bookBaseMat);
-  spine.position.set(-0.162, 0.043, 0);
-  latinGroup.add(spine);
-
-  // Make book clickable to open Latin Classics Folio inside Castle Library
-  const latinHit = new THREE.Mesh(
-    new THREE.BoxGeometry(0.42, 0.24, 0.5),
-    new THREE.MeshBasicMaterial({ visible: false })
-  );
-  latinHit.position.set(0, 0.1, 0);
-  latinHit.userData = { action: 'book', bookId: 'latin-classics', label: 'Latin Classics Folio' };
-  latinGroup.add(latinHit);
-
-  group.add(latinGroup);
+  // Placeholder Latin Classics book removed from the main mahogany table as requested.
 
   // 5. Carved Mahogany Leather Armchair behind the main table (seated flush at y = 0)
   const chair = new THREE.Group();
@@ -1007,8 +938,6 @@ export function buildWritersTableScene(): WritersTableScene {
   group.add(chair);
 
   const dispose = () => {
-    coverTex.dispose();
-    pageTex.dispose();
     featherTex.dispose();
     baccaraPetalTex.dispose();
     group.traverse((obj) => {

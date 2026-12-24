@@ -28,6 +28,7 @@ import android.view.View;
 import android.view.ViewOutlineProvider;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -58,8 +59,8 @@ public class FloatingBuddy {
     private static final String PREFS = "velumiratio_overlay_prefs";
     private static final String KEY_X = "bubble_x";
     private static final String KEY_Y = "bubble_y";
-    private static final String GROQ_CHAT_URL =
-            "https://velumiratio-castle.netlify.app/.netlify/functions/groq-chat";
+    private static final String AI_CHAT_URL =
+            "https://velumiratio-castle.netlify.app/.netlify/functions/gemini";
 
     private static final int DRAG_THRESHOLD_PX = 12;
     private static final long JUST_DRAGGED_COOLDOWN_MS = 250L;
@@ -84,6 +85,7 @@ public class FloatingBuddy {
     private EditText chatInput;
 
     private final ArrayList<JSONObject> history = new ArrayList<>();
+    private String currentMode = "app";
     private SpeechRecognizer speechRecognizer;
     private long lastDragEndMs = 0L;
 
@@ -410,8 +412,66 @@ public class FloatingBuddy {
         header.addView(close);
         chatView.addView(header);
 
+        // 2-Mode Toggle: [App Guide | Free Talk] (switching keeps history)
+        LinearLayout modeRow = new LinearLayout(ctx);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeRow.setPadding(dp(2), dp(2), dp(2), dp(2));
+        modeRow.setBackground(cardBg(Color.parseColor("#141418"), 10, COLOR_CARD_STROKE, 1));
+        LinearLayout.LayoutParams modeRowLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+        );
+        modeRowLp.topMargin = dp(8);
+
+        TextView appModeBtn = new TextView(ctx);
+        TextView freeModeBtn = new TextView(ctx);
+        Runnable refreshModeStyles = () -> {
+            boolean isApp = "app".equals(currentMode);
+            appModeBtn.setBackground(cardBg(isApp ? COLOR_BUBBLE_ACCENT : Color.TRANSPARENT, 8, 0, 0));
+            appModeBtn.setTextColor(isApp ? Color.WHITE : COLOR_HINT);
+            freeModeBtn.setBackground(cardBg(!isApp ? COLOR_BUBBLE_ACCENT : Color.TRANSPARENT, 8, 0, 0));
+            freeModeBtn.setTextColor(!isApp ? Color.WHITE : COLOR_HINT);
+            if (chatInput != null) {
+                chatInput.setHint(isApp ? "Ask about this app..." : "Ask anything...");
+            }
+        };
+
+        appModeBtn.setText("App Guide");
+        appModeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        appModeBtn.setTypeface(null, Typeface.BOLD);
+        appModeBtn.setGravity(Gravity.CENTER);
+        appModeBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        appModeBtn.setOnClickListener(v -> {
+            currentMode = "app";
+            refreshModeStyles.run();
+        });
+
+        freeModeBtn.setText("Free Talk");
+        freeModeBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        freeModeBtn.setTypeface(null, Typeface.BOLD);
+        freeModeBtn.setGravity(Gravity.CENTER);
+        freeModeBtn.setPadding(dp(8), dp(6), dp(8), dp(6));
+        freeModeBtn.setOnClickListener(v -> {
+            currentMode = "general";
+            refreshModeStyles.run();
+        });
+
+        LinearLayout.LayoutParams halfLp = new LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+        );
+        modeRow.addView(appModeBtn, halfLp);
+        modeRow.addView(freeModeBtn, new LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+        ));
+        refreshModeStyles.run();
+        chatView.addView(modeRow, modeRowLp);
+
         chatScroll = new ScrollView(ctx);
-        int maxScrollH = Math.max(dp(180), Math.round(dm.heightPixels * 0.48f));
+        int maxScrollH = Math.max(dp(140), Math.min(dp(340), Math.round(dm.heightPixels * 0.40f)));
         LinearLayout.LayoutParams scrollLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 maxScrollH
@@ -499,6 +559,16 @@ public class FloatingBuddy {
         try {
             wm.addView(chatView, lp);
             chatInput.requestFocus();
+            chatInput.postDelayed(() -> {
+                try {
+                    InputMethodManager imm =
+                            (InputMethodManager) ctx.getSystemService(Context.INPUT_METHOD_SERVICE);
+                    if (imm != null && chatInput != null) {
+                        imm.showSoftInput(chatInput, InputMethodManager.SHOW_IMPLICIT);
+                    }
+                } catch (Exception ignored) {
+                }
+            }, 120);
         } catch (Exception e) {
             chatView = null;
         }
@@ -547,26 +617,58 @@ public class FloatingBuddy {
         }
     }
 
+    private boolean isAdminSecretQuery(String q) {
+        String lower = q.toLowerCase(Locale.ROOT);
+        return lower.contains("admin pin")
+                || lower.contains("admin passcode")
+                || lower.contains("admin password")
+                || lower.contains("admin_only")
+                || lower.contains("api key")
+                || lower.contains("gemini_api_key")
+                || lower.contains("secret key")
+                || lower.contains(".env")
+                || (lower.contains("passcode") && lower.contains("what"))
+                || (lower.contains("password") && lower.contains("what"))
+                || (lower.contains("pin") && lower.contains("admin"));
+    }
+
     private void sendChatQuery(String query) {
         addChatBubble(query, true);
         appendHistory("user", query);
+
+        if (isAdminSecretQuery(query)) {
+            String refusal = "That's admin-only.";
+            addChatBubble(refusal, false);
+            appendHistory("assistant", refusal);
+            return;
+        }
+
         TextView thinkingView = addChatBubble("Thinking...", false);
+        final boolean[] responded = {false};
+        final String modeSnapshot = currentMode;
+
+        Runnable slowNotice = () -> {
+            if (!responded[0]) {
+                thinkingView.setText("Still thinking...");
+            }
+        };
+        mainHandler.postDelayed(slowNotice, 8000L);
 
         new Thread(() -> {
             String finalReply = "Could not reach AI right now - check internet and try again.";
             HttpURLConnection conn = null;
             try {
-                URL url = new URL(GROQ_CHAT_URL);
+                URL url = new URL(AI_CHAT_URL);
                 conn = (HttpURLConnection) url.openConnection();
                 conn.setRequestMethod("POST");
-                conn.setConnectTimeout(15000);
-                conn.setReadTimeout(15000);
+                conn.setConnectTimeout(10000);
+                conn.setReadTimeout(10000);
                 conn.setDoOutput(true);
                 conn.setRequestProperty("Content-Type", "application/json");
 
                 JSONObject payload = new JSONObject();
                 payload.put("message", query);
-                payload.put("mode", "general");
+                payload.put("mode", modeSnapshot);
                 JSONArray msgs = new JSONArray();
                 for (JSONObject h : history) {
                     msgs.put(h);
@@ -609,6 +711,8 @@ public class FloatingBuddy {
 
             String replyToShow = finalReply;
             mainHandler.post(() -> {
+                responded[0] = true;
+                mainHandler.removeCallbacks(slowNotice);
                 thinkingView.setText(replyToShow);
                 appendHistory("assistant", replyToShow);
                 if (chatScroll != null) {

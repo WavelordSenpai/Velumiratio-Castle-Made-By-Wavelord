@@ -1,5 +1,14 @@
 import { initializeApp, type FirebaseOptions } from 'firebase/app';
-import { getAuth, signOut, type User } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  getAuth,
+  indexedDBLocalPersistence,
+  initializeAuth,
+  inMemoryPersistence,
+  signOut,
+  type Auth,
+  type User,
+} from 'firebase/auth';
 import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
 import previewConfig from '../../firebase-applet-config.json';
 
@@ -21,7 +30,32 @@ const firestoreDatabaseId =
 
 const app = initializeApp(firebaseConfig);
 export const db = getFirestore(app, firestoreDatabaseId);
-export const auth = getAuth(app);
+
+// Omit browserPopupRedirectResolver because this app does not use popup/redirect OAuth.
+// With getAuth(app), Firebase attaches the resolver and proactively pings /__/auth/iframe
+// on mobile browsers and Safari, rejecting with auth/network-request-failed in restricted previews.
+function createAuthInstance(): Auth {
+  try {
+    return initializeAuth(app, {
+      persistence: [
+        indexedDBLocalPersistence,
+        browserLocalPersistence,
+        inMemoryPersistence,
+      ],
+    });
+  } catch (err) {
+    const code =
+      typeof err === 'object' && err !== null && 'code' in err
+        ? String((err as { code?: unknown }).code)
+        : '';
+    if (code === 'auth/already-initialized') {
+      return getAuth(app);
+    }
+    throw err;
+  }
+}
+
+export const auth = createAuthInstance();
 
 export enum OperationType {
   CREATE = 'create',

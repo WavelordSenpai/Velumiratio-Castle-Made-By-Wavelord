@@ -152,7 +152,6 @@ public class MainActivity extends BridgeActivity {
         }
         startBuddyService();
         moveTaskToBack(true);
-        Toast.makeText(this, "Buddy is floating - drag or tap anytime", Toast.LENGTH_SHORT).show();
     }
 
     private void startBuddyService() {
@@ -163,8 +162,7 @@ public class MainActivity extends BridgeActivity {
             } else {
                 startService(i);
             }
-        } catch (Exception e) {
-            Toast.makeText(this, "Buddy error: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        } catch (Exception ignored) {
         }
     }
 
@@ -193,11 +191,12 @@ public class MainActivity extends BridgeActivity {
             boolean granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.M
                     || Settings.canDrawOverlays(this);
             if (granted) {
-                Toast.makeText(this, "Overlay enabled - Buddy ready", Toast.LENGTH_SHORT).show();
                 if (pendingMinimizeAfterPermission) {
                     pendingMinimizeAfterPermission = false;
                     startBuddyService();
                     moveTaskToBack(true);
+                } else {
+                    Toast.makeText(this, "Overlay enabled - Buddy ready", Toast.LENGTH_SHORT).show();
                 }
             } else {
                 pendingMinimizeAfterPermission = false;

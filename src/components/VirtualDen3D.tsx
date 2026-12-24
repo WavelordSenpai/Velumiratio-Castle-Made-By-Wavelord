@@ -7,12 +7,15 @@ import {
   ArrowUp,
   BookOpen,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Compass,
   Disc3,
   DoorOpen,
   Eye,
+  Film,
   Maximize2,
   Minimize2,
   Moon,
@@ -20,6 +23,7 @@ import {
   Music2,
   PartyPopper,
   PenTool,
+  Play,
   RefreshCw,
   Rotate3d,
   ShoppingBag,
@@ -29,6 +33,20 @@ import {
   Trees,
   X,
 } from 'lucide-react';
+import {
+  drawCoverCrop,
+  formatVideoDuration,
+  getEffectivePortraitItem,
+  loadVaultSnapshot,
+  setSelectedPortraitId,
+  subscribeVaultChanges,
+  type DrawerMediaItem,
+} from '../utils/drawerMediaVault';
+import {
+  createWaveLordBumpCanvas,
+  createWaveLordCoverCanvas,
+  WAVE_LORD_POETRY_BOOK_ID,
+} from '../data/waveLordPoetry';
 import type { LibraryBook, PenModel } from '../types';
 import {
   applyStudioEnvironment,
@@ -89,6 +107,7 @@ type TimePreset = 'auto' | 'day' | 'evening' | 'night';
 type ResolvedAtmosphere = 'day' | 'evening' | 'night';
 
 interface VirtualDen3DProps {
+  isActive?: boolean;
   pens: PenModel[];
   books: LibraryBook[];
   lowPowerMode: boolean;
@@ -534,6 +553,7 @@ function lookToYawPitch(from: THREE.Vector3, to: THREE.Vector3): { yaw: number; 
 }
 
 export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
+  isActive = true,
   pens,
   books,
   lowPowerMode,
@@ -604,6 +624,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const isModalOpenRef = useRef(isModalOpen);
   isModalOpenRef.current = isModalOpen;
 
+  const isActiveRef = useRef(isActive);
+  isActiveRef.current = isActive;
+
+  const syncSizeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    if (isActive) {
+      window.setTimeout(() => syncSizeRef.current?.(), 30);
+    }
+  }, [isActive]);
+
   const isSecretDrawerOpenRef = useRef(isSecretDrawerOpen);
   isSecretDrawerOpenRef.current = isSecretDrawerOpen;
 
@@ -611,8 +641,11 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   isAdminRef.current = Boolean(isAdmin);
 
   const [memorialOpen, setMemorialOpen] = useState(false);
-  const [memorialImgLoaded, setMemorialImgLoaded] = useState(false);
-  const [memorialImgFailed, setMemorialImgFailed] = useState(false);
+  const [vaultItems, setVaultItems] = useState<DrawerMediaItem[]>([]);
+  const [vaultUrls, setVaultUrls] = useState<Record<string, string>>({});
+  const [portraitId, setPortraitId] = useState<string>('');
+  const [memorialVideoPlaying, setMemorialVideoPlaying] = useState(false);
+  const memorialSwipeStartXRef = useRef<number | null>(null);
   const [birthdayArtModal, setBirthdayArtModal] = useState<{
     artwork: VireshArtwork;
     unwrap: boolean;
@@ -621,9 +654,37 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   useEffect(() => {
     if (!isAdmin) {
       setMemorialOpen(false);
+      setMemorialVideoPlaying(false);
       setBirthdayArtModal(null);
+      return;
     }
+    let cancelled = false;
+    const syncVault = async () => {
+      try {
+        const snap = await loadVaultSnapshot();
+        if (cancelled) return;
+        setVaultItems(snap.items);
+        setVaultUrls(snap.urls);
+        setPortraitId(snap.selectedPortraitId);
+      } catch {
+        // Keep current state
+      }
+    };
+    void syncVault();
+    const unsub = subscribeVaultChanges(() => {
+      void syncVault();
+    });
+    return () => {
+      cancelled = true;
+      unsub();
+    };
   }, [isAdmin]);
+
+  useEffect(() => {
+    if (!memorialOpen) {
+      setMemorialVideoPlaying(false);
+    }
+  }, [memorialOpen, portraitId]);
 
   const hoveredBookIdRef = useRef<string | null>(null);
   const pullingBookIdRef = useRef<string | null>(null);
@@ -1672,21 +1733,139 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       })
     );
 
-    // SWAP MEMORIAL PHOTO HERE - replace memorial-friend.jpg
-    const memImg = new Image();
-    memImg.onload = () => {
-      if (disposed) return;
-      const realTex = track(new THREE.Texture(memImg));
-      realTex.colorSpace = THREE.SRGBColorSpace;
-      realTex.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
-      realTex.needsUpdate = true;
-      memorialArtMat.map = realTex;
+    // Reuse ONE persistent 512x688 CanvasTexture for the memorial wall portrait (zero GPU leak across switches!)
+    let renderToken = 0;
+
+    const renderMemorialCanvasFromImage = (
+      img: HTMLImageElement,
+      isVideo: boolean
+    ) => {
+      if (!memCtx) return;
+      const cw = memCanvas.width;
+      const ch = memCanvas.height;
+
+      memCtx.fillStyle = '#0c0a09';
+      memCtx.fillRect(0, 0, cw, ch);
+      drawCoverCrop(
+        memCtx,
+        img,
+        img.naturalWidth || img.width,
+        img.naturalHeight || img.height,
+        cw,
+        ch,
+        0.28
+      );
+
+      if (isVideo) {
+        memCtx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+        memCtx.fillRect(0, 0, cw, ch);
+        memCtx.beginPath();
+        memCtx.arc(cw / 2, ch / 2, 50, 0, Math.PI * 2);
+        memCtx.fillStyle = 'rgba(12, 10, 9, 0.72)';
+        memCtx.fill();
+        memCtx.lineWidth = 3.5;
+        memCtx.strokeStyle = 'rgba(212, 175, 55, 0.9)';
+        memCtx.stroke();
+
+        memCtx.beginPath();
+        memCtx.moveTo(cw / 2 - 14, ch / 2 - 22);
+        memCtx.lineTo(cw / 2 + 22, ch / 2);
+        memCtx.lineTo(cw / 2 - 14, ch / 2 + 22);
+        memCtx.closePath();
+        memCtx.fillStyle = '#f3dfa0';
+        memCtx.fill();
+      }
+
+      memorialPlaceholderTex.needsUpdate = true;
+      memorialArtMat.map = memorialPlaceholderTex;
       memorialArtMat.needsUpdate = true;
     };
-    memImg.onerror = () => {
-      // Silently stay on respectful placeholder when photo file has not been uploaded yet
+
+    const renderMemorialVideoFallback = (title: string) => {
+      if (!memCtx) return;
+      const cw = memCanvas.width;
+      const ch = memCanvas.height;
+      memCtx.fillStyle = '#12100e';
+      memCtx.fillRect(0, 0, cw, ch);
+      memCtx.strokeStyle = 'rgba(212, 175, 55, 0.45)';
+      memCtx.lineWidth = 3;
+      memCtx.strokeRect(28, 28, cw - 56, ch - 56);
+
+      memCtx.beginPath();
+      memCtx.arc(cw / 2, ch / 2 - 18, 56, 0, Math.PI * 2);
+      memCtx.fillStyle = 'rgba(212, 175, 55, 0.14)';
+      memCtx.fill();
+      memCtx.lineWidth = 3.5;
+      memCtx.strokeStyle = 'rgba(212, 175, 55, 0.85)';
+      memCtx.stroke();
+
+      memCtx.beginPath();
+      memCtx.moveTo(cw / 2 - 16, ch / 2 - 42);
+      memCtx.lineTo(cw / 2 + 24, ch / 2 - 18);
+      memCtx.lineTo(cw / 2 - 16, ch / 2 + 6);
+      memCtx.closePath();
+      memCtx.fillStyle = '#f3dfa0';
+      memCtx.fill();
+
+      memCtx.fillStyle = '#e7d5a8';
+      memCtx.font = 'italic 26px Georgia, serif';
+      memCtx.textAlign = 'center';
+      memCtx.fillText(title.slice(0, 26), cw / 2, ch / 2 + 78);
+      memCtx.font = '15px Georgia, serif';
+      memCtx.fillStyle = 'rgba(231, 213, 168, 0.65)';
+      memCtx.fillText('Tap to play video', cw / 2, ch / 2 + 112);
+
+      memorialPlaceholderTex.needsUpdate = true;
+      memorialArtMat.map = memorialPlaceholderTex;
+      memorialArtMat.needsUpdate = true;
     };
-    memImg.src = '/assets/images/memorial-friend.jpg';
+
+    const syncMemorialWallTexture = async () => {
+      if (!isAdminRef.current) return;
+      const token = ++renderToken;
+      try {
+        const snap = await loadVaultSnapshot();
+        if (disposed || token !== renderToken) return;
+        const active = getEffectivePortraitItem(snap.items, snap.selectedPortraitId);
+        if (!active) return;
+        const imgSrc =
+          active.kind === 'video'
+            ? active.thumbDataUrl || ''
+            : snap.urls[active.id] || active.src || '';
+
+        if (!imgSrc) {
+          if (active.kind === 'video') {
+            renderMemorialVideoFallback(active.name);
+          }
+          return;
+        }
+
+        const memImg = new Image();
+        memImg.onload = () => {
+          if (disposed || token !== renderToken) return;
+          renderMemorialCanvasFromImage(memImg, active.kind === 'video');
+        };
+        memImg.onerror = () => {
+          if (disposed || token !== renderToken) return;
+          if (active.kind === 'video') {
+            renderMemorialVideoFallback(active.name);
+          }
+        };
+        memImg.src = imgSrc;
+      } catch {
+        // Keep current texture gracefully
+      }
+    };
+
+    let memorialLoadedForAdmin = false;
+    if (isAdminRef.current) {
+      memorialLoadedForAdmin = true;
+      void syncMemorialWallTexture();
+    }
+    const unsubMemorialVault = subscribeVaultChanges(() => {
+      memorialLoadedForAdmin = true;
+      void syncMemorialWallTexture();
+    });
 
     const memorialArt = new THREE.Mesh(
       track(new THREE.PlaneGeometry(memArtW, memArtH)),
@@ -1801,9 +1980,163 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     tableGroup.add(inkwellCap);
     scene.add(tableGroup);
 
+    // ADMIN-ONLY SPECIAL TOME: WAVE LORD POETRY (hidden on table in Guest Mode, visible & tappable in Admin Mode)
+    // EXACT ORIGINAL SIZE UNCHANGED (0.34 × 0.072 × 0.46), moved left+forward clear of rose vase, quill/ink pot, and pens
+    const waveLordBookGroup = new THREE.Group();
+    waveLordBookGroup.name = 'wavelord-poetry-table-tome';
+    waveLordBookGroup.position.set(-1.52, 0.945 + 0.036, 0.78);
+    waveLordBookGroup.rotation.y = 0.12;
+    waveLordBookGroup.visible = Boolean(isAdminRef.current);
+
+    let wlFrontTex!: THREE.CanvasTexture;
+    let wlFrontBumpTex!: THREE.CanvasTexture;
+    const wlFrontCanvas = createWaveLordCoverCanvas('front', () => {
+      wlFrontTex.needsUpdate = true;
+      const updatedBump = createWaveLordBumpCanvas('front', wlFrontCanvas);
+      wlFrontBumpTex.image = updatedBump;
+      wlFrontBumpTex.needsUpdate = true;
+    });
+    wlFrontTex = track(new THREE.CanvasTexture(wlFrontCanvas));
+    wlFrontTex.colorSpace = THREE.SRGBColorSpace;
+    wlFrontTex.anisotropy = 4;
+    wlFrontBumpTex = track(new THREE.CanvasTexture(createWaveLordBumpCanvas('front', wlFrontCanvas)));
+
+    let wlBackTex!: THREE.CanvasTexture;
+    let wlBackBumpTex!: THREE.CanvasTexture;
+    const wlBackCanvas = createWaveLordCoverCanvas('back', () => {
+      wlBackTex.needsUpdate = true;
+      const updatedBump = createWaveLordBumpCanvas('back', wlBackCanvas);
+      wlBackBumpTex.image = updatedBump;
+      wlBackBumpTex.needsUpdate = true;
+    });
+    wlBackTex = track(new THREE.CanvasTexture(wlBackCanvas));
+    wlBackTex.colorSpace = THREE.SRGBColorSpace;
+    wlBackTex.anisotropy = 4;
+    wlBackBumpTex = track(new THREE.CanvasTexture(createWaveLordBumpCanvas('back', wlBackCanvas)));
+
+    const wlSpineCanvas = createWaveLordCoverCanvas('spine');
+    const wlSpineTex = track(new THREE.CanvasTexture(wlSpineCanvas));
+    wlSpineTex.colorSpace = THREE.SRGBColorSpace;
+    wlSpineTex.center.set(0.5, 0.5);
+    wlSpineTex.rotation = Math.PI / 2;
+    wlSpineTex.anisotropy = 4;
+    const wlSpineBumpTex = track(new THREE.CanvasTexture(createWaveLordBumpCanvas('spine', wlSpineCanvas)));
+    wlSpineBumpTex.center.set(0.5, 0.5);
+    wlSpineBumpTex.rotation = Math.PI / 2;
+
+    const wlPageCanvas = document.createElement('canvas');
+    wlPageCanvas.width = 256;
+    wlPageCanvas.height = 64;
+    const wlPageCtx = wlPageCanvas.getContext('2d');
+    if (wlPageCtx) {
+      wlPageCtx.fillStyle = '#E8D9B5';
+      wlPageCtx.fillRect(0, 0, 256, 64);
+      for (let py = 0; py < 64; py += 3) {
+        wlPageCtx.fillStyle = py % 6 === 0 ? 'rgba(130,96,36,0.28)' : 'rgba(255,248,225,0.3)';
+        wlPageCtx.fillRect(0, py, 256, 1.5);
+      }
+      wlPageCtx.fillStyle = 'rgba(212,175,55,0.26)';
+      wlPageCtx.fillRect(0, 0, 256, 64);
+    }
+    const wlPageTex = track(new THREE.CanvasTexture(wlPageCanvas));
+    wlPageTex.colorSpace = THREE.SRGBColorSpace;
+
+    const wlPageMat = track(
+      new THREE.MeshStandardMaterial({ map: wlPageTex, roughness: 0.55, metalness: 0.35 })
+    );
+    const wlSpineMat = track(
+      new THREE.MeshPhysicalMaterial({
+        map: wlSpineTex,
+        bumpMap: wlSpineBumpTex,
+        bumpScale: 0.014,
+        roughness: 0.3,
+        metalness: 0.32,
+        clearcoat: 0.45,
+      })
+    );
+    const wlFrontMat = track(
+      new THREE.MeshPhysicalMaterial({
+        map: wlFrontTex,
+        bumpMap: wlFrontBumpTex,
+        bumpScale: 0.016,
+        roughness: 0.28,
+        metalness: 0.38,
+        clearcoat: 0.52,
+        clearcoatRoughness: 0.25,
+      })
+    );
+    const wlBackMat = track(
+      new THREE.MeshPhysicalMaterial({
+        map: wlBackTex,
+        bumpMap: wlBackBumpTex,
+        bumpScale: 0.014,
+        roughness: 0.3,
+        metalness: 0.34,
+        clearcoat: 0.48,
+      })
+    );
+    const wlLeatherEdgeMat = track(
+      new THREE.MeshPhysicalMaterial({ color: 0x06101c, roughness: 0.36, metalness: 0.28, clearcoat: 0.4 })
+    );
+
+    // Gilded parchment page block recessed slightly inside overhanging hardcover boards
+    const wlPageBlock = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.324, 0.056, 0.438)),
+      wlPageMat
+    );
+    wlPageBlock.position.set(0.004, 0, 0);
+    wlPageBlock.castShadow = true;
+    wlPageBlock.receiveShadow = true;
+    waveLordBookGroup.add(wlPageBlock);
+
+    // Top hardcover board (Front Cover — unique Wave Lord Poetry art + BOTH Latin titles)
+    const wlTopBoard = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.34, 0.008, 0.46)),
+      [wlLeatherEdgeMat, wlLeatherEdgeMat, wlFrontMat, wlLeatherEdgeMat, wlLeatherEdgeMat, wlLeatherEdgeMat]
+    );
+    wlTopBoard.position.set(0, 0.032, 0);
+    wlTopBoard.castShadow = true;
+    wlTopBoard.receiveShadow = true;
+    waveLordBookGroup.add(wlTopBoard);
+
+    // Bottom hardcover board (Back Cover — BOTH Latin titles + author & Triptych note)
+    const wlBotBoard = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.34, 0.008, 0.46)),
+      [wlLeatherEdgeMat, wlLeatherEdgeMat, wlLeatherEdgeMat, wlBackMat, wlLeatherEdgeMat, wlLeatherEdgeMat]
+    );
+    wlBotBoard.position.set(0, -0.032, 0);
+    wlBotBoard.receiveShadow = true;
+    waveLordBookGroup.add(wlBotBoard);
+
+    // Rounded-look gold-stamped spine
+    const wlSpine = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.014, 0.072, 0.46)),
+      [wlLeatherEdgeMat, wlSpineMat, wlLeatherEdgeMat, wlLeatherEdgeMat, wlLeatherEdgeMat, wlLeatherEdgeMat]
+    );
+    wlSpine.position.set(-0.17, 0, 0);
+    wlSpine.castShadow = true;
+    waveLordBookGroup.add(wlSpine);
+
+    // Subtle gold satin bookmark ribbon peeking from bottom edge
+    const wlRibbon = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.018, 0.003, 0.068)),
+      goldMat
+    );
+    wlRibbon.position.set(0.02, -0.018, 0.242);
+    wlRibbon.rotation.y = 0.14;
+    waveLordBookGroup.add(wlRibbon);
+
+    const wlBookHit = new THREE.Mesh(
+      track(new THREE.BoxGeometry(0.42, 0.14, 0.52)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    wlBookHit.userData = { action: 'wavelord-poetry' };
+    waveLordBookGroup.add(wlBookHit);
+    scene.add(waveLordBookGroup);
+
     // PENS ON TABLE — realistic fountain pen scale (<1/3 table length), lying flat inside velvet tray
     const clickables: THREE.Object3D[] = [];
-    clickables.push(memorialHit);
+    clickables.push(memorialHit, wlBookHit);
     const penAssemblies: Array<{ dispose: () => void }> = [];
     const displayedPens = pensRef.current.slice(0, 6);
     displayedPens.forEach((p, idx) => {
@@ -2959,7 +3292,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       const rawHits = raycaster.intersectObjects(clickables, false);
       const hits = rawHits.filter((h) => {
         const act = h.object.userData?.action;
-        if (act === 'memorial-photo' || act === 'birthday-art' || act === 'birthday-present') {
+        if (
+          act === 'memorial-photo' ||
+          act === 'birthday-art' ||
+          act === 'birthday-present' ||
+          act === 'wavelord-poetry'
+        ) {
           return isAdminRef.current;
         }
         return true;
@@ -3139,6 +3477,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
           setMemorialOpen(true);
+        } else if (data.action === 'wavelord-poetry' && isAdminRef.current) {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          callbacksRef.current.onOpenBookshelf(WAVE_LORD_POETRY_BOOK_ID);
         }
       }
     };
@@ -3242,14 +3584,19 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     const tick = () => {
       if (disposed || contextIsLost) return;
 
-      // While Car Cinema / Car Viewer / Library / Gramophone modal is open, fully pause 3D rendering
-      if (isModalOpenRef.current || document.hidden) {
+      // Pause 3D rendering completely while Room is hidden/inactive OR any modal/drawer/car preview is open
+      if (!isActiveRef.current || isModalOpenRef.current || document.hidden) {
         wasModalPaused = true;
         fpsSampleFrames = 0;
         fpsSampleElapsed = 0;
         lowFpsStreakSec = 0;
-        frameId = window.setTimeout(tick, 180);
+        frameId = window.setTimeout(tick, 220);
         return;
+      }
+
+      if (isAdminRef.current && !memorialLoadedForAdmin) {
+        memorialLoadedForAdmin = true;
+        void syncMemorialWallTexture();
       }
 
       const rawDt = clock.getDelta();
@@ -3304,6 +3651,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       cigarLoungeAsm.update(elapsedAtmos, dt);
       bellsAsm.update(elapsedAtmos);
       memorialGroup.visible = Boolean(isAdminRef.current);
+      waveLordBookGroup.visible = Boolean(isAdminRef.current);
       for (let ti = 0; ti < seasonalTreeAsmsRef.current.length; ti++) {
         seasonalTreeAsmsRef.current[ti].update(elapsedAtmos);
       }
@@ -3620,7 +3968,19 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         camera.rotation.z = 0;
       }
 
-      renderer.render(scene, camera);
+      try {
+        renderer.render(scene, camera);
+      } catch (err) {
+        contextIsLost = true;
+        setContextLost(true);
+        setThreeStatus('Failed');
+        addDebugLog(
+          'error',
+          'VirtualDen3D',
+          err instanceof Error ? `Render paused safely: ${err.message}` : 'Render paused safely'
+        );
+        return;
+      }
 
       if (isSoftwareGl) {
         afterDraw(tick);
@@ -3632,15 +3992,17 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     tick();
 
     const syncSize = () => {
-      if (!container) return;
-      const w = Math.max(1, container.clientWidth);
-      const h = Math.max(1, container.clientHeight);
-      const nextAspect = w / h;
+      if (!container || !isActiveRef.current) return;
+      const cw = container.clientWidth;
+      const ch = container.clientHeight;
+      if (cw <= 0 || ch <= 0) return;
+      const nextAspect = cw / ch;
       camera.fov = computeResponsiveDenFov(nextAspect);
       camera.aspect = nextAspect;
       camera.updateProjectionMatrix();
-      renderer.setSize(w, h);
+      renderer.setSize(cw, ch);
     };
+    syncSizeRef.current = syncSize;
 
     const resizeObserver =
       typeof ResizeObserver !== 'undefined' ? new ResizeObserver(syncSize) : null;
@@ -3649,6 +4011,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
     return () => {
       disposed = true;
+      unsubMemorialVault();
       if (pullTimerRef.current) clearTimeout(pullTimerRef.current);
       cancelAnimationFrame(frameId);
       clearTimeout(frameId);
@@ -3685,9 +4048,10 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       disposables.forEach((d) => d.dispose());
       envTex.dispose();
       renderer.renderLists.dispose();
+      syncSizeRef.current = null;
       renderer.dispose();
     };
-  }, [lowPowerMode, pens.length, books.length, sceneEpoch]);
+  }, [lowPowerMode, sceneEpoch]);
 
   // Live-sync inline 3D Seasonal Tree(s) whenever visibility, style, gifts, unlock, or Admin state changes
   useEffect(() => {
@@ -4225,52 +4589,171 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         </Suspense>
       )}
 
-      {/* Admin-only respectful enlarged Memorial Photo view (no animation, sound, or confetti) */}
-      {isAdmin && memorialOpen && (
-        <div
-          className="fixed inset-0 z-50 bg-black/90 flex items-center justify-center p-4"
-          onClick={() => setMemorialOpen(false)}
-        >
-          <div
-            className="relative w-full max-w-md bg-[#12100E] border border-[#D4AF37]/45 rounded-lg p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <button
-              type="button"
-              onClick={() => setMemorialOpen(false)}
-              className="absolute top-3 right-3 w-8 h-8 rounded-full bg-[#1C1814] border border-[#D4AF37]/30 text-[#EAE2D3] flex items-center justify-center"
-              aria-label="Close"
-            >
-              <X className="w-4 h-4" />
-            </button>
+      {/* Admin-only respectful enlarged Memorial Portrait viewer — linked to Drawer Media Vault */}
+      {isAdmin &&
+        memorialOpen &&
+        (() => {
+          const activePortrait = getEffectivePortraitItem(vaultItems, portraitId);
+          const activeIndex = activePortrait
+            ? vaultItems.findIndex((i) => i.id === activePortrait.id)
+            : -1;
+          const activeUrl = activePortrait
+            ? vaultUrls[activePortrait.id] || activePortrait.src || ''
+            : '';
+          const canCycle = vaultItems.length > 1;
+          const stepPortrait = (delta: -1 | 1) => {
+            if (!canCycle || activeIndex < 0) return;
+            const nextIdx = (activeIndex + delta + vaultItems.length) % vaultItems.length;
+            const nextItem = vaultItems[nextIdx];
+            setMemorialVideoPlaying(false);
+            setPortraitId(nextItem.id);
+            void setSelectedPortraitId(nextItem.id);
+          };
 
-            <div className="border-2 border-[#D4AF37]/50 bg-[#0C0A09] aspect-[3/4] w-full flex items-center justify-center overflow-hidden">
-              {!memorialImgFailed && (
-                <img
-                  src="/assets/images/memorial-friend.jpg"
-                  alt="In Loving Memory"
-                  onLoad={() => setMemorialImgLoaded(true)}
-                  onError={() => setMemorialImgFailed(true)}
-                  className={memorialImgLoaded ? 'w-full h-full object-cover' : 'hidden'}
-                />
-              )}
-              {(!memorialImgLoaded || memorialImgFailed) && (
-                <div className="text-center px-6 py-8 border border-[#D4AF37]/25 m-4 flex flex-col items-center justify-center flex-1 h-[calc(100%-2rem)]">
-                  <p className="font-serif-display italic text-2xl text-[#E7D5A8]">
+          return (
+            <div
+              className="fixed inset-0 z-50 bg-black/92 flex items-center justify-center p-3 sm:p-5"
+              onClick={() => setMemorialOpen(false)}
+            >
+              <div
+                className="relative w-full max-w-lg bg-[#12100E] border border-[#D4AF37]/50 rounded-xl p-4 sm:p-5 shadow-2xl flex flex-col max-h-[92dvh]"
+                onClick={(e) => e.stopPropagation()}
+                onTouchStart={(e) => {
+                  memorialSwipeStartXRef.current = e.touches[0]?.clientX ?? null;
+                }}
+                onTouchEnd={(e) => {
+                  const startX = memorialSwipeStartXRef.current;
+                  memorialSwipeStartXRef.current = null;
+                  if (startX === null || !canCycle) return;
+                  const endX = e.changedTouches[0]?.clientX;
+                  if (typeof endX !== 'number') return;
+                  const dx = endX - startX;
+                  if (Math.abs(dx) > 48) {
+                    stepPortrait(dx < 0 ? 1 : -1);
+                  }
+                }}
+              >
+                <button
+                  type="button"
+                  onClick={() => setMemorialOpen(false)}
+                  className="absolute top-3 right-3 z-20 w-9 h-9 rounded-full bg-[#1C1814] border border-[#D4AF37]/40 text-[#EAE2D3] flex items-center justify-center hover:border-[#D4AF37]"
+                  aria-label="Close"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+
+                <div className="relative border-2 border-[#D4AF37]/50 bg-[#0C0A09] aspect-[3/4] max-h-[68dvh] w-full flex items-center justify-center overflow-hidden rounded">
+                  {activePortrait ? (
+                    activePortrait.kind === 'video' ? (
+                      memorialVideoPlaying && activeUrl ? (
+                        <video
+                          key={activePortrait.id}
+                          src={activeUrl}
+                          poster={activePortrait.thumbDataUrl}
+                          controls
+                          playsInline
+                          autoPlay
+                          className="w-full h-full object-contain bg-black"
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => setMemorialVideoPlaying(true)}
+                          className="w-full h-full relative flex items-center justify-center bg-[#0C0A09] group"
+                          aria-label={`Play video ${activePortrait.name}`}
+                        >
+                          {activePortrait.thumbDataUrl ? (
+                            <img
+                              src={activePortrait.thumbDataUrl}
+                              alt={activePortrait.name}
+                              className="w-full h-full object-contain"
+                            />
+                          ) : (
+                            <div className="flex flex-col items-center gap-2 text-[#E7D5A8]/80">
+                              <Film className="w-12 h-12" />
+                              <span className="text-xs">Video Memory</span>
+                            </div>
+                          )}
+                          <div className="absolute inset-0 bg-black/25 group-hover:bg-black/35 flex flex-col items-center justify-center gap-2 transition">
+                            <div className="w-16 h-16 rounded-full bg-black/75 border-2 border-[#D4AF37] flex items-center justify-center shadow-xl">
+                              <Play className="w-7 h-7 text-[#F3DFA0] fill-[#F3DFA0] ml-1" />
+                            </div>
+                            <span className="px-3 py-1 rounded-full bg-black/75 border border-[#D4AF37]/40 text-[11px] text-[#F3DFA0] font-medium">
+                              Tap to play · {formatVideoDuration(activePortrait.durationSec)}
+                            </span>
+                          </div>
+                        </button>
+                      )
+                    ) : activeUrl ? (
+                      <img
+                        key={activePortrait.id}
+                        src={activeUrl}
+                        alt={activePortrait.name}
+                        className="w-full h-full object-contain bg-[#0C0A09]"
+                      />
+                    ) : (
+                      <div className="text-center px-6 py-8 border border-[#D4AF37]/25 m-4 flex flex-col items-center justify-center flex-1 h-[calc(100%-2rem)]">
+                        <p className="font-serif-display italic text-2xl text-[#E7D5A8]">
+                          In Loving Memory
+                        </p>
+                        <p className="text-xs text-[#E7D5A8]/55 mt-2">Photo unavailable</p>
+                      </div>
+                    )
+                  ) : (
+                    <div className="text-center px-6 py-8 border border-[#D4AF37]/25 m-4 flex flex-col items-center justify-center flex-1 h-[calc(100%-2rem)]">
+                      <p className="font-serif-display italic text-2xl text-[#E7D5A8]">
+                        In Loving Memory
+                      </p>
+                      <p className="text-xs text-[#E7D5A8]/55 mt-2">
+                        Add photos or videos inside the Private Drawer
+                      </p>
+                      <div className="w-16 h-px bg-[#D4AF37]/30 mt-5" />
+                    </div>
+                  )}
+
+                  {/* Left / Right toggle arrows */}
+                  {canCycle && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => stepPortrait(-1)}
+                        className="absolute left-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/70 border border-[#D4AF37]/50 text-[#F5EFE4] flex items-center justify-center hover:border-[#D4AF37]"
+                        aria-label="Previous portrait"
+                      >
+                        <ChevronLeft className="w-5 h-5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => stepPortrait(1)}
+                        className="absolute right-2 top-1/2 -translate-y-1/2 z-10 w-10 h-10 rounded-full bg-black/70 border border-[#D4AF37]/50 text-[#F5EFE4] flex items-center justify-center hover:border-[#D4AF37]"
+                        aria-label="Next portrait"
+                      >
+                        <ChevronRight className="w-5 h-5" />
+                      </button>
+                    </>
+                  )}
+                </div>
+
+                <div className="mt-3.5 text-center space-y-1">
+                  <p className="font-serif-display italic text-xl text-[#E7D5A8]">
                     In Loving Memory
                   </p>
-                  <p className="text-xs text-[#E7D5A8]/55 mt-2">Photo coming soon</p>
-                  <div className="w-16 h-px bg-[#D4AF37]/30 mt-5" />
+                  {activePortrait && (
+                    <p className="text-sm text-[#F5EFE4] font-medium truncate">
+                      {activePortrait.name}
+                    </p>
+                  )}
+                  {canCycle && activeIndex >= 0 && (
+                    <p className="text-[11px] text-[#BFB5A6]">
+                      {activeIndex + 1} / {vaultItems.length} · Swipe or tap &lt; &gt; to change
+                      (stays saved)
+                    </p>
+                  )}
                 </div>
-              )}
+              </div>
             </div>
-
-            <p className="text-center font-serif-display italic text-lg text-[#E7D5A8] mt-4">
-              In Loving Memory
-            </p>
-          </div>
-        </div>
-      )}
+          );
+        })()}
 
       <ArtworkLightbox
         artwork={birthdayArtModal?.artwork ?? null}

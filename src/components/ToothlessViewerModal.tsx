@@ -36,6 +36,7 @@ import {
   type UniversalCarSnapshot,
 } from '../utils/carUniversalAudio';
 import { addDebugLog } from '../utils/errorLogger';
+import { detectSoftwareWebGL } from '../three/buildPenMesh';
 
 interface ToothlessViewerModalProps {
   open: boolean;
@@ -121,7 +122,12 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     setCinemaOpen(false);
   };
 
+  const lastCarSwitchRef = useRef<number>(0);
   const handleSelectCar = (nextId: CarId) => {
+    const now = Date.now();
+    if (nextId === carId || now - lastCarSwitchRef.current < 350) return;
+    lastCarSwitchRef.current = now;
+    setCarContextLost(false);
     setCarId(nextId);
     setShowPhotos(false);
     // Music continues seamlessly on the exact same song & position!
@@ -193,13 +199,27 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     const isCoarsePointer =
       typeof window !== 'undefined' &&
       window.matchMedia?.('(pointer: coarse)')?.matches;
-    const renderer = new THREE.WebGLRenderer({
-      antialias: !isCoarsePointer,
-      powerPreference: isCoarsePointer ? 'default' : 'high-performance',
-    });
+    const isSoftwareGl = detectSoftwareWebGL();
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({
+        antialias: !isCoarsePointer && !isSoftwareGl,
+        powerPreference: 'default',
+      });
+    } catch (err) {
+      setCarContextLost(true);
+      addDebugLog(
+        'error',
+        'CarViewer3D',
+        err instanceof Error ? err.message : 'Unable to start 3D car preview'
+      );
+      return;
+    }
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2));
-    renderer.shadowMap.enabled = !isCoarsePointer;
+    renderer.setPixelRatio(
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2)
+    );
+    renderer.shadowMap.enabled = !isCoarsePointer && !isSoftwareGl;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;
     host.innerHTML = '';
@@ -406,7 +426,17 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
         setRoofAnimating(isRoofAnim);
       }
       controls.update();
-      renderer.render(scene, camera);
+      try {
+        renderer.render(scene, camera);
+      } catch (err) {
+        contextIsLost = true;
+        setCarContextLost(true);
+        addDebugLog(
+          'error',
+          'CarViewer3D',
+          err instanceof Error ? err.message : '3D car render paused safely'
+        );
+      }
     };
     raf = requestAnimationFrame(animate);
 
@@ -440,11 +470,6 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       envTarget.dispose();
       renderer.renderLists.dispose();
       renderer.dispose();
-      try {
-        renderer.getContext()?.getExtension('WEBGL_lose_context')?.loseContext();
-      } catch {
-        // Ignore if context already lost
-      }
       if (renderer.domElement.parentNode === host) {
         host.removeChild(renderer.domElement);
       }
@@ -470,7 +495,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#D4AF37]/25 bg-[#0A0807]">
           <div className="min-w-0">
             <h2 className="font-serif-display text-xl sm:text-2xl text-[#F5EFE4] font-semibold truncate">
-              {CAR_LABELS[carId]} — WAVELORD 2255
+              {CAR_LABELS[carId]} — {carId === 'miata' ? 'UMESH 61566' : 'WAVELORD 2255'}
             </h2>
             <p className="text-[11px] sm:text-xs text-[#EBD078] truncate">
               {carId === 'miata'

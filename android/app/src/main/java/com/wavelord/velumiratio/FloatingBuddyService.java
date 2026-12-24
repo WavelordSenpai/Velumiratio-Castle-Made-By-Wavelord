@@ -6,6 +6,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Intent;
+import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
 
@@ -31,7 +32,17 @@ public class FloatingBuddyService extends Service {
             tearDownOverlay();
             return START_NOT_STICKY;
         }
-        startForeground(NOTIF_ID, makeNotification());
+        try {
+            Notification notif = makeNotification();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                startForeground(NOTIF_ID, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } else {
+                startForeground(NOTIF_ID, notif);
+            }
+        } catch (Exception ignored) {
+            stopSelf();
+            return START_NOT_STICKY;
+        }
         showBubble();
         return START_STICKY;
     }
