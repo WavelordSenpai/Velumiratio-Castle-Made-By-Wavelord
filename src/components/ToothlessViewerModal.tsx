@@ -31,11 +31,11 @@ import {
 } from '../three/buildMiataMesh';
 import {
   CAR_LABELS,
-  UNIVERSAL_CAR_PLAYLIST,
   universalCarAudioEngine,
   type CarId,
   type UniversalCarSnapshot,
 } from '../utils/carUniversalAudio';
+import { addDebugLog } from '../utils/errorLogger';
 
 interface ToothlessViewerModalProps {
   open: boolean;
@@ -70,9 +70,15 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   const [showPhotos, setShowPhotos] = useState(false);
   const [talkStatus, setTalkStatus] = useState<string | null>(null);
   const [cinemaOpen, setCinemaOpen] = useState(false);
+  const [carContextLost, setCarContextLost] = useState(false);
+  const [carSceneEpoch, setCarSceneEpoch] = useState(0);
+  const [roofAnimating, setRoofAnimating] = useState(false);
 
   const carIdRef = useRef<CarId>(carId);
   carIdRef.current = carId;
+  const cinemaOpenRef = useRef<boolean>(cinemaOpen);
+  cinemaOpenRef.current = cinemaOpen;
+  const roofAnimRef = useRef<boolean>(false);
   const lastTalkRef = useRef<Record<CarId, number>>({
     miata: snap.cars.miata.talkPulseId,
     mclaren: snap.cars.mclaren.talkPulseId,
@@ -82,6 +88,13 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   useEffect(() => {
     return universalCarAudioEngine.subscribe(setSnap);
   }, []);
+
+  // Scan user MP3s in /assets/music/ when Admin opens Car Modal
+  useEffect(() => {
+    if (open && isAdmin) {
+      void universalCarAudioEngine.scanUserMp3s();
+    }
+  }, [open, isAdmin]);
 
   // Immediately close Car Cinema & pause car audio if Admin locks or modal closes
   useEffect(() => {
@@ -100,6 +113,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       universalCarAudioEngine.selectCar(initialCarId);
       setShowPhotos(false);
       setTalkStatus(null);
+      setCarContextLost(false);
     }
   }, [open, initialCarId]);
 
@@ -176,12 +190,19 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     }
     cameraRef.current = camera;
 
-    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
+    const isCoarsePointer =
+      typeof window !== 'undefined' &&
+      window.matchMedia?.('(pointer: coarse)')?.matches;
+    const renderer = new THREE.WebGLRenderer({
+      antialias: !isCoarsePointer,
+      powerPreference: isCoarsePointer ? 'default' : 'high-performance',
+    });
     renderer.setSize(width, height);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    renderer.shadowMap.enabled = true;
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, isCoarsePointer ? 1.5 : 2));
+    renderer.shadowMap.enabled = !isCoarsePointer;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.24;
+    host.innerHTML = '';
     host.appendChild(renderer.domElement);
 
     const pmremGenerator = new THREE.PMREMGenerator(renderer);
@@ -224,23 +245,25 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     scene.add(spot);
 
     // Satin obsidian turntable floor with antique gold ring
-    const floor = new THREE.Mesh(
-      new THREE.CylinderGeometry(4.1, 4.3, 0.12, 64),
-      new THREE.MeshStandardMaterial({
-        color: 0x090a0d,
-        roughness: 0.72,
-        metalness: 0.08,
-        envMapIntensity: 0.16,
-      })
-    );
+    const floorGeo = new THREE.CylinderGeometry(4.1, 4.3, 0.12, 64);
+    const floorMat = new THREE.MeshStandardMaterial({
+      color: 0x090a0d,
+      roughness: 0.72,
+      metalness: 0.08,
+      envMapIntensity: 0.16,
+    });
+    const floor = new THREE.Mesh(floorGeo, floorMat);
     floor.position.y = -0.06;
     floor.receiveShadow = true;
     scene.add(floor);
 
-    const goldRing = new THREE.Mesh(
-      new THREE.TorusGeometry(3.75, 0.025, 12, 96),
-      new THREE.MeshStandardMaterial({ color: 0xd4af37, metalness: 0.9, roughness: 0.2 })
-    );
+    const goldRingGeo = new THREE.TorusGeometry(3.75, 0.025, 12, 96);
+    const goldRingMat = new THREE.MeshStandardMaterial({
+      color: 0xd4af37,
+      metalness: 0.9,
+      roughness: 0.2,
+    });
+    const goldRing = new THREE.Mesh(goldRingGeo, goldRingMat);
     goldRing.rotation.x = Math.PI / 2;
     goldRing.position.y = 0.005;
     scene.add(goldRing);
@@ -316,6 +339,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       const data = hits[0].object.userData;
       const targetCarId: CarId = data.carId === 'mclaren' ? 'mclaren' : 'miata';
       if (data.action === 'car-roof') {
+        if (targetCarId === 'mclaren' && mclarenRef.current?.isRoofAnimating()) return;
         universalCarAudioEngine.toggleRoof(targetCarId);
       } else if (data.action === 'car-door' && (data.side === 'left' || data.side === 'right')) {
         universalCarAudioEngine.toggleDoor(targetCarId, data.side);
@@ -327,10 +351,38 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     renderer.domElement.addEventListener('pointerup', onPointerUp);
 
     let raf = 0;
+    let pauseTimer = 0;
+    let disposed = false;
+    let contextIsLost = false;
     let last = performance.now();
     let enterProgress = 0;
 
+    const onContextLost = (e: Event) => {
+      e.preventDefault();
+      contextIsLost = true;
+      setCarContextLost(true);
+      addDebugLog('error', 'CarViewer3D', 'WebGL context lost in Car Viewer — paused safely until user reloads');
+    };
+    const onContextRestored = () => {
+      addDebugLog('info', 'CarViewer3D', 'WebGL context restored by browser — waiting for user tap to reload');
+    };
+    renderer.domElement.addEventListener('webglcontextlost', onContextLost);
+    renderer.domElement.addEventListener('webglcontextrestored', onContextRestored);
+
     const animate = (now: number) => {
+      if (disposed || contextIsLost) return;
+
+      // Pause 3D turntable completely while Car Cinema (video/YouTube) is open to prevent WebGL crash
+      if (cinemaOpenRef.current) {
+        last = now;
+        pauseTimer = window.setTimeout(() => {
+          if (!disposed && !contextIsLost) {
+            raf = requestAnimationFrame(animate);
+          }
+        }, 200);
+        return;
+      }
+
       raf = requestAnimationFrame(animate);
       const rawDt = (now - last) / 1000;
       const dt = Number.isFinite(rawDt) ? Math.max(0, Math.min(0.05, rawDt)) : 0;
@@ -348,6 +400,11 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
 
       miataRef.current?.updateAnimation(dt, beatEnergy, reactive);
       mclarenRef.current?.updateAnimation(dt, beatEnergy, reactive);
+      const isRoofAnim = Boolean(mclarenRef.current?.isRoofAnimating());
+      if (isRoofAnim !== roofAnimRef.current) {
+        roofAnimRef.current = isRoofAnim;
+        setRoofAnimating(isRoofAnim);
+      }
       controls.update();
       renderer.render(scene, camera);
     };
@@ -363,22 +420,36 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     window.addEventListener('resize', onResize);
 
     return () => {
+      disposed = true;
       window.removeEventListener('resize', onResize);
       renderer.domElement.removeEventListener('pointerdown', onPointerDown);
       renderer.domElement.removeEventListener('pointerup', onPointerUp);
+      renderer.domElement.removeEventListener('webglcontextlost', onContextLost);
+      renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored);
       cancelAnimationFrame(raf);
+      window.clearTimeout(pauseTimer);
       controls.dispose();
       miataRef.current?.dispose();
       mclarenRef.current?.dispose();
       miataRef.current = null;
       mclarenRef.current = null;
+      floorGeo.dispose();
+      floorMat.dispose();
+      goldRingGeo.dispose();
+      goldRingMat.dispose();
       envTarget.dispose();
+      renderer.renderLists.dispose();
       renderer.dispose();
+      try {
+        renderer.getContext()?.getExtension('WEBGL_lose_context')?.loseContext();
+      } catch {
+        // Ignore if context already lost
+      }
       if (renderer.domElement.parentNode === host) {
         host.removeChild(renderer.domElement);
       }
     };
-  }, [open, carId, showPhotos]);
+  }, [open, carId, showPhotos, carSceneEpoch]);
 
   if (!open) return null;
 
@@ -467,7 +538,29 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
               <span>Reset</span>
             </button>
 
-            {/* Admin-only 3-tab Car Cinema overlay (MP4s + YouTube IFrame API + Wavelord's Playlist) */}
+            {carContextLost && !cinemaOpen && (
+              <div className="absolute inset-0 z-10 bg-[#0A0908]/92 flex flex-col items-center justify-center p-5 text-center gap-3">
+                <p className="text-sm font-semibold text-[#EBD078]">
+                  If 3D crashes, tap Reload
+                </p>
+                <p className="text-xs text-[#C7BCAE] max-w-xs">
+                  Graphics paused safely. No auto-restart loop — tap below to restore the 3D car.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCarContextLost(false);
+                    setCarSceneEpoch((n) => n + 1);
+                  }}
+                  className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center gap-1.5"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  <span>Reload 3D Car</span>
+                </button>
+              </div>
+            )}
+
+            {/* Admin-only 4-tab Car Cinema overlay (Videos + YouTube + User MP3s + YT List) */}
             {isAdmin && cinemaOpen && (
               <CarCinemaPanel
                 carId={carId}
@@ -556,8 +649,12 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => universalCarAudioEngine.toggleRoof(carId)}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+              disabled={carId === 'mclaren' && roofAnimating}
+              onClick={() => {
+                if (carId === 'mclaren' && (roofAnimating || mclarenRef.current?.isRoofAnimating())) return;
+                universalCarAudioEngine.toggleRoof(carId);
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition disabled:opacity-60 disabled:cursor-not-allowed ${
                 activeCarState.roofOpen
                   ? carId === 'miata'
                     ? 'bg-[#9E0B1A] text-[#FFF5F5] border-[#FF5A6E]'
@@ -577,7 +674,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
                     : 'Fold Soft-Top Down'
                   : activeCarState.roofOpen
                     ? 'Close Spider Roof'
-                    : 'Lower Spider Roof'}
+                    : 'Open Spider Roof'}
               </span>
             </button>
 
@@ -738,35 +835,50 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
                 </div>
               </div>
 
-              {snap.audioError && <p className="text-[11px] text-[#F5C2C7]">{snap.audioError}</p>}
+              {snap.audioError && snap.tracks.length > 0 && (
+                <p className="text-[11px] text-[#F5C2C7]">{snap.audioError}</p>
+              )}
 
-              <div className="flex flex-wrap gap-2">
-                {UNIVERSAL_CAR_PLAYLIST.map((track) => {
-                  const isCurrent = snap.currentTrackId === track.id;
-                  const active = isCurrent && snap.isPlaying;
-                  return (
-                    <button
-                      key={track.id}
-                      type="button"
-                      onClick={() =>
-                        isCurrent
-                          ? universalCarAudioEngine.togglePlayPause(carId)
-                          : universalCarAudioEngine.playTrack(track.id, carId)
-                      }
-                      className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border transition ${
-                        active
-                          ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
-                          : isCurrent
-                            ? 'bg-[#3A020D] border-[#D4AF37] text-[#F3DFA0]'
-                            : 'bg-[#191512] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
-                      }`}
-                    >
-                      {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
-                      <span>{track.title}</span>
-                    </button>
-                  );
-                })}
-              </div>
+              {snap.tracks.length === 0 ? (
+                <div className="rounded-xl bg-[#171310] border border-white/10 px-3 py-2.5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[#CFC5B6]">
+                  <span>No songs yet</span>
+                  <button
+                    type="button"
+                    onClick={() => void universalCarAudioEngine.scanUserMp3s(true)}
+                    className="px-2.5 py-1 rounded-lg bg-[#241C16] border border-[#D4AF37]/40 text-[#EBD078] font-medium"
+                  >
+                    Rescan
+                  </button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap gap-2">
+                  {snap.tracks.map((track) => {
+                    const isCurrent = snap.currentTrackId === track.id;
+                    const active = isCurrent && snap.isPlaying;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() =>
+                          isCurrent
+                            ? universalCarAudioEngine.togglePlayPause(carId)
+                            : universalCarAudioEngine.playTrack(track.id, carId)
+                        }
+                        className={`min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium flex items-center gap-1.5 border transition ${
+                          active
+                            ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
+                            : isCurrent
+                              ? 'bg-[#3A020D] border-[#D4AF37] text-[#F3DFA0]'
+                              : 'bg-[#191512] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                        }`}
+                      >
+                        {active ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                        <span>{track.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
           )}
         </div>

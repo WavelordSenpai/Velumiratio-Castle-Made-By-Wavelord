@@ -7,18 +7,27 @@ import {
   Copy,
   Film,
   ListMusic,
+  Loader2,
   Maximize2,
+  Music,
   Pause,
   Play,
+  RefreshCw,
   Search,
+  SkipBack,
+  SkipForward,
   Tv,
   Volume2,
   X,
   Youtube,
 } from 'lucide-react';
-import type { CarId } from '../utils/carUniversalAudio';
+import {
+  universalCarAudioEngine,
+  type CarId,
+  type UniversalCarSnapshot,
+} from '../utils/carUniversalAudio';
 
-type CinemaTab = 'videos' | 'youtube' | 'playlist';
+type CinemaTab = 'videos' | 'youtube' | 'music' | 'playlist';
 
 interface CarCinemaPanelProps {
   carId: CarId;
@@ -29,8 +38,17 @@ interface CarCinemaPanelProps {
 interface CarCinemaVideo {
   id: string;
   label: string;
+  expectedFilename: string;
   title: string;
-  src: string;
+  candidates: string[];
+}
+
+interface YouTubeSearchItem {
+  videoId: string;
+  title: string;
+  channel: string;
+  duration: string;
+  thumbnail: string;
 }
 
 const CAR_CINEMA_STORAGE_KEY = 'velumiratio_car_cinema_v1';
@@ -42,16 +60,24 @@ const CAR_CINEMA_VIDEOS: CarCinemaVideo[] = [
   {
     id: 'video-1',
     label: 'Video 1',
+    expectedFilename: 'car-video-1.mp4',
     title: 'Snow Strippers — So What If I’m a Freak',
-    // SWAP CAR VIDEO 1 HERE - car-video-1.mp4
-    src: '/assets/aistudio/Snow_Strippers-_So_What_If_I_m_a_Freak__Official_Video__0e73b9fb.mp4',
+    // Checks /assets/videos/car-video-1.mp4 first, then already-uploaded MP4
+    candidates: [
+      '/assets/videos/car-video-1.mp4',
+      '/assets/aistudio/Snow_Strippers-_So_What_If_I_m_a_Freak__Official_Video__0e73b9fb.mp4',
+    ],
   },
   {
     id: 'video-2',
     label: 'Video 2',
+    expectedFilename: 'car-video-2.mp4',
     title: 'Stavros Sounds — Feelings',
-    // SWAP CAR VIDEO 2 HERE - car-video-2.mp4
-    src: '/assets/aistudio/Stavros_Sounds_-_Feelings___Soundeo_Records_b28ee940.mp4',
+    // Checks /assets/videos/car-video-2.mp4 first, then already-uploaded MP4
+    candidates: [
+      '/assets/videos/car-video-2.mp4',
+      '/assets/aistudio/Stavros_Sounds_-_Feelings___Soundeo_Records_b28ee940.mp4',
+    ],
   },
 ];
 
@@ -80,6 +106,24 @@ function saveCinemaProgress(carId: CarId, videoIdx: number, time: number) {
   }
 }
 
+async function resolveValidVideoSrc(candidates: string[]): Promise<string | null> {
+  for (const url of candidates) {
+    try {
+      const res = await fetch(url, { method: 'HEAD', cache: 'no-store' });
+      if (!res.ok) continue;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      // Reject SPA index.html fallback masquerading as 200 OK
+      if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain')) {
+        continue;
+      }
+      return url;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
+}
+
 /** Extracts an 11-character YouTube video ID if the input is a URL or raw ID; otherwise returns null. */
 function extractYouTubeVideoId(rawInput: string): string | null {
   const input = rawInput.trim();
@@ -104,6 +148,16 @@ function extractYouTubeVideoId(rawInput: string): string | null {
     // Not a URL — treat as search query
   }
   return null;
+}
+
+function scoreEmbedFriendly(title: string): number {
+  const t = title.toLowerCase();
+  let score = 0;
+  if (t.includes('lyrics') || t.includes('lyric')) score += 4;
+  if (t.includes('audio')) score += 3;
+  if (t.includes('visualizer')) score += 2;
+  if (t.includes('official video') || t.includes('vevo')) score -= 1;
+  return score;
 }
 
 function parseSongsTxt(text: string): string[] {
@@ -131,7 +185,6 @@ function parseSongsTxt(text: string): string[] {
 
 interface YTPlayerInstance {
   loadVideoById: (id: string) => void;
-  loadPlaylist: (opts: { listType: 'search'; list: string; index?: number }) => void;
   stopVideo?: () => void;
   pauseVideo?: () => void;
   destroy?: () => void;
@@ -141,6 +194,7 @@ interface YTNamespace {
   Player: new (
     el: HTMLElement | string,
     opts: {
+      host?: string;
       width?: string | number;
       height?: string | number;
       videoId?: string;
@@ -199,7 +253,7 @@ function loadYouTubeIframeApi(): Promise<YTNamespace> {
         ytApiPromise = null;
         reject(new Error('YouTube player timed out'));
       }
-    }, 10000);
+    }, 8000);
   });
 
   return ytApiPromise;
@@ -209,27 +263,44 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
   const [activeTab, setActiveTab] = useState<CinemaTab>('videos');
   const [prevTab, setPrevTab] = useState<CinemaTab>('videos');
 
+  // Shared car MP3 engine snapshot (local user MP3s ONLY, zero classical)
+  const [carSnap, setCarSnap] = useState<UniversalCarSnapshot>(() =>
+    universalCarAudioEngine.getSnapshot()
+  );
+  const [mp3Query, setMp3Query] = useState('');
+
   // Tab 1: Local MP4 state
   const [videoIdx, setVideoIdx] = useState(() => readCinemaProgress()[carId]?.videoIdx ?? 0);
   const [videoPlaying, setVideoPlaying] = useState(false);
   const [videoVolume, setVideoVolume] = useState(0.85);
+  const [videoCheckState, setVideoCheckState] = useState<'checking' | 'ready' | 'missing'>('checking');
+  const [resolvedVideoSrc, setResolvedVideoSrc] = useState<string | null>(null);
+  const [videoSrcMap, setVideoSrcMap] = useState<Record<string, string | null>>({});
+  const [videoBuffering, setVideoBuffering] = useState(false);
+  const [videoLoadPct, setVideoLoadPct] = useState<number>(0);
+  const [videoPlayError, setVideoPlayError] = useState<string | null>(null);
+  const [videoProbeNonce, setVideoProbeNonce] = useState(0);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const preloadVideoRef = useRef<HTMLVideoElement>(null);
 
-  // Tab 2: YouTube IFrame API state (NO autoplay before explicit user tap!)
+  // Tab 2: YouTube IFrame API state (plays INSIDE car screen using real videoId)
   const [ytInput, setYtInput] = useState('');
   const [ytActiveLabel, setYtActiveLabel] = useState<string | null>(null);
-  const [ytRequest, setYtRequest] = useState<{
-    kind: 'video' | 'search';
-    value: string;
-    nonce: number;
-  } | null>(null);
-  const [ytStatus, setYtStatus] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
+  const [ytActiveVideoId, setYtActiveVideoId] = useState<string | null>(null);
+  const [ytUseDirectIframe, setYtUseDirectIframe] = useState(false);
+  const [ytCandidates, setYtCandidates] = useState<YouTubeSearchItem[]>([]);
+  const [ytTriedIds, setYtTriedIds] = useState<string[]>([]);
+  const [ytStatus, setYtStatus] = useState<'idle' | 'searching' | 'loading' | 'ready' | 'error'>('idle');
   const [ytError, setYtError] = useState<string | null>(null);
   const ytHostRef = useRef<HTMLDivElement>(null);
   const ytPlayerRef = useRef<YTPlayerInstance | null>(null);
-  const ytNonceRef = useRef(0);
+  const ytCandidatesRef = useRef<YouTubeSearchItem[]>([]);
+  ytCandidatesRef.current = ytCandidates;
+  const ytTriedIdsRef = useRef<string[]>([]);
+  ytTriedIdsRef.current = ytTriedIds;
+  const ytSearchIdRef = useRef(0);
 
-  // Tab 3: Wavelord's Playlist (virtualized, searchable, collapsible)
+  // Tab 4: Wavelord's Playlist (YouTube-only songs.txt — strictly separate from MP3s!)
   const [songs, setSongs] = useState<string[]>([]);
   const [songsLoading, setSongsLoading] = useState(false);
   const [songsMissing, setSongsMissing] = useState(false);
@@ -241,11 +312,111 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
   const [copiedToast, setCopiedToast] = useState<string | null>(null);
   const toastTimerRef = useRef<number | null>(null);
 
+  const computeBufferedPct = (el: HTMLVideoElement): number => {
+    const dur = el.duration;
+    if (!Number.isFinite(dur) || dur <= 0 || el.buffered.length === 0) return 0;
+    try {
+      const end = el.buffered.end(el.buffered.length - 1);
+      return Math.max(0, Math.min(100, Math.round((end / dur) * 100)));
+    } catch {
+      return 0;
+    }
+  };
+
+  const releaseVideoMemory = () => {
+    const v = videoRef.current;
+    if (v) {
+      try {
+        saveCinemaProgress(carId, videoIdx, v.currentTime);
+        v.pause();
+        v.removeAttribute('src');
+        v.load();
+      } catch {
+        // Ignore release errors
+      }
+    }
+    const pv = preloadVideoRef.current;
+    if (pv) {
+      try {
+        pv.pause();
+        pv.removeAttribute('src');
+        pv.load();
+      } catch {
+        // Ignore preload release errors
+      }
+    }
+  };
+
+  const destroyYouTubePlayer = () => {
+    if (ytPlayerRef.current) {
+      try {
+        ytPlayerRef.current.stopVideo?.();
+        ytPlayerRef.current.destroy?.();
+      } catch {
+        // Ignore teardown errors
+      }
+      ytPlayerRef.current = null;
+    }
+    if (ytHostRef.current) {
+      ytHostRef.current.innerHTML = '';
+    }
+  };
+
+  // Subscribe to Universal Car Audio (user MP3s ONLY) & scan /assets/music/ once when opened
+  useEffect(() => {
+    const unsub = universalCarAudioEngine.subscribe(setCarSnap);
+    if (isAdmin) {
+      void universalCarAudioEngine.scanUserMp3s();
+    }
+    return unsub;
+  }, [isAdmin]);
+
   // Reset MP4 index when switching car
   useEffect(() => {
     setVideoIdx(readCinemaProgress()[carId]?.videoIdx ?? 0);
     setVideoPlaying(false);
+    setVideoPlayError(null);
   }, [carId]);
+
+  // Resolve video URLs on Videos tab open (preload metadata for active, URL ready for background preload of the other)
+  useEffect(() => {
+    if (!isAdmin || activeTab !== 'videos') return;
+    let cancelled = false;
+    setVideoCheckState('checking');
+    setResolvedVideoSrc(null);
+    setVideoBuffering(false);
+    setVideoLoadPct(0);
+    setVideoPlayError(null);
+    setVideoPlaying(false);
+
+    void Promise.all(
+      CAR_CINEMA_VIDEOS.map(async (vid) => ({
+        id: vid.id,
+        url: await resolveValidVideoSrc(vid.candidates),
+      }))
+    ).then((results) => {
+      if (cancelled) return;
+      const nextMap: Record<string, string | null> = {};
+      for (const r of results) {
+        nextMap[r.id] = r.url;
+      }
+      setVideoSrcMap(nextMap);
+      const activeVid = CAR_CINEMA_VIDEOS[videoIdx] ?? CAR_CINEMA_VIDEOS[0];
+      const found = activeVid ? nextMap[activeVid.id] ?? null : null;
+      if (found) {
+        setResolvedVideoSrc(found);
+        setVideoCheckState('ready');
+        setVideoBuffering(true);
+      } else {
+        setResolvedVideoSrc(null);
+        setVideoCheckState('missing');
+      }
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, activeTab, videoIdx, videoProbeNonce]);
 
   // Fetch /assets/data/songs.txt once when panel mounts (Admin-only)
   useEffect(() => {
@@ -253,9 +424,10 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
     let cancelled = false;
     setSongsLoading(true);
     setSongsMissing(false);
-    fetch('/assets/data/songs.txt')
+    fetch('/assets/data/songs.txt', { cache: 'no-store' })
       .then((res) => {
-        if (!res.ok) throw new Error('missing');
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (!res.ok || ct.includes('text/html')) throw new Error('missing');
         return res.text();
       })
       .then((text) => {
@@ -289,46 +461,62 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
     }
   }, [activeTab, playlistExpanded]);
 
-  // Initialize / update YouTube IFrame API ONLY when user explicitly taps Play!
+  // Load & play YouTube video INSIDE car screen via IFrame API (or direct embed fallback)
   useEffect(() => {
-    if (!isAdmin || activeTab !== 'youtube' || !ytRequest) return;
+    if (!isAdmin || activeTab !== 'youtube' || !ytActiveVideoId) return;
+    if (ytUseDirectIframe) {
+      setYtStatus('ready');
+      return;
+    }
+
     let cancelled = false;
     setYtStatus('loading');
     setYtError(null);
+
+    const tryNextCandidate = (failedId: string, code: number) => {
+      const nextTried = ytTriedIdsRef.current.includes(failedId)
+        ? ytTriedIdsRef.current
+        : [...ytTriedIdsRef.current, failedId];
+      setYtTriedIds(nextTried);
+
+      if (nextTried.length <= 3) {
+        const nextCand = ytCandidatesRef.current.find((c) => !nextTried.includes(c.videoId));
+        if (nextCand) {
+          setYtActiveLabel(nextCand.title);
+          setYtActiveVideoId(nextCand.videoId);
+          return;
+        }
+      }
+
+      setYtStatus('error');
+      if (code === 101 || code === 150) {
+        setYtError(
+          'This video disables embedded playback. Paste a different YouTube link/ID (e.g., Lyrics or Audio version) above.'
+        );
+      } else {
+        setYtError(
+          'Could not play this YouTube video inside the car screen. Paste a valid YouTube link or Video ID above.'
+        );
+      }
+    };
 
     loadYouTubeIframeApi()
       .then((YT) => {
         if (cancelled || !ytHostRef.current) return;
 
-        const playOnInstance = (player: YTPlayerInstance) => {
+        if (ytPlayerRef.current && ytHostRef.current.querySelector('iframe')) {
           try {
-            if (ytRequest.kind === 'video') {
-              player.loadVideoById(ytRequest.value);
-            } else {
-              player.loadPlaylist({ listType: 'search', list: ytRequest.value, index: 0 });
-            }
+            ytPlayerRef.current.loadVideoById(ytActiveVideoId);
             setYtStatus('ready');
           } catch {
-            setYtStatus('error');
-            setYtError(
-              'Could not play inside the car screen. Paste a direct YouTube video link or ID, or copy the song name.'
-            );
+            destroyYouTubePlayer();
+            setYtUseDirectIframe(true);
+            setYtStatus('ready');
           }
-        };
-
-        if (ytPlayerRef.current && ytHostRef.current.querySelector('iframe')) {
-          playOnInstance(ytPlayerRef.current);
           return;
         }
-        if (ytPlayerRef.current) {
-          try {
-            ytPlayerRef.current.destroy?.();
-          } catch {
-            // Ignore teardown errors
-          }
-          ytPlayerRef.current = null;
-        }
 
+        destroyYouTubePlayer();
         const origin = typeof window !== 'undefined' ? window.location.origin : '';
         const playerVars: Record<string, string | number> = {
           autoplay: 1,
@@ -337,10 +525,6 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
           modestbranding: 1,
         };
         if (origin) playerVars.origin = origin;
-        if (ytRequest.kind === 'search') {
-          playerVars.listType = 'search';
-          playerVars.list = ytRequest.value;
-        }
 
         const mountTarget = document.createElement('div');
         mountTarget.className = 'w-full h-full';
@@ -348,9 +532,10 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
         ytHostRef.current.appendChild(mountTarget);
 
         const player = new YT.Player(mountTarget, {
+          host: 'https://www.youtube-nocookie.com',
           width: '100%',
           height: '100%',
-          videoId: ytRequest.kind === 'video' ? ytRequest.value : undefined,
+          videoId: ytActiveVideoId,
           playerVars,
           events: {
             onReady: () => {
@@ -359,14 +544,7 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
             },
             onError: (e) => {
               if (cancelled) return;
-              setYtStatus('error');
-              if (e.data === 101 || e.data === 150) {
-                setYtError('This video disables embedded playback. Try another link or version.');
-              } else {
-                setYtError(
-                  'Search embed unavailable for this track. Paste a direct YouTube URL/ID above or tap Copy from the playlist.'
-                );
-              }
+              tryNextCandidate(ytActiveVideoId, e.data);
             },
           },
         });
@@ -374,50 +552,41 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
       })
       .catch(() => {
         if (cancelled) return;
-        setYtStatus('error');
-        setYtError('YouTube player could not load right now. Check connection and retry.');
+        // Fallback to direct privacy-enhanced embed iframe inside the car screen
+        destroyYouTubePlayer();
+        setYtUseDirectIframe(true);
+        setYtStatus('ready');
       });
 
     return () => {
       cancelled = true;
     };
-  }, [isAdmin, activeTab, ytRequest]);
+  }, [isAdmin, activeTab, ytActiveVideoId, ytUseDirectIframe]);
 
-  // Pause MP4 & destroy YouTube player on unmount or Admin lock
+  // Free video decoder & destroy YouTube player on unmount
   useEffect(() => {
     return () => {
-      if (videoRef.current) {
-        saveCinemaProgress(carId, videoIdx, videoRef.current.currentTime);
-        videoRef.current.pause();
-      }
-      if (ytPlayerRef.current) {
-        try {
-          ytPlayerRef.current.destroy?.();
-        } catch {
-          // Ignore teardown errors
-        }
-        ytPlayerRef.current = null;
-      }
+      releaseVideoMemory();
+      destroyYouTubePlayer();
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     };
-  }, [carId, videoIdx]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
-  // Pause inactive media when switching tabs
+  // Pause & release inactive media when switching tabs
   const switchTab = (next: CinemaTab) => {
     if (next === activeTab) return;
-    if (activeTab === 'videos' && videoRef.current) {
-      saveCinemaProgress(carId, videoIdx, videoRef.current.currentTime);
-      videoRef.current.pause();
+    if (activeTab === 'videos') {
+      releaseVideoMemory();
       setVideoPlaying(false);
     }
-    if (activeTab === 'youtube' && ytPlayerRef.current) {
-      try {
-        ytPlayerRef.current.stopVideo?.();
-        ytPlayerRef.current.destroy?.();
-      } catch {
-        // Ignore
-      }
-      ytPlayerRef.current = null;
+    if (activeTab === 'youtube') {
+      destroyYouTubePlayer();
+      setYtUseDirectIframe(false);
+    }
+    if (activeTab === 'music' && (next === 'videos' || next === 'youtube')) {
+      // Avoid audio clash when watching video/YouTube
+      universalCarAudioEngine.pause();
     }
     if (activeTab === 'playlist' && scrollContainerRef.current) {
       savedScrollRef.current = scrollContainerRef.current.scrollTop;
@@ -427,34 +596,17 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
   };
 
   const handleClose = () => {
-    if (videoRef.current) {
-      saveCinemaProgress(carId, videoIdx, videoRef.current.currentTime);
-      videoRef.current.pause();
-    }
-    if (ytPlayerRef.current) {
-      try {
-        ytPlayerRef.current.stopVideo?.();
-        ytPlayerRef.current.destroy?.();
-      } catch {
-        // Ignore
-      }
-      ytPlayerRef.current = null;
-    }
+    releaseVideoMemory();
+    destroyYouTubePlayer();
     onClose();
   };
 
-  const triggerYouTubePlay = (raw: string, fromPlaylist = false) => {
+  const triggerYouTubePlay = async (raw: string, fromPlaylist = false) => {
     const trimmed = raw.trim();
     if (!trimmed) return;
-    const videoId = extractYouTubeVideoId(trimmed);
-    ytNonceRef.current += 1;
-    setYtInput(trimmed);
-    setYtActiveLabel(trimmed);
-    setYtRequest(
-      videoId
-        ? { kind: 'video', value: videoId, nonce: ytNonceRef.current }
-        : { kind: 'search', value: trimmed, nonce: ytNonceRef.current }
-    );
+    // Pause car MP3s so audio doesn't overlap
+    universalCarAudioEngine.pause();
+
     if (fromPlaylist) {
       if (scrollContainerRef.current) {
         savedScrollRef.current = scrollContainerRef.current.scrollTop;
@@ -462,16 +614,74 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
       setPrevTab('playlist');
       setActiveTab('youtube');
     }
+
+    setYtInput(trimmed);
+    setYtError(null);
+    setYtUseDirectIframe(false);
+
+    const directId = extractYouTubeVideoId(trimmed);
+    if (directId) {
+      setYtCandidates([]);
+      setYtTriedIds([directId]);
+      setYtActiveLabel(trimmed);
+      setYtActiveVideoId(directId);
+      return;
+    }
+
+    // Search via backend /api/youtube/search for real embeddable videoId (listType:'search' is broken!)
+    const reqId = ++ytSearchIdRef.current;
+    setYtStatus('searching');
+    setYtActiveLabel(trimmed);
+    setYtActiveVideoId(null);
+
+    try {
+      const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(trimmed)}`);
+      if (reqId !== ytSearchIdRef.current) return;
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      if (!res.ok || !ct.includes('application/json')) {
+        throw new Error('search_unavailable');
+      }
+      const data = (await res.json()) as { results?: YouTubeSearchItem[] };
+      if (reqId !== ytSearchIdRef.current) return;
+
+      const list = Array.isArray(data.results) ? data.results.filter((r) => /^[a-zA-Z0-9_-]{11}$/.test(r.videoId)) : [];
+      if (list.length === 0) {
+        setYtStatus('error');
+        setYtError(
+          'No embeddable video found for that search. Paste a direct YouTube link or 11-character Video ID above.'
+        );
+        return;
+      }
+
+      const ranked = [...list].sort((a, b) => scoreEmbedFriendly(b.title) - scoreEmbedFriendly(a.title));
+      setYtCandidates(ranked);
+      setYtTriedIds([ranked[0].videoId]);
+      setYtActiveLabel(ranked[0].title);
+      setYtActiveVideoId(ranked[0].videoId);
+    } catch {
+      if (reqId !== ytSearchIdRef.current) return;
+      setYtStatus('error');
+      setYtError(
+        'YouTube search is unavailable on this connection/host. Paste a direct YouTube video link or ID above to play inside the car screen.'
+      );
+    }
   };
 
   const handleToggleMp4Play = () => {
     const v = videoRef.current;
-    if (!v) return;
+    if (!v || !resolvedVideoSrc) return;
+    setVideoPlayError(null);
+    universalCarAudioEngine.pause();
+
     if (v.paused) {
       v.volume = videoVolume;
+      v.muted = false;
       const p = v.play();
       if (p && typeof p.then === 'function') {
-        p.then(() => setVideoPlaying(true)).catch(() => setVideoPlaying(false));
+        p.then(() => setVideoPlaying(true)).catch(() => {
+          setVideoPlaying(false);
+          setVideoPlayError('Tap Play on the video controls to start playback on this device.');
+        });
       } else {
         setVideoPlaying(true);
       }
@@ -515,7 +725,7 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
             document.body.removeChild(ta);
             finish();
           } catch {
-            // Ignore clipboard failure
+            // Ignore
           }
         });
     } else {
@@ -530,12 +740,24 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
         document.body.removeChild(ta);
         finish();
       } catch {
-        // Ignore clipboard failure
+        // Ignore
       }
     }
   };
 
-  // Filtered A–Z song list with original 1–N playlist numbers
+  // Filtered user MP3 list (matches title, artist, or original filename)
+  const filteredMp3s = useMemo(() => {
+    const q = mp3Query.trim().toLowerCase();
+    if (!q) return carSnap.tracks;
+    return carSnap.tracks.filter(
+      (t) =>
+        t.title.toLowerCase().includes(q) ||
+        t.artist.toLowerCase().includes(q) ||
+        t.filename.toLowerCase().includes(q)
+    );
+  }, [carSnap.tracks, mp3Query]);
+
+  // Filtered A–Z YouTube song list with original 1–N playlist numbers
   const filteredSongs = useMemo(() => {
     const indexed = songs.map((name, i) => ({ num: i + 1, name }));
     const q = playlistQuery.trim().toLowerCase();
@@ -545,7 +767,6 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
     );
   }, [songs, playlistQuery]);
 
-  // Virtual windowing slice (only ~15 rows rendered at a time — smooth on iPhone!)
   const totalHeight = filteredSongs.length * PLAYLIST_ROW_HEIGHT;
   const startIdx = Math.max(0, Math.floor(scrollTop / PLAYLIST_ROW_HEIGHT) - PLAYLIST_OVERSCAN);
   const visibleCount = Math.ceil(PLAYLIST_VIEWPORT_HEIGHT / PLAYLIST_ROW_HEIGHT) + PLAYLIST_OVERSCAN * 2;
@@ -554,16 +775,18 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
 
   if (!isAdmin) return null;
 
+  const activeVideo = CAR_CINEMA_VIDEOS[videoIdx] ?? CAR_CINEMA_VIDEOS[0];
+  const otherVideo = CAR_CINEMA_VIDEOS.find((v) => v.id !== activeVideo.id) ?? null;
+  const otherVideoSrc = otherVideo ? videoSrcMap[otherVideo.id] ?? null : null;
+
   return (
-    <div className="absolute inset-2 sm:inset-3 z-20 flex items-center justify-center pointer-events-none">
-      <div className="pointer-events-auto relative w-full max-w-2xl max-h-full flex flex-col rounded-2xl bg-[#0B0C10]/97 border border-[#D4AF37]/60 shadow-[0_0_40px_rgba(212,175,55,0.22)] overflow-hidden">
-        {/* Top Header + Close */}
+    <div className="absolute inset-1.5 sm:inset-3 z-20 flex items-center justify-center pointer-events-none">
+      <div className="pointer-events-auto relative w-full max-w-2xl max-h-full flex flex-col rounded-2xl bg-[#0B0C10]/98 border border-[#D4AF37]/60 shadow-[0_0_40px_rgba(212,175,55,0.22)] overflow-hidden">
+        {/* Header */}
         <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#12100E] border-b border-[#D4AF37]/25 shrink-0">
           <div className="flex items-center gap-2 min-w-0">
             <Tv className="w-4 h-4 text-[#D4AF37] shrink-0" />
-            <span className="text-xs font-semibold text-[#F5EFE4] truncate">
-              Car Cinema
-            </span>
+            <span className="text-xs font-semibold text-[#F5EFE4] truncate">Car Cinema</span>
           </div>
           <div className="flex items-center gap-1.5 shrink-0">
             {activeTab === 'youtube' && (
@@ -587,25 +810,25 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
           </div>
         </div>
 
-        {/* 3 Tabs */}
-        <div className="grid grid-cols-3 gap-1 p-1.5 bg-[#0E0C0A] border-b border-white/10 shrink-0">
+        {/* 4 Tabs: Videos | YouTube | Music (MP3s) | Playlist (YouTube songs.txt) */}
+        <div className="grid grid-cols-4 gap-1 p-1.5 bg-[#0E0C0A] border-b border-white/10 shrink-0">
           <button
             type="button"
             onClick={() => switchTab('videos')}
-            className={`min-h-[34px] px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
+            className={`min-h-[34px] px-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
               activeTab === 'videos'
                 ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
                 : 'bg-[#171310] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/45'
             }`}
           >
             <Film className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">My Videos</span>
+            <span className="truncate">Videos</span>
           </button>
 
           <button
             type="button"
             onClick={() => switchTab('youtube')}
-            className={`min-h-[34px] px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
+            className={`min-h-[34px] px-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
               activeTab === 'youtube'
                 ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
                 : 'bg-[#171310] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/45'
@@ -617,15 +840,28 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
 
           <button
             type="button"
+            onClick={() => switchTab('music')}
+            className={`min-h-[34px] px-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
+              activeTab === 'music'
+                ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
+                : 'bg-[#171310] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/45'
+            }`}
+          >
+            <Music className="w-3.5 h-3.5 shrink-0" />
+            <span className="truncate">Music</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => switchTab('playlist')}
-            className={`min-h-[34px] px-2 rounded-lg text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
+            className={`min-h-[34px] px-1.5 rounded-lg text-[10px] sm:text-[11px] font-semibold flex items-center justify-center gap-1 border transition ${
               activeTab === 'playlist'
                 ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A]'
                 : 'bg-[#171310] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/45'
             }`}
           >
             <ListMusic className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Wavelord&apos;s Playlist</span>
+            <span className="truncate">YT List</span>
           </button>
         </div>
 
@@ -635,16 +871,14 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
           {activeTab === 'videos' && (
             <div>
               <div className="flex items-center justify-between gap-2 px-3 py-1.5 bg-[#12100E] border-b border-white/10">
-                <span className="text-[11px] text-[#EBD078] truncate">
-                  {CAR_CINEMA_VIDEOS[videoIdx]?.title}
-                </span>
+                <span className="text-[11px] text-[#EBD078] truncate">{activeVideo.title}</span>
                 <div className="flex items-center gap-1 shrink-0">
                   {CAR_CINEMA_VIDEOS.map((vid, idx) => (
                     <button
                       key={vid.id}
                       type="button"
                       onClick={() => {
-                        if (videoRef.current) videoRef.current.pause();
+                        releaseVideoMemory();
                         setVideoPlaying(false);
                         setVideoIdx(idx);
                         saveCinemaProgress(carId, idx, 0);
@@ -661,43 +895,152 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                 </div>
               </div>
 
-              <div className="relative bg-black aspect-video w-full max-h-[250px] sm:max-h-[280px]">
-                <video
-                  key={`${carId}-${CAR_CINEMA_VIDEOS[videoIdx]?.id}`}
-                  ref={videoRef}
-                  src={CAR_CINEMA_VIDEOS[videoIdx]?.src}
-                  playsInline
-                  preload="metadata"
-                  onLoadedMetadata={(e) => {
-                    const saved = readCinemaProgress()[carId];
-                    if (saved && saved.videoIdx === videoIdx && saved.time > 0) {
-                      e.currentTarget.currentTime = saved.time;
-                    }
-                    e.currentTarget.volume = videoVolume;
-                  }}
-                  onPlay={() => setVideoPlaying(true)}
-                  onPause={() => {
-                    setVideoPlaying(false);
-                    if (videoRef.current) {
-                      saveCinemaProgress(carId, videoIdx, videoRef.current.currentTime);
-                    }
-                  }}
-                  onTimeUpdate={(e) => {
-                    if (Math.floor(e.currentTarget.currentTime) % 3 === 0) {
-                      saveCinemaProgress(carId, videoIdx, e.currentTarget.currentTime);
-                    }
-                  }}
-                  onEnded={() => setVideoPlaying(false)}
-                  className="w-full h-full object-contain bg-black"
-                />
+              <div className="relative bg-black aspect-video w-full max-h-[250px] sm:max-h-[280px] flex items-center justify-center">
+                {videoCheckState === 'checking' && (
+                  <div className="flex flex-col items-center gap-2 text-[#EBD078] px-4 text-center">
+                    <Loader2 className="w-6 h-6 animate-spin text-[#D4AF37]" />
+                    <p className="text-xs">Loading video…</p>
+                  </div>
+                )}
+
+                {videoCheckState === 'missing' && (
+                  <div className="px-6 py-8 text-center space-y-2.5">
+                    <Film className="w-8 h-8 text-[#D4AF37]/70 mx-auto" />
+                    <p className="text-xs font-semibold text-[#F5EFE4]">
+                      Video file missing - re-upload {activeVideo.expectedFilename}
+                    </p>
+                    <p className="text-[11px] text-[#9A8E7E]">
+                      Expected path: /assets/videos/{activeVideo.expectedFilename}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setVideoProbeNonce((n) => n + 1)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold"
+                    >
+                      <RefreshCw className="w-3.5 h-3.5" />
+                      <span>Retry</span>
+                    </button>
+                  </div>
+                )}
+
+                {videoCheckState === 'ready' && resolvedVideoSrc && (
+                  <>
+                    <video
+                      key={`${carId}-${activeVideo.id}-${resolvedVideoSrc}`}
+                      ref={videoRef}
+                      playsInline
+                      controls
+                      preload="metadata"
+                      onLoadStart={() => {
+                        setVideoBuffering(true);
+                        setVideoLoadPct(0);
+                      }}
+                      onLoadedMetadata={(e) => {
+                        const saved = readCinemaProgress()[carId];
+                        if (saved && saved.videoIdx === videoIdx && saved.time > 0) {
+                          e.currentTarget.currentTime = saved.time;
+                        }
+                        e.currentTarget.volume = videoVolume;
+                        setVideoLoadPct(computeBufferedPct(e.currentTarget));
+                      }}
+                      onProgress={(e) => {
+                        setVideoLoadPct(computeBufferedPct(e.currentTarget));
+                      }}
+                      onWaiting={() => setVideoBuffering(true)}
+                      onSeeking={() => setVideoBuffering(true)}
+                      onCanPlay={(e) => {
+                        setVideoLoadPct(computeBufferedPct(e.currentTarget));
+                        setVideoBuffering(false);
+                      }}
+                      onCanPlayThrough={(e) => {
+                        setVideoLoadPct(computeBufferedPct(e.currentTarget));
+                        setVideoBuffering(false);
+                      }}
+                      onPlay={() => {
+                        universalCarAudioEngine.pause();
+                        setVideoPlaying(true);
+                        setVideoPlayError(null);
+                      }}
+                      onPlaying={() => {
+                        setVideoBuffering(false);
+                        setVideoPlaying(true);
+                      }}
+                      onPause={() => {
+                        setVideoPlaying(false);
+                        setVideoBuffering(false);
+                        if (videoRef.current) {
+                          saveCinemaProgress(carId, videoIdx, videoRef.current.currentTime);
+                        }
+                      }}
+                      onTimeUpdate={(e) => {
+                        if (Math.floor(e.currentTarget.currentTime) % 3 === 0) {
+                          saveCinemaProgress(carId, videoIdx, e.currentTarget.currentTime);
+                        }
+                      }}
+                      onEnded={() => {
+                        setVideoPlaying(false);
+                        setVideoBuffering(false);
+                      }}
+                      onError={() => {
+                        setVideoPlaying(false);
+                        setVideoBuffering(false);
+                        setVideoCheckState('missing');
+                      }}
+                      className="w-full h-full object-contain bg-black"
+                    >
+                      <source src={resolvedVideoSrc} type="video/mp4" />
+                    </video>
+
+                    {/* Background preload of inactive video while active video plays (cleaned up on tab switch / close) */}
+                    {videoPlaying && otherVideoSrc && (
+                      <video
+                        key={`preload-${otherVideoSrc}`}
+                        ref={preloadVideoRef}
+                        src={otherVideoSrc}
+                        preload="auto"
+                        muted
+                        playsInline
+                        aria-hidden="true"
+                        className="hidden"
+                      />
+                    )}
+
+                    {videoBuffering && (
+                      <div className="pointer-events-none absolute inset-0 bg-black/45 flex flex-col items-center justify-center gap-1.5">
+                        <Loader2 className="w-7 h-7 animate-spin text-[#D4AF37]" />
+                        <span className="text-[11px] font-semibold text-[#F5EFE4] bg-black/70 px-2 py-0.5 rounded-md tabular-nums">
+                          Loading… {videoLoadPct}%
+                        </span>
+                      </div>
+                    )}
+
+                    {!videoPlaying && !videoBuffering && (
+                      <button
+                        type="button"
+                        onClick={handleToggleMp4Play}
+                        className="absolute inset-0 m-auto w-14 h-14 rounded-full bg-[#D4AF37]/92 text-[#0A0A0A] flex items-center justify-center shadow-2xl hover:scale-105 transition"
+                        aria-label={`Tap to play ${activeVideo.label}`}
+                      >
+                        <Play className="w-6 h-6 ml-0.5" />
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
+
+              {videoPlayError && (
+                <div className="px-3 py-1.5 bg-[#1C1212] border-t border-red-500/25 text-[11px] text-[#F5C2C7]">
+                  {videoPlayError}
+                </div>
+              )}
 
               <div className="flex items-center justify-between gap-2 px-3 py-2 bg-[#12100E] border-t border-white/10">
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
+                    disabled={videoCheckState !== 'ready'}
                     onClick={handleToggleMp4Play}
-                    className="min-h-[32px] px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1"
+                    className="min-h-[32px] px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1 disabled:opacity-45"
                   >
                     {videoPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
                     <span>{videoPlaying ? 'Pause' : 'Play'}</span>
@@ -723,8 +1066,9 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
 
                 <button
                   type="button"
+                  disabled={videoCheckState !== 'ready'}
                   onClick={handleFullscreenMp4}
-                  className="min-h-[32px] px-2.5 rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] text-[11px] font-medium flex items-center gap-1 hover:border-[#D4AF37]"
+                  className="min-h-[32px] px-2.5 rounded-lg bg-[#1D1813] border border-white/15 text-[#EAE2D3] text-[11px] font-medium flex items-center gap-1 hover:border-[#D4AF37] disabled:opacity-45"
                 >
                   <Maximize2 className="w-3.5 h-3.5" />
                   <span>Fullscreen</span>
@@ -733,13 +1077,13 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
             </div>
           )}
 
-          {/* TAB 2: EMBEDDED YOUTUBE PLAYER (IFrame API, plays inside car screen, NO new tab!) */}
+          {/* TAB 2: EMBEDDED YOUTUBE PLAYER (plays inside car screen, NO new tab!) */}
           {activeTab === 'youtube' && (
             <div className="flex flex-col">
               <form
                 onSubmit={(e) => {
                   e.preventDefault();
-                  triggerYouTubePlay(ytInput, false);
+                  void triggerYouTubePlay(ytInput, false);
                 }}
                 className="flex items-center gap-1.5 p-2.5 bg-[#12100E] border-b border-white/10"
               >
@@ -749,7 +1093,7 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                     type="text"
                     value={ytInput}
                     onChange={(e) => setYtInput(e.target.value)}
-                    placeholder="Paste YouTube link, Video ID, or search song..."
+                    placeholder="Paste YouTube link, Video ID, or search..."
                     className="w-full h-9 pl-8 pr-2.5 rounded-lg bg-[#1B1714] border border-white/15 text-xs text-[#F5EFE4] placeholder:text-[#9A8E7E] focus:outline-none focus:border-[#D4AF37]"
                     aria-label="YouTube link, video ID, or search term"
                   />
@@ -764,44 +1108,238 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
               </form>
 
               <div className="relative w-full aspect-video max-h-[250px] sm:max-h-[280px] bg-black flex items-center justify-center">
-                <div ref={ytHostRef} className={ytRequest ? 'w-full h-full' : 'hidden'} />
+                {ytUseDirectIframe && ytActiveVideoId ? (
+                  <iframe
+                    key={ytActiveVideoId}
+                    src={`https://www.youtube-nocookie.com/embed/${ytActiveVideoId}?autoplay=1&playsinline=1&rel=0&modestbranding=1`}
+                    title={ytActiveLabel || 'YouTube Video'}
+                    className="w-full h-full border-0"
+                    allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
+                    allowFullScreen
+                  />
+                ) : (
+                  <div
+                    ref={ytHostRef}
+                    className={ytActiveVideoId && ytStatus !== 'error' ? 'w-full h-full' : 'hidden'}
+                  />
+                )}
 
-                {!ytRequest && (
+                {ytStatus === 'idle' && !ytActiveVideoId && (
                   <div className="text-center px-6 py-8">
                     <Youtube className="w-9 h-9 text-[#D4AF37]/60 mx-auto mb-2" />
                     <p className="text-xs font-medium text-[#EAE2D3]">
-                      Paste a YouTube link, ID, or song title above and tap Play
+                      Paste a YouTube link, Video ID, or song title above and tap Play
                     </p>
                     <p className="text-[11px] text-[#9A8E7E] mt-1">
-                      Or pick any track from Wavelord&apos;s Playlist
+                      Plays inside the car screen · Or pick from YT List
                     </p>
                   </div>
                 )}
 
-                {ytRequest && ytStatus === 'loading' && (
-                  <div className="pointer-events-none absolute inset-0 bg-black/75 flex items-center justify-center text-xs text-[#EBD078]">
-                    Loading inside car screen...
+                {(ytStatus === 'searching' || ytStatus === 'loading') && (
+                  <div className="pointer-events-none absolute inset-0 bg-black/80 flex items-center justify-center text-xs text-[#EBD078] px-4 text-center">
+                    {ytStatus === 'searching'
+                      ? 'Finding embeddable stream…'
+                      : 'Loading inside car screen…'}
+                  </div>
+                )}
+
+                {ytStatus === 'error' && (
+                  <div className="px-5 py-6 text-center space-y-2">
+                    <Youtube className="w-8 h-8 text-[#E89B9B] mx-auto" />
+                    <p className="text-xs text-[#F5C2C7] max-w-md mx-auto">
+                      {ytError || 'YouTube could not load. Paste a direct link or ID above.'}
+                    </p>
                   </div>
                 )}
               </div>
 
-              {(ytActiveLabel || ytError) && (
-                <div className="px-3 py-2 bg-[#12100E] border-t border-white/10 space-y-1">
-                  {ytActiveLabel && !ytError && (
-                    <p className="text-[11px] text-[#EBD078] truncate">
-                      Playing: {ytActiveLabel}
-                    </p>
-                  )}
-                  {ytError && <p className="text-[11px] text-[#F5C2C7]">{ytError}</p>}
+              {ytActiveLabel && ytStatus !== 'error' && (
+                <div className="px-3 py-2 bg-[#12100E] border-t border-white/10">
+                  <p className="text-[11px] text-[#EBD078] truncate">Playing: {ytActiveLabel}</p>
+                </div>
+              )}
+
+              {ytCandidates.length > 1 && (
+                <div className="px-2.5 py-2 bg-[#0F0C0A] border-t border-white/10 flex gap-1.5 overflow-x-auto">
+                  {ytCandidates.slice(0, 6).map((cand) => (
+                    <button
+                      key={cand.videoId}
+                      type="button"
+                      onClick={() => {
+                        setYtError(null);
+                        setYtUseDirectIframe(false);
+                        setYtActiveLabel(cand.title);
+                        setYtActiveVideoId(cand.videoId);
+                      }}
+                      className={`shrink-0 max-w-[180px] px-2.5 py-1 rounded-lg text-[10px] border truncate ${
+                        ytActiveVideoId === cand.videoId
+                          ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A] font-semibold'
+                          : 'bg-[#171310] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                      }`}
+                      title={cand.title}
+                    >
+                      {cand.title}
+                    </button>
+                  ))}
                 </div>
               )}
             </div>
           )}
 
-          {/* TAB 3: WAVELORD'S PLAYLIST (553 songs from /assets/data/songs.txt, virtualized A-Z) */}
+          {/* TAB 3: LOCAL USER MP3 MUSIC ONLY (ZERO classical / ZERO stock / separate from YT List) */}
+          {activeTab === 'music' && (
+            <div className="flex flex-col">
+              {/* Transport Bar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 bg-[#12100E] border-b border-white/10">
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-[#F5EFE4] truncate">
+                    {carSnap.currentTrack ? carSnap.currentTrack.title : 'My MP3s'}
+                  </p>
+                  <p className="text-[10px] text-[#9A8E7E] truncate">
+                    {carSnap.currentTrack
+                      ? carSnap.currentTrack.artist
+                      : 'No songs yet'}
+                  </p>
+                </div>
+
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <button
+                    type="button"
+                    disabled={carSnap.tracks.length === 0}
+                    onClick={() => universalCarAudioEngine.prevTrack()}
+                    className="h-8 w-8 rounded-lg bg-[#1B1714] border border-white/15 text-[#EAE2D3] flex items-center justify-center disabled:opacity-40"
+                    aria-label="Previous MP3"
+                  >
+                    <SkipBack className="w-3.5 h-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={carSnap.tracks.length === 0}
+                    onClick={() => universalCarAudioEngine.togglePlayPause(carId)}
+                    className="h-8 px-3 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1 disabled:opacity-40"
+                    aria-label={carSnap.isPlaying ? 'Pause MP3' : 'Play MP3'}
+                  >
+                    {carSnap.isPlaying ? <Pause className="w-3.5 h-3.5" /> : <Play className="w-3.5 h-3.5" />}
+                    <span>{carSnap.isPlaying ? 'Pause' : 'Play'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={carSnap.tracks.length === 0}
+                    onClick={() => universalCarAudioEngine.nextTrack()}
+                    className="h-8 w-8 rounded-lg bg-[#1B1714] border border-white/15 text-[#EAE2D3] flex items-center justify-center disabled:opacity-40"
+                    aria-label="Next MP3"
+                  >
+                    <SkipForward className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Search + Volume */}
+              <div className="flex flex-wrap items-center gap-2 p-2 bg-[#100D0B] border-b border-white/10">
+                <div className="relative flex-1 min-w-[140px]">
+                  <Search className="w-3.5 h-3.5 text-[#D4AF37]/75 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="text"
+                    value={mp3Query}
+                    onChange={(e) => setMp3Query(e.target.value)}
+                    placeholder="Search my MP3s..."
+                    className="w-full h-8 pl-8 pr-2.5 rounded-lg bg-[#1B1714] border border-white/15 text-xs text-[#F5EFE4] placeholder:text-[#9A8E7E] focus:outline-none focus:border-[#D4AF37]"
+                    aria-label="Search uploaded MP3s"
+                  />
+                </div>
+                <label className="flex items-center gap-1.5 text-[11px] text-[#CFC5B6] shrink-0">
+                  <Volume2 className="w-3.5 h-3.5 text-[#D4AF37]" />
+                  <input
+                    type="range"
+                    min={0}
+                    max={1}
+                    step={0.05}
+                    value={carSnap.volume}
+                    onChange={(e) => universalCarAudioEngine.setVolume(Number(e.target.value))}
+                    className="w-20 accent-[#D4AF37]"
+                    aria-label="Car MP3 volume"
+                  />
+                </label>
+              </div>
+
+              {carSnap.audioError && carSnap.tracks.length > 0 && (
+                <p className="px-3 py-1.5 text-[11px] text-[#F5C2C7] bg-[#1C1212] border-b border-red-500/20">
+                  {carSnap.audioError}
+                </p>
+              )}
+
+              {carSnap.isScanning ? (
+                <div className="py-10 text-center text-xs text-[#EBD078] flex flex-col items-center gap-2">
+                  <Loader2 className="w-5 h-5 animate-spin text-[#D4AF37]" />
+                  <span>Loading your MP3s…</span>
+                </div>
+              ) : carSnap.tracks.length === 0 ? (
+                <div className="py-10 px-5 text-center space-y-2.5">
+                  <Music className="w-8 h-8 text-[#D4AF37]/60 mx-auto" />
+                  <p className="text-xs font-semibold text-[#F5EFE4]">No songs yet</p>
+                  <p className="text-[11px] text-[#9A8E7E] max-w-sm mx-auto">
+                    Upload your MP3s with their original filenames. No classical or stock music is ever loaded as a fallback.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => void universalCarAudioEngine.scanUserMp3s(true)}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold"
+                  >
+                    <RefreshCw className="w-3.5 h-3.5" />
+                    <span>Rescan MP3s</span>
+                  </button>
+                </div>
+              ) : filteredMp3s.length === 0 ? (
+                <div className="py-8 text-center text-xs text-[#9A8E7E]">
+                  No MP3s match &ldquo;{mp3Query}&rdquo;
+                </div>
+              ) : (
+                <div className="max-h-[240px] overflow-y-auto divide-y divide-white/5">
+                  {filteredMp3s.map((track, idx) => {
+                    const isCurrent = carSnap.currentTrackId === track.id;
+                    const active = isCurrent && carSnap.isPlaying;
+                    return (
+                      <button
+                        key={track.id}
+                        type="button"
+                        onClick={() =>
+                          isCurrent
+                            ? universalCarAudioEngine.togglePlayPause(carId)
+                            : universalCarAudioEngine.playTrack(track.id, carId)
+                        }
+                        className={`w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left transition ${
+                          active
+                            ? 'bg-[#D4AF37]/20 text-[#F8E7A6]'
+                            : isCurrent
+                              ? 'bg-[#1D1610] text-[#EBD078]'
+                              : 'hover:bg-[#161310] text-[#EAE2D3]'
+                        }`}
+                      >
+                        <div className="flex items-center gap-2.5 min-w-0">
+                          <span className="text-[10px] font-mono text-[#D4AF37]/80 w-6 text-right shrink-0">
+                            {idx + 1}
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-xs font-medium truncate">{track.title}</p>
+                            <p className="text-[10px] text-[#9A8E7E] truncate">{track.artist}</p>
+                          </div>
+                        </div>
+                        <span className="h-7 px-2 rounded-md bg-[#D4AF37] text-[#0A0A0A] text-[10px] font-semibold flex items-center gap-1 shrink-0">
+                          {active ? <Pause className="w-3 h-3" /> : <Play className="w-3 h-3" />}
+                          <span>{active ? 'Pause' : 'Play'}</span>
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 4: WAVELORD'S YOUTUBE PLAYLIST (songs.txt — separate from local MP3s!) */}
           {activeTab === 'playlist' && (
             <div className="flex flex-col">
-              {/* Collapsible Header */}
               <button
                 type="button"
                 onClick={() => {
@@ -815,7 +1353,7 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                 <div className="flex items-center gap-2 min-w-0">
                   <ListMusic className="w-4 h-4 text-[#D4AF37] shrink-0" />
                   <span className="text-xs font-semibold text-[#F5EFE4] truncate">
-                    Wavelord&apos;s Playlist
+                    Wavelord&apos;s YouTube Playlist
                   </span>
                   {songs.length > 0 && (
                     <span className="text-[10px] font-mono text-[#D4AF37] shrink-0">
@@ -832,7 +1370,6 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
 
               {playlistExpanded && (
                 <>
-                  {/* Live Filter Search Bar */}
                   <div className="p-2 bg-[#100D0B] border-b border-white/10">
                     <div className="relative">
                       <Search className="w-3.5 h-3.5 text-[#D4AF37]/75 absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -847,9 +1384,9 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                             scrollContainerRef.current.scrollTop = 0;
                           }
                         }}
-                        placeholder="Search Wavelord's Playlist (A-Z)..."
+                        placeholder="Search YouTube list (A-Z)..."
                         className="w-full h-8 pl-8 pr-8 rounded-lg bg-[#1B1714] border border-white/15 text-xs text-[#F5EFE4] placeholder:text-[#9A8E7E] focus:outline-none focus:border-[#D4AF37]"
-                        aria-label="Filter Wavelord's Playlist"
+                        aria-label="Filter YouTube song list"
                       />
                       {playlistQuery && (
                         <button
@@ -871,10 +1408,9 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                     </div>
                   </div>
 
-                  {/* Loading / Missing Fallback / Virtualized List */}
                   {songsLoading ? (
                     <div className="py-10 text-center text-xs text-[#EBD078]">
-                      Loading Wavelord&apos;s Playlist...
+                      Loading YouTube list…
                     </div>
                   ) : songsMissing ? (
                     <div className="py-8 px-4 text-center space-y-2">
@@ -919,10 +1455,7 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                                 <span className="text-[10px] font-mono text-[#D4AF37]/80 w-7 shrink-0 text-right">
                                   {row.num}
                                 </span>
-                                <span
-                                  className="text-xs text-[#F0E7D8] truncate"
-                                  title={row.name}
-                                >
+                                <span className="text-xs text-[#F0E7D8] truncate" title={row.name}>
                                   {row.name}
                                 </span>
                               </div>
@@ -930,7 +1463,7 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                               <div className="flex items-center gap-1 shrink-0">
                                 <button
                                   type="button"
-                                  onClick={() => triggerYouTubePlay(row.name, true)}
+                                  onClick={() => void triggerYouTubePlay(row.name, true)}
                                   className="h-7 px-2 rounded-md bg-[#D4AF37] text-[#0A0A0A] text-[10px] font-semibold flex items-center gap-1 whitespace-nowrap"
                                   title="Play on YouTube inside car screen"
                                 >

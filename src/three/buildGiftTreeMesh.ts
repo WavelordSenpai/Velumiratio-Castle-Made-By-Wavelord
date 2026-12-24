@@ -8,9 +8,13 @@ import {
   type TreeTopperId,
 } from '../seasonal/seasonalTypes';
 
+import type { VireshArtwork } from '../data/vireshArtworks';
+
 export interface GiftTreeAssembly {
   group: THREE.Group;
   hitMesh: THREE.Mesh;
+  artHitMeshes: THREE.Mesh[];
+  birthdayPresentHitMesh: THREE.Mesh | null;
   update: (elapsed: number) => void;
   dispose: () => void;
 }
@@ -22,6 +26,9 @@ export interface GiftTreeMeshOptions {
   scale?: number;
   /** Render slightly lighter for inline Sanctum lounge instance */
   compact?: boolean;
+  /** Admin-only gating for Birthday Tree artwork ornaments & artwork present box */
+  isAdmin?: boolean;
+  artworks?: VireshArtwork[];
 }
 
 function buildTopper(
@@ -434,6 +441,207 @@ export function buildGiftTreeMesh(
   hitMesh.userData.seasonalEventId = cfg.eventId;
   group.add(hitMesh);
 
+  // Admin-only Birthday Tree framed artwork ornaments + featured Birthday Artwork Present Box
+  // Christmas Tree is intentionally left untouched.
+  const artHitMeshes: THREE.Mesh[] = [];
+  let birthdayPresentHitMesh: THREE.Mesh | null = null;
+  let birthdayPresentLid: THREE.Group | null = null;
+  let disposed = false;
+
+  const showBirthdayArt = isBirthday && Boolean(opts.isAdmin) && Array.isArray(opts.artworks) && opts.artworks.length > 0;
+  if (showBirthdayArt && opts.artworks) {
+    const frameGoldMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xd4af37,
+        metalness: 0.85,
+        roughness: 0.24,
+      })
+    );
+    const backingMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0x2a1f16,
+        roughness: 0.72,
+        metalness: 0.12,
+      })
+    );
+    const cordMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xe6c86e,
+        metalness: 0.75,
+        roughness: 0.3,
+      })
+    );
+
+    const artList = opts.artworks;
+    artList.forEach((art, idx) => {
+      // Evenly spaced around outer branches so lights remain visible and ornaments never overlap
+      const angle = (idx / artList.length) * Math.PI * 2 + 0.42;
+      const y = 0.74 + (idx % 2) * 0.16;
+      const radius = 0.56 - (y - 0.58) * 0.45 + 0.11;
+
+      const ornGroup = new THREE.Group();
+      ornGroup.position.set(Math.cos(angle) * radius, y, Math.sin(angle) * radius);
+      // Face outward from the tree center
+      ornGroup.rotation.y = Math.atan2(Math.cos(angle), Math.sin(angle));
+
+      // Canvas texture with clean mat (#f5efe4) so 100% of artwork renders uncropped & unaltered
+      const canvas = document.createElement('canvas');
+      canvas.width = 512;
+      canvas.height = 512;
+      const ctx = canvas.getContext('2d');
+      if (ctx) {
+        ctx.fillStyle = '#f5efe4';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#6b5c49';
+        ctx.font = '600 26px Georgia, serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('Artwork coming soon', 256, 256);
+      }
+
+      const tex = track(new THREE.CanvasTexture(canvas));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+
+      const artMat = track(
+        new THREE.MeshStandardMaterial({
+          map: tex,
+          roughness: 0.58,
+          metalness: 0.04,
+        })
+      );
+
+      // Load user's exact drawing with contain-fit scaling (zero crop, zero filter, zero watermark)
+      const img = new Image();
+      img.onload = () => {
+        if (disposed || !ctx) return;
+        ctx.fillStyle = '#f5efe4';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        const pad = 22;
+        const maxW = canvas.width - pad * 2;
+        const maxH = canvas.height - pad * 2;
+        const iw = img.naturalWidth || 1;
+        const ih = img.naturalHeight || 1;
+        const fit = Math.min(maxW / iw, maxH / ih);
+        const dw = iw * fit;
+        const dh = ih * fit;
+        const dx = (canvas.width - dw) / 2;
+        const dy = (canvas.height - dh) / 2;
+        ctx.drawImage(img, dx, dy, dw, dh);
+        tex.needsUpdate = true;
+      };
+      img.src = art.src;
+
+      const frameW = 0.22;
+      const frameH = 0.22;
+      const frameDepth = 0.022;
+
+      const backing = new THREE.Mesh(
+        track(new THREE.BoxGeometry(frameW, frameH, frameDepth)),
+        backingMat
+      );
+      ornGroup.add(backing);
+
+      const artPlane = new THREE.Mesh(
+        track(new THREE.PlaneGeometry(frameW - 0.03, frameH - 0.03)),
+        artMat
+      );
+      artPlane.position.z = frameDepth / 2 + 0.002;
+      artPlane.userData = { action: 'birthday-art', artId: art.id };
+      ornGroup.add(artPlane);
+      artHitMeshes.push(artPlane);
+
+      // Elegant thin antique-gold frame bars
+      const barThick = 0.014;
+      const barDepth = frameDepth + 0.008;
+      const topBar = new THREE.Mesh(track(new THREE.BoxGeometry(frameW + barThick, barThick, barDepth)), frameGoldMat);
+      topBar.position.y = frameH / 2;
+      const botBar = new THREE.Mesh(track(new THREE.BoxGeometry(frameW + barThick, barThick, barDepth)), frameGoldMat);
+      botBar.position.y = -frameH / 2;
+      const leftBar = new THREE.Mesh(track(new THREE.BoxGeometry(barThick, frameH + barThick, barDepth)), frameGoldMat);
+      leftBar.position.x = -frameW / 2;
+      const rightBar = new THREE.Mesh(track(new THREE.BoxGeometry(barThick, frameH + barThick, barDepth)), frameGoldMat);
+      rightBar.position.x = frameW / 2;
+      ornGroup.add(topBar, botBar, leftBar, rightBar);
+
+      // Gold hanging ribbon connecting ornament up to branch
+      const cord = new THREE.Mesh(track(new THREE.CylinderGeometry(0.0035, 0.0035, 0.14, 6)), cordMat);
+      cord.position.set(0, frameH / 2 + 0.068, -0.012);
+      cord.rotation.x = 0.25;
+      ornGroup.add(cord);
+
+      // Generous invisible click target for effortless phone tapping
+      const hitTarget = new THREE.Mesh(
+        track(new THREE.BoxGeometry(frameW + 0.08, frameH + 0.08, 0.09)),
+        track(new THREE.MeshBasicMaterial({ visible: false }))
+      );
+      hitTarget.userData = { action: 'birthday-art', artId: art.id };
+      ornGroup.add(hitTarget);
+      artHitMeshes.push(hitTarget);
+
+      group.add(ornGroup);
+    });
+
+    // Featured clickable Birthday Artwork Present Box right in front of the tree base
+    const giftGroup = new THREE.Group();
+    const boxSize = 0.19;
+    const boxH = 0.15;
+    giftGroup.position.set(0, 0.14 + boxH / 2, 0.45);
+
+    const giftBodyMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xe11d48,
+        emissive: 0x9f1239,
+        emissiveIntensity: 0.26,
+        roughness: 0.36,
+        metalness: 0.22,
+      })
+    );
+    const giftGoldMat = track(
+      new THREE.MeshStandardMaterial({
+        color: 0xf4cf68,
+        emissive: 0xb8860b,
+        emissiveIntensity: 0.25,
+        metalness: 0.85,
+        roughness: 0.2,
+      })
+    );
+
+    const giftBody = new THREE.Mesh(track(new THREE.BoxGeometry(boxSize, boxH, boxSize)), giftBodyMat);
+    const ribbonX = new THREE.Mesh(track(new THREE.BoxGeometry(boxSize + 0.01, boxH + 0.004, 0.028)), giftGoldMat);
+    const ribbonZ = new THREE.Mesh(track(new THREE.BoxGeometry(0.028, boxH + 0.004, boxSize + 0.01)), giftGoldMat);
+    giftGroup.add(giftBody, ribbonX, ribbonZ);
+
+    birthdayPresentLid = new THREE.Group();
+    birthdayPresentLid.position.y = boxH / 2;
+    const lidMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(boxSize + 0.018, 0.036, boxSize + 0.018)),
+      giftBodyMat
+    );
+    lidMesh.position.y = 0.014;
+    const lidRibX = new THREE.Mesh(track(new THREE.BoxGeometry(boxSize + 0.024, 0.04, 0.03)), giftGoldMat);
+    lidRibX.position.y = 0.014;
+    const lidRibZ = new THREE.Mesh(track(new THREE.BoxGeometry(0.03, 0.04, boxSize + 0.024)), giftGoldMat);
+    lidRibZ.position.y = 0.014;
+    const bowA = new THREE.Mesh(track(new THREE.TorusGeometry(0.032, 0.01, 6, 12)), giftGoldMat);
+    bowA.position.set(-0.02, 0.046, 0);
+    bowA.rotation.y = Math.PI / 4;
+    const bowB = new THREE.Mesh(track(new THREE.TorusGeometry(0.032, 0.01, 6, 12)), giftGoldMat);
+    bowB.position.set(0.02, 0.046, 0);
+    bowB.rotation.y = -Math.PI / 4;
+    birthdayPresentLid.add(lidMesh, lidRibX, lidRibZ, bowA, bowB);
+    giftGroup.add(birthdayPresentLid);
+
+    birthdayPresentHitMesh = new THREE.Mesh(
+      track(new THREE.BoxGeometry(boxSize + 0.14, boxH + 0.14, boxSize + 0.14)),
+      track(new THREE.MeshBasicMaterial({ visible: false }))
+    );
+    birthdayPresentHitMesh.userData = { action: 'birthday-present' };
+    giftGroup.add(birthdayPresentHitMesh);
+
+    group.add(giftGroup);
+  }
+
   const update = (elapsed: number) => {
     // Twinkle bulbs
     for (let i = 0; i < bulbMeshes.length; i++) {
@@ -453,6 +661,10 @@ export function buildGiftTreeMesh(
       bl.group.position.y = bl.baseY + Math.sin(elapsed * 1.4 + bl.phase) * 0.055;
       bl.group.rotation.z = Math.sin(elapsed * 0.9 + bl.phase) * 0.06;
     }
+    // Subtle breathing lid bounce on the Admin-only Birthday Artwork Present Box
+    if (birthdayPresentLid) {
+      birthdayPresentLid.position.y = 0.075 + Math.abs(Math.sin(elapsed * 2.2)) * 0.008;
+    }
     // Subtle unlocked pulse on tree light
     treeLight.intensity = opts.unlocked
       ? 1.55 + Math.sin(elapsed * 3.0) * 0.35
@@ -460,8 +672,9 @@ export function buildGiftTreeMesh(
   };
 
   const dispose = () => {
+    disposed = true;
     disposables.forEach((d) => d.dispose());
   };
 
-  return { group, hitMesh, update, dispose };
+  return { group, hitMesh, artHitMeshes, birthdayPresentHitMesh, update, dispose };
 }

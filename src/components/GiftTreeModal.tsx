@@ -47,6 +47,12 @@ import { seasonalAudio } from '../seasonal/seasonalAudio';
 import { getSenderToken, getTreeShareUrl, uploadGiftMedia } from '../seasonal/seasonalService';
 import { buildGiftTreeMesh, type GiftTreeAssembly } from '../three/buildGiftTreeMesh';
 import { SeasonalAdminPanel } from './SeasonalAdminPanel';
+import { ArtworkLightbox } from './ArtworkLightbox';
+import {
+  VIRESH_ARTWORKS,
+  advanceBirthdayArtworkCycle,
+  type VireshArtwork,
+} from '../data/vireshArtworks';
 
 type ModalSubTab = 'tree' | 'leave' | 'opened' | 'admin';
 
@@ -109,13 +115,16 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
   const [muted, setMuted] = useState(() => seasonalAudio.isMuted());
   const [showCustomize, setShowCustomize] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
-  const [burstKey, setBurstKey] = useState(0);
 
   // Unwrap theater state
   const [unwrapQueue, setUnwrapQueue] = useState<GiftItem[]>([]);
   const [unwrapIndex, setUnwrapIndex] = useState(0);
   const [unwrapRevealed, setUnwrapRevealed] = useState(false);
   const [fullscreenMedia, setFullscreenMedia] = useState<{ url: string; kind: 'photo' | 'video'; title: string } | null>(null);
+  const [birthdayArtModal, setBirthdayArtModal] = useState<{
+    artwork: VireshArtwork;
+    unwrap: boolean;
+  } | null>(null);
 
   // Audio playback / visualizer state
   const [playingGiftId, setPlayingGiftId] = useState<string | null>(null);
@@ -148,15 +157,23 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
   // 3D Viewer refs
   const mountRef = useRef<HTMLDivElement | null>(null);
   const treeAsmRef = useRef<GiftTreeAssembly | null>(null);
-  const dragRef = useRef<{ active: boolean; lastX: number; rotY: number }>({
+  const dragRef = useRef<{ active: boolean; lastX: number; startX: number; startY: number; rotY: number }>({
     active: false,
     lastX: 0,
+    startX: 0,
+    startY: 0,
     rotY: 0,
   });
 
   useEffect(() => {
     setSubTab(startTab);
   }, [startTab, open]);
+
+  useEffect(() => {
+    if (!isAdmin || !open) {
+      setBirthdayArtModal(null);
+    }
+  }, [isAdmin, open]);
 
   const activeEvent = useMemo(() => {
     return (
@@ -267,15 +284,49 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
     rim.position.set(-2.6, 2.0, -2.5);
     scene.add(hemi, key, rim);
 
+    const showBirthdayArt = isBirthday && isAdmin;
     const asm = buildGiftTreeMesh(activeTree, {
       giftCount: treeGifts.length,
       wrappings: treeGifts.map((g) => g.wrapping),
       unlocked,
       scale: 1.05,
+      isAdmin: showBirthdayArt,
+      artworks: showBirthdayArt ? VIRESH_ARTWORKS : [],
     });
     asm.group.rotation.y = dragRef.current.rotY;
     scene.add(asm.group);
     treeAsmRef.current = asm;
+
+    const raycaster = new THREE.Raycaster();
+    const pointerNdc = new THREE.Vector2();
+    const handleTap = (e: PointerEvent) => {
+      if (!showBirthdayArt) return;
+      const moved = Math.hypot(
+        e.clientX - dragRef.current.startX,
+        e.clientY - dragRef.current.startY
+      );
+      if (moved > 6) return;
+      const rect = renderer.domElement.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      pointerNdc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      pointerNdc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointerNdc, camera);
+      const targets: THREE.Object3D[] = [...asm.artHitMeshes];
+      if (asm.birthdayPresentHitMesh) targets.push(asm.birthdayPresentHitMesh);
+      if (targets.length === 0) return;
+      const hits = raycaster.intersectObjects(targets, false);
+      if (hits.length === 0) return;
+      const artHit = hits.find((h) => h.object.userData?.action === 'birthday-art');
+      const presentHit = hits.find((h) => h.object.userData?.action === 'birthday-present');
+      if (artHit) {
+        const found = VIRESH_ARTWORKS.find((a) => a.id === artHit.object.userData?.artId);
+        if (found) setBirthdayArtModal({ artwork: found, unwrap: false });
+      } else if (presentHit) {
+        const nextArt = advanceBirthdayArtworkCycle();
+        setBirthdayArtModal({ artwork: nextArt, unwrap: true });
+      }
+    };
+    renderer.domElement.addEventListener('pointerup', handleTap);
 
     const handleResize = () => {
       if (!container) return;
@@ -307,6 +358,7 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
       disposed = true;
       window.cancelAnimationFrame(rafId);
       window.removeEventListener('resize', handleResize);
+      renderer.domElement.removeEventListener('pointerup', handleTap);
       asm.dispose();
       treeAsmRef.current = null;
       renderer.renderLists.dispose();
@@ -318,6 +370,7 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
     subTab,
     isParked,
     isBirthday,
+    isAdmin,
     activeTree?.code,
     activeTree?.treeColor,
     activeTree?.topper,
@@ -344,7 +397,6 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
   const handleStartUnwrap = () => {
     if (!unlocked || treeGifts.length === 0) return;
     seasonalAudio.playUnlockFanfare(isBirthday);
-    setBurstKey((k) => k + 1);
     const unopened = treeGifts.filter((g) => !g.opened);
     const queue = unopened.length > 0 ? unopened : treeGifts;
     setUnwrapQueue(queue);
@@ -356,7 +408,6 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
     if (!activeUnwrapGift) return;
     setUnwrapRevealed(true);
     seasonalAudio.playUnlockFanfare(isBirthday);
-    setBurstKey((k) => k + 1);
     if (!activeUnwrapGift.opened) {
       await onMarkGift(activeUnwrapGift.id, { opened: true });
     }
@@ -516,7 +567,6 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
       setGiftHint('');
       setMediaFile(null);
       setRecordSec(0);
-      setBurstKey((k) => k + 1);
       setSubmitOk(`Wrapped under ${activeTree.name}! Unlocks on ${countdown?.formattedDate || activeEvent.unlockDate}.`);
       setSubTab('tree');
     } catch (err) {
@@ -645,7 +695,7 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
       <audio ref={audioElRef} onEnded={() => setPlayingGiftId(null)} className="hidden" />
 
       <div
-        className="w-full max-w-4xl rounded-3xl border border-[#D4AF37]/45 shadow-2xl overflow-hidden flex flex-col max-h-[94vh]"
+        className="w-full max-w-4xl rounded-3xl border border-[#D4AF37]/45 shadow-2xl overflow-hidden flex flex-col max-h-[92dvh]"
         style={{ background: skin.bgGradient }}
       >
         {/* Header */}
@@ -777,17 +827,18 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
             </div>
 
             {/* Body */}
-            <div className="p-4 sm:p-6 overflow-y-auto space-y-5 flex-1">
+            <div className="p-4 sm:p-6 pb-8 overflow-y-auto overscroll-contain space-y-5 flex-1 min-h-0">
               {subTab === 'tree' && (
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
                   {/* 3D Rotatable Tree Stage */}
                   <div className="lg:col-span-6 relative rounded-2xl border border-white/15 bg-black/35 overflow-hidden">
                     <div
-                      key={burstKey}
                       ref={mountRef}
                       onPointerDown={(e) => {
                         dragRef.current.active = true;
                         dragRef.current.lastX = e.clientX;
+                        dragRef.current.startX = e.clientX;
+                        dragRef.current.startY = e.clientY;
                       }}
                       onPointerMove={(e) => {
                         if (!dragRef.current.active) return;
@@ -795,8 +846,9 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
                         dragRef.current.lastX = e.clientX;
                       }}
                       onPointerUp={() => { dragRef.current.active = false; }}
+                      onPointerCancel={() => { dragRef.current.active = false; }}
                       onPointerLeave={() => { dragRef.current.active = false; }}
-                      className="w-full h-[320px] sm:h-[360px] cursor-grab active:cursor-grabbing touch-none"
+                      className="w-full h-[320px] sm:h-[360px] cursor-grab active:cursor-grabbing touch-pan-y"
                     />
                     {/* Lightweight ambient sparkle dots */}
                     <div className="pointer-events-none absolute top-2.5 left-3 text-[10px] uppercase tracking-[0.14em] text-[#EBD078]/80 bg-black/45 px-2.5 py-1 rounded-lg border border-white/10">
@@ -823,6 +875,19 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
                       </div>
 
                       <div className="flex flex-wrap gap-2">
+                        {isBirthday && isAdmin && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              const nextArt = advanceBirthdayArtworkCycle();
+                              setBirthdayArtModal({ artwork: nextArt, unwrap: true });
+                            }}
+                            className="min-h-[42px] px-4 rounded-xl bg-gradient-to-r from-[#F472B6] to-[#D4AF37] text-[#0A0A0A] text-xs font-bold flex items-center gap-1.5 shadow-lg"
+                          >
+                            <Gift className="w-4 h-4" />
+                            <span>Unwrap Birthday Artwork</span>
+                          </button>
+                        )}
                         {unlocked && treeGifts.length > 0 && (
                           <button
                             type="button"
@@ -1368,6 +1433,13 @@ export const GiftTreeModal: React.FC<GiftTreeModalProps> = ({
           </button>
         </div>
       )}
+
+      <ArtworkLightbox
+        artwork={birthdayArtModal?.artwork ?? null}
+        isAdmin={isAdmin && isBirthday}
+        unwrapReveal={Boolean(birthdayArtModal?.unwrap)}
+        onClose={() => setBirthdayArtModal(null)}
+      />
     </div>
   );
 };

@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { attachWavelordPlatesToVehicle } from './buildLicensePlate';
 import {
   computeUniversalLightOutput,
+  createGlassLensBeamRig,
+  createLensInnerGlowTexture,
+  createSoftFloorLandingTexture,
   createUniversalFloorGlowTexture,
+  GlassLensBeamRig,
   UNIVERSAL_BEAT_PALETTE,
 } from './buildUniversalCarLights';
 
@@ -34,6 +38,7 @@ export interface McLarenAssembly {
   setLeftDoorOpen: (open: boolean) => void;
   setRightDoorOpen: (open: boolean) => void;
   setRoofOpen: (open: boolean) => void;
+  isRoofAnimating: () => boolean;
   setHeadlightsOn: (on: boolean) => void;
   setUnderglowOn: (on: boolean) => void;
   setUnderglowBrightness: (level: number) => void;
@@ -163,25 +168,6 @@ function createWBadgeTexture(): THREE.CanvasTexture {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText('W', 64, 68);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
-function createHeadlightPoolTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 256;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    const grad = ctx.createRadialGradient(64, 46, 4, 64, 118, 124);
-    grad.addColorStop(0.0, 'rgba(255,250,238,0.68)');
-    grad.addColorStop(0.32, 'rgba(235,246,255,0.28)');
-    grad.addColorStop(0.7, 'rgba(210,236,255,0.08)');
-    grad.addColorStop(1.0, 'rgba(210,236,255,0.0)');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 128, 256);
   }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
@@ -438,58 +424,57 @@ function hoodSurfaceY(absS: number, z: number): number {
   return y;
 }
 
-/** Curved sculpted front hood + sharp low nose */
+/** Exact front hood corner X coordinate at (absS, z) */
+function hoodCornerX(side: 1 | -1, absS: number, z: number): number {
+  const edgeHw = halfWidthAt(z) - 0.095 - (z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 : 0);
+  return side * absS * edgeHw;
+}
+
+/** Smooth, unbroken, sculpted front hood + low sharp nose (ZERO jagged holes, ZERO dents!) */
 function buildHoodAndNoseSurface(): THREE.BufferGeometry {
   const zMin = 0.72;
   const zMax = 2.28;
   return buildLoftedGrid(
-    36,
-    30,
+    44,
+    38,
     (u, v) => {
       const z = zMin + (zMax - zMin) * u;
       const s = v * 2 - 1;
-      const edgeHw = halfWidthAt(z) - 0.095 - (z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 : 0);
-      const x = s * edgeHw;
-      return [x, hoodSurfaceY(Math.abs(s), z), z];
+      const absS = Math.abs(s);
+      const x = hoodCornerX(s < 0 ? -1 : 1, absS, z);
+      const y = hoodSurfaceY(absS, z);
+      return [x, y, z];
     },
-    false
+    true
   );
 }
 
 /**
- * Accurate McLaren 720S Spider recessed horizontal "eye-socket" front fender intake light housing.
- * Wide, low, sharply-angled horizontal cavity conforming flush to the front fender/nose curvature.
+ * Shared exact McLaren 720S eye-socket teardrop shape patch flush on the smooth nose.
+ * `yLift` raises cleanly above the painted hood; `bulge` adds convex optical glass curvature.
  */
-function buildFlushEyeSocketGeo(
+function buildEyeSocketPatch(
   side: 1 | -1,
-  yLift = 0.004,
-  scaleU = 1.0,
-  scaleV = 1.0
+  yLift: number,
+  bulge = 0,
+  widthScale = 1.0
 ): THREE.BufferGeometry {
   return buildLoftedGrid(
-    18,
+    24,
     12,
     (u, v) => {
-      // u spans HORIZONTALLY across the front corner (0 = inner nose side, 1 = swept outer fender corner)
-      const uCentered = (u - 0.5) * scaleU + 0.5;
-      const uClamped = clamp(uCentered, 0, 1);
-
-      // Swept low horizontal profile angling gracefully backward toward the wheel arch
-      const zCenter = 2.135 - Math.pow(uClamped, 1.18) * 0.285;
-      // Sleek sharp taper at inner nose tip and swept outer wing corner (never stretched vertically!)
-      const env = Math.sin(Math.pow(uClamped, 0.72) * Math.PI);
-      const halfSpanZ = (0.105 * env + 0.012) * scaleV;
-      const vOffset = (v * 2 - 1) * halfSpanZ;
-      const z = clamp(zCenter + vOffset, 1.72, 2.255);
-
-      const absS = clamp(0.41 + uClamped * 0.54, 0.34, 0.985);
-      const edgeHw = halfWidthAt(z) - 0.095 - (z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 : 0);
-      const x = side * absS * edgeHw;
-      // Slightly deeper along upper edge to sit seamlessly recessed under the fender lip
-      const y = hoodSurfaceY(absS, z) + yLift - (v > 0.5 ? 0.002 * (v - 0.5) : 0);
-      return [x, y, z];
+      const absS = clamp(0.40 + u * 0.56, 0.40, 0.96);
+      const t = u;
+      const zCenter = 2.185 - Math.pow(t, 1.08) * 0.315;
+      const halfZ = (0.012 + 0.106 * Math.sin(Math.pow(t, 0.72) * Math.PI)) * widthScale;
+      const w = v * 2 - 1; // -1 rear lip .. +1 front lip
+      const z = clamp(zCenter + w * halfZ, 1.74, 2.265);
+      const x = hoodCornerX(side, absS, z);
+      const dome = Math.pow(Math.max(0, Math.sin(t * Math.PI)), 0.7) * Math.pow(Math.max(0, 1 - w * w), 0.75);
+      const y = hoodSurfaceY(absS, z) + yLift + bulge * dome;
+      return [x, y, z + bulge * 0.25 * dome];
     },
-    side === -1
+    side === 1
   );
 }
 
@@ -769,7 +754,8 @@ export function buildMcLarenMesh(options?: {
   const clusterTex = createDigitalClusterTexture();
   const wBadgeTex = createWBadgeTexture();
   const floorGlowTex = createUniversalFloorGlowTexture();
-  const headlightPoolTex = createHeadlightPoolTexture();
+  const innerGlowTex = createLensInnerGlowTexture();
+  const floorLandingTex = createSoftFloorLandingTexture();
   const badge720Tex = createMcLarenBadgeTexture();
 
   // ---- PBR Materials (Tokyo Cyan Clearcoat, Carbon Fiber, Glass, Papaya Calipers) ----
@@ -883,20 +869,27 @@ export function buildMcLarenMesh(options?: {
     metalness: 0.22,
   });
 
-  // STEADY headlights (NEVER flash/pulse with music)
+  // STEADY headlights & LED blades behind clear glass lens (dark when OFF, bright crisp white when ON — NEVER flash!)
   const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfffdf6,
-    emissive: 0xfff4df,
-    emissiveIntensity: 0.14,
-    roughness: 0.08,
-    metalness: 0.15,
+    color: 0x1a202a,
+    emissive: 0xfff8ee,
+    emissiveIntensity: 0.0,
+    roughness: 0.06,
+    metalness: 0.25,
+  });
+  const drlBladeMat = new THREE.MeshStandardMaterial({
+    color: 0x7b8696,
+    emissive: 0xffffff,
+    emissiveIntensity: 0.0,
+    roughness: 0.12,
+    metalness: 0.18,
   });
 
   // STEADY taillights (NEVER flash/pulse with music)
   const taillightMat = new THREE.MeshStandardMaterial({
     color: 0x980814,
     emissive: 0xff1628,
-    emissiveIntensity: 0.34,
+    emissiveIntensity: 0.14,
     roughness: 0.14,
     metalness: 0.18,
   });
@@ -1000,41 +993,11 @@ export function buildMcLarenMesh(options?: {
     bodyRoot.add(new THREE.Mesh(intakeGeo, matteDarkMat));
   });
 
-  // Sculpted hood + nose valley surface
+  // Sculpted hood + nose valley surface (clean, smooth, unbroken — zero smiley seam or protruding ducts!)
   const hood = new THREE.Mesh(buildHoodAndNoseSurface(), paintMat);
   hood.castShadow = true;
   hood.receiveShadow = true;
   bodyRoot.add(hood);
-
-  // Twin gloss-black hood aero ducts flanking the frunk seam (Photo 1!)
-  [-1, 1].forEach((side) => {
-    const duct = new THREE.Mesh(new THREE.BoxGeometry(0.058, 0.018, 0.34), glossBlackMat);
-    duct.position.set(side * 0.42, 0.675, 1.38);
-    duct.rotation.x = 0.24;
-    duct.rotation.y = side * -0.22;
-    bodyRoot.add(duct);
-
-    const ductSlot = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.012, 0.26), matteDarkMat);
-    ductSlot.position.set(side * 0.42, 0.684, 1.38);
-    ductSlot.rotation.x = 0.24;
-    ductSlot.rotation.y = side * -0.22;
-    bodyRoot.add(ductSlot);
-  });
-
-  // Subtle dark frunk panel seam curve
-  const frunkSeamPts = [
-    new THREE.Vector3(-0.34, 0.72, 1.12),
-    new THREE.Vector3(-0.28, 0.61, 1.62),
-    new THREE.Vector3(0, 0.52, 1.88),
-    new THREE.Vector3(0.28, 0.61, 1.62),
-    new THREE.Vector3(0.34, 0.72, 1.12),
-  ];
-  const frunkSeamCurve = new THREE.CatmullRomCurve3(frunkSeamPts);
-  const frunkSeam = new THREE.Mesh(
-    new THREE.TubeGeometry(frunkSeamCurve, 28, 0.0045, 6, false),
-    matteDarkMat
-  );
-  bodyRoot.add(frunkSeam);
 
   // Nose tip 720S emblem
   const noseBadge = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.042), badge720Mat);
@@ -1137,126 +1100,233 @@ export function buildMcLarenMesh(options?: {
   });
 
   /* --------------------------------------------------------------------------
-     2. ACCURATE McLAREN 720S SPIDER RECESSED HORIZONTAL "EYE-SOCKET" HEADLIGHTS
+     2. AUTHENTIC McLAREN 720S SPIDER "GLASSES" CLEAR GLASS LENS HEADLIGHTS
+        Clear curved optical glass lens flush on smooth nose — visible 3D bulb +
+        vertical LED DRL blade inside — light beams start EXACTLY at glass center!
      -------------------------------------------------------------------------- */
   const headlightsHit = new THREE.Group();
   bodyRoot.add(headlightsHit);
 
-  const smokedCoverMat = new THREE.MeshPhysicalMaterial({
-    color: 0xdbeafe,
+  const beamRigs: GlassLensBeamRig[] = [];
+  const floorLandingPoolMat = new THREE.MeshBasicMaterial({
+    map: floorLandingTex,
+    color: 0xfff8ee,
     transparent: true,
-    opacity: 0.24,
-    roughness: 0.06,
-    metalness: 0.1,
+    opacity: 0,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
+
+  const socketBackingMat = new THREE.MeshStandardMaterial({
+    color: 0x6e7a8c,
+    roughness: 0.15,
+    metalness: 0.90,
+    side: THREE.DoubleSide,
+  });
+  const smokedCoverMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe8f4ff,
+    transparent: true,
+    opacity: 0.28,
+    roughness: 0.02,
+    metalness: 0.08,
     clearcoat: 1.0,
-    clearcoatRoughness: 0.04,
+    clearcoatRoughness: 0.02,
+    reflectivity: 1.0,
+    ior: 1.52,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const projectorHousingMat = new THREE.MeshStandardMaterial({
-    color: 0x161920,
-    roughness: 0.32,
-    metalness: 0.85,
+    color: 0xd0d8e4,
+    roughness: 0.14,
+    metalness: 0.94,
   });
-  const projectorRingMat = new THREE.MeshStandardMaterial({
-    color: 0xd1d5db,
-    roughness: 0.2,
-    metalness: 0.92,
+  const projectorDomeMat = new THREE.MeshPhysicalMaterial({
+    color: 0x9ab8d8,
+    transparent: true,
+    opacity: 0.34,
+    roughness: 0.03,
+    metalness: 0.12,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    depthWrite: false,
   });
 
   [-1, 1].forEach((side) => {
     const s = side as 1 | -1;
+    const podGroup = new THREE.Group();
+    podGroup.name = s === -1 ? 'mclaren-headlight-left' : 'mclaren-headlight-right';
+    bodyRoot.add(podGroup);
 
-    // 1. Wide sculpted low horizontal gloss-black eye-socket bezel flush with front fender corner
-    const socketBezel = new THREE.Mesh(
-      buildFlushEyeSocketGeo(s, 0.0028, 1.0, 1.0),
+    // 1. Smooth metallic dark-chrome reflector backing seated flush on smooth cyan nose (NO jagged hole!)
+    const socketBacking = new THREE.Mesh(
+      buildEyeSocketPatch(s, 0.004, -0.002, 1.0),
+      socketBackingMat
+    );
+    socketBacking.renderOrder = 1;
+    podGroup.add(socketBacking);
+
+    // 2. Sleek gloss-black "glasses frame" perimeter rim wrapping the exact smooth 720S eye-socket
+    const rimPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const t = i / 14;
+      const absS = 0.40 + t * 0.56;
+      const zC = 2.185 - Math.pow(t, 1.08) * 0.315;
+      const hZ = 0.012 + 0.106 * Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const z = clamp(zC + hZ * 0.98, 1.74, 2.265);
+      rimPts.push(new THREE.Vector3(hoodCornerX(s, absS, z), hoodSurfaceY(absS, z) + 0.007, z));
+    }
+    for (let i = 14; i >= 0; i--) {
+      const t = i / 14;
+      const absS = 0.40 + t * 0.56;
+      const zC = 2.185 - Math.pow(t, 1.08) * 0.315;
+      const hZ = 0.012 + 0.106 * Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const z = clamp(zC - hZ * 0.98, 1.74, 2.265);
+      rimPts.push(new THREE.Vector3(hoodCornerX(s, absS, z), hoodSurfaceY(absS, z) + 0.007, z));
+    }
+    const socketRim = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 44, 0.0044, 8, true),
       glossBlackMat
     );
-    bodyRoot.add(socketBezel);
+    socketRim.renderOrder = 2;
+    podGroup.add(socketRim);
 
-    // 2. Deeper matte-black recessed intake cavity inset cleanly inside bezel
-    const innerRecess = new THREE.Mesh(
-      buildFlushEyeSocketGeo(s, 0.0046, 0.88, 0.78),
-      matteDarkMat
+    // 3. Visible 3D round projector bulb centered inside the clear glass eye-socket!
+    const pT = 0.44;
+    const pAbsS = 0.40 + pT * 0.56;
+    const pZc = 2.185 - Math.pow(pT, 1.08) * 0.315 + 0.012;
+    const bx = hoodCornerX(s, pAbsS, pZc);
+    const by = hoodSurfaceY(pAbsS, pZc) + 0.018;
+    const bz = pZc;
+
+    const projGroup = new THREE.Group();
+    projGroup.position.set(bx, by, bz);
+    projGroup.rotation.y = s * 0.30;
+    projGroup.rotation.x = -0.28;
+
+    const projRing = new THREE.Mesh(
+      new THREE.TorusGeometry(0.029, 0.0052, 10, 24),
+      projectorHousingMat
     );
-    bodyRoot.add(innerRecess);
+    projRing.renderOrder = 3;
+    projGroup.add(projRing);
 
-    // 3. Dual recessed LED projector lenses positioned symmetrically inside the eye socket
-    const projectorSpecs = [
-      { u: 0.38, r: 0.025, zBias: 0.014 },
-      { u: 0.64, r: 0.022, zBias: -0.004 },
-    ];
-    projectorSpecs.forEach(({ u, r, zBias }) => {
-      const pz = clamp(2.135 - Math.pow(u, 1.18) * 0.285 + zBias, 1.76, 2.23);
-      const absS = clamp(0.41 + u * 0.54, 0.34, 0.96);
-      const edgeHw = halfWidthAt(pz) - 0.095 - (pz > 1.78 ? smoothstep(1.78, 2.28, pz) * 0.032 : 0);
-      const px = s * absS * edgeHw;
-      const py = hoodSurfaceY(absS, pz) + 0.007;
+    const projBarrel = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.022, 0.016, 18),
+      socketBackingMat
+    );
+    projBarrel.rotation.x = Math.PI / 2;
+    projBarrel.position.z = -0.006;
+    projBarrel.renderOrder = 2;
+    projGroup.add(projBarrel);
 
-      const projGroup = new THREE.Group();
-      projGroup.position.set(px, py, pz);
-      projGroup.rotation.y = s * -0.26;
-      projGroup.rotation.x = 0.28;
-
-      const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r * 1.18, r * 1.05, 0.022, 16), projectorHousingMat);
-      barrel.rotation.x = Math.PI / 2;
-      projGroup.add(barrel);
-
-      const trimRing = new THREE.Mesh(new THREE.TorusGeometry(r * 1.06, 0.0035, 8, 18), projectorRingMat);
-      trimRing.position.z = 0.01;
-      projGroup.add(trimRing);
-
-      const lens = new THREE.Mesh(new THREE.SphereGeometry(r * 0.88, 14, 12), headlightMat);
-      lens.scale.set(1, 0.72, 0.45);
-      lens.position.z = 0.008;
-      projGroup.add(lens);
-
-      bodyRoot.add(projGroup);
-    });
-
-    // 4. Signature slim swept-back horizontal LED DRL blade along the LOWER outer rim of the cavity
-    const drlPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const u = 0.08 + (i / 10) * 0.84;
-      const zCenter = 2.135 - Math.pow(u, 1.18) * 0.285;
-      const env = Math.sin(Math.pow(u, 0.72) * Math.PI);
-      const halfSpanZ = 0.105 * env + 0.012;
-      // Follow the lower front lip (v ≈ 0.86 → forward/lower nose edge)
-      const z = clamp(zCenter + halfSpanZ * 0.72, 1.76, 2.248);
-      const absS = clamp(0.41 + u * 0.54, 0.34, 0.96);
-      const edgeHw = halfWidthAt(z) - 0.095 - (z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 : 0);
-      drlPts.push(new THREE.Vector3(s * absS * edgeHw, hoodSurfaceY(absS, z) + 0.0095, z));
-    }
-    const ledBlade = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlPts), 22, 0.0072, 8, false),
+    const projBulbCore = new THREE.Mesh(
+      new THREE.CircleGeometry(0.021, 20),
       headlightMat
     );
-    bodyRoot.add(ledBlade);
+    projBulbCore.position.z = 0.002;
+    projBulbCore.renderOrder = 3;
+    projGroup.add(projBulbCore);
 
-    // 5. Crystal flush smoked polycarbonate cover sealing the eye-socket cleanly
+    const projGlassDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      projectorDomeMat
+    );
+    projGlassDome.rotation.x = Math.PI / 2;
+    projGlassDome.scale.set(1, 1, 0.55);
+    projGlassDome.position.z = 0.002;
+    projGlassDome.renderOrder = 4;
+    projGroup.add(projGlassDome);
+
+    podGroup.add(projGroup);
+
+    // 4. Signature McLaren 720S vertical/angled slim LED DRL blade cutting cleanly inside the outer socket!
+    const vertBladePts: THREE.Vector3[] = [];
+    const vT = 0.72;
+    const vAbsS = 0.40 + vT * 0.56;
+    const vZc = 2.185 - Math.pow(vT, 1.08) * 0.315;
+    const vHz = 0.012 + 0.106 * Math.sin(Math.pow(vT, 0.72) * Math.PI);
+    for (let i = 0; i <= 6; i++) {
+      const w = -0.62 + (i / 6) * 1.24;
+      const z = clamp(vZc + w * vHz, 1.76, 2.25);
+      const tShift = vAbsS - (i / 6) * 0.04;
+      const x = hoodCornerX(s, tShift, z);
+      const y = hoodSurfaceY(tShift, z) + 0.016;
+      vertBladePts.push(new THREE.Vector3(x, y, z + 0.004));
+    }
+    const verticalLedBlade = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(vertBladePts), 14, 0.0072, 8, false),
+      drlBladeMat
+    );
+    verticalLedBlade.renderOrder = 3;
+    podGroup.add(verticalLedBlade);
+
+    // Lower slim horizontal DRL edge blade running forward beneath the projector inside the glass
+    const lowerBladePts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = 0.14 + (i / 10) * 0.58;
+      const absS = 0.40 + t * 0.56;
+      const zC = 2.185 - Math.pow(t, 1.08) * 0.315;
+      const hZ = 0.012 + 0.106 * Math.sin(Math.pow(t, 0.72) * Math.PI);
+      const z = clamp(zC + hZ * 0.64, 1.76, 2.255);
+      const x = hoodCornerX(s, absS, z);
+      const y = hoodSurfaceY(absS, z) + 0.015;
+      lowerBladePts.push(new THREE.Vector3(x, y, z + 0.004));
+    }
+    const lowerLedBlade = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(lowerBladePts), 18, 0.0058, 8, false),
+      drlBladeMat
+    );
+    lowerLedBlade.renderOrder = 3;
+    podGroup.add(lowerLedBlade);
+
+    // 5. Clear, curved, glossy optical GLASS lens cover ("glasses lens") enclosing the bulb & blades!
     const lensCover = new THREE.Mesh(
-      buildFlushEyeSocketGeo(s, 0.013, 0.98, 0.96),
+      buildEyeSocketPatch(s, 0.009, 0.022, 0.99),
       smokedCoverMat
     );
-    bodyRoot.add(lensCover);
+    lensCover.renderOrder = 6;
+    podGroup.add(lensCover);
 
     // Flush subtle outer amber corner reflector tucked along outer fender skirt
     const marker = new THREE.Mesh(
       new THREE.BoxGeometry(0.010, 0.018, 0.095),
-      new THREE.MeshStandardMaterial({ color: 0xff7700, emissive: 0xff4400, emissiveIntensity: 0.22, roughness: 0.22 })
+      new THREE.MeshStandardMaterial({ color: 0xff7700, emissive: 0xff4400, emissiveIntensity: 0.18, roughness: 0.22 })
     );
     marker.position.set(s * 0.865, 0.445, 1.76);
     marker.rotation.y = s * -0.18;
     bodyRoot.add(marker);
 
-    // Direct invisible Mesh hitbox for reliable clicking on both headlights
+    // Tight separated invisible Mesh hitbox strictly covering this glass eye-socket lens only
     const hlHitBox = new THREE.Mesh(
-      new THREE.BoxGeometry(0.46, 0.16, 0.42),
+      new THREE.BoxGeometry(0.46, 0.20, 0.38),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hlHitBox.position.set(s * 0.58, 0.48, 2.02);
+    hlHitBox.position.set(s * 0.58, 0.43, 2.02);
     hlHitBox.userData = { action: 'car-headlights', carId: 'mclaren' };
     headlightsHit.add(hlHitBox);
+
+    // 6. Beam origin anchored EXACTLY at the center of this glass lens projector bulb, pointing straight forward & 5° down!
+    const rig = createGlassLensBeamRig({
+      parentGroup: podGroup,
+      floorHost: bodyRoot,
+      lensLocalPos: new THREE.Vector3(bx, by + 0.002, bz + 0.018),
+      shaftStartRadius: 0.028,
+      shaftEndRadius: 0.30,
+      shaftLength: 3.8,
+      angleDownRad: (5 * Math.PI) / 180,
+      poolDist: 2.25,
+      poolWidth: 1.28,
+      poolLength: 3.4,
+      floorY: 0.014,
+      yawOutward: s * 0.04,
+      innerGlowTex,
+      floorLandingTex,
+      floorPoolMat: floorLandingPoolMat,
+      withLightCones,
+    });
+    beamRigs.push(rig);
   });
 
   /* --------------------------------------------------------------------------
@@ -1441,30 +1511,119 @@ export function buildMcLarenMesh(options?: {
     bodyRoot.add(slat);
   });
 
-  // Interactive Retractable Spider Hard-Top Roof (folds cleanly flat underneath rear deck when open!)
+  // Hinged rear tonneau deck hatch (lifts smoothly up during Spider roof open/close!)
+  const tonneauPivot = new THREE.Group();
+  tonneauPivot.name = 'mclaren-tonneau-pivot';
+  tonneauPivot.position.set(0, 0.805, -1.36);
+  bodyRoot.add(tonneauPivot);
+
+  const tonneauHatch = new THREE.Mesh(
+    new THREE.BoxGeometry(0.98, 0.024, 0.84),
+    carbonMat
+  );
+  tonneauHatch.position.set(0, 0.008, 0.42);
+  tonneauHatch.castShadow = true;
+  tonneauPivot.add(tonneauHatch);
+
+  // Subtle dark trim strip along front lip of tonneau hatch
+  const tonneauLip = new THREE.Mesh(
+    new THREE.BoxGeometry(0.98, 0.018, 0.04),
+    glossBlackMat
+  );
+  tonneauLip.position.set(0, 0.012, 0.82);
+  tonneauPivot.add(tonneauLip);
+
+  // Interactive Retractable Carbon-Fibre Spider Hard-Top Roof
+  // Exact coupe closed coordinates: front edge locks flush to windshield header (y=1.086 center / 1.06 corners, z=0.20 / 0.14)
+  // Rear edge sweeps back cleanly to z=-0.52 behind seats & over rollover hoops!
   const roofPivot = new THREE.Group();
-  roofPivot.position.set(0, 0.86, -0.52);
+  roofPivot.name = 'mclaren-spider-roof-pivot';
   bodyRoot.add(roofPivot);
 
-  const roofPanelGeo = buildLoftedGrid(
-    20,
-    12,
-    (u, v) => {
-      const s = u * 2 - 1;
-      const hw = 0.60 - 0.03 * v;
-      const x = s * hw;
-      const crown = (1 - s * s) * 0.022 + Math.sin(v * Math.PI) * 0.018;
-      const y = 0.21 + crown;
-      const z = 0.02 + v * 0.68;
-      return [x, y, z];
-    },
-    false
-  );
-  const roofPanel = new THREE.Mesh(roofPanelGeo, glossBlackMat);
-  roofPanel.castShadow = true;
-  roofPivot.add(roofPanel);
+  // Rich dark woven carbon-fiber top skin (normals STRICTLY UPWARD +Y, DoubleSide for safety!)
+  const roofCarbonMat = new THREE.MeshPhysicalMaterial({
+    color: 0x3b4048,
+    map: carbonTex,
+    roughness: 0.30,
+    metalness: 0.45,
+    clearcoat: 0.85,
+    clearcoatRoughness: 0.14,
+    side: THREE.DoubleSide,
+  });
 
-  // Click target for toggling Spider retractable roof directly
+  // Top sculpted curved carbon roof panel (local coordinates centered around roof center at z = -0.16, y = 1.04)
+  const buildRoofSkin = (yOff: number, flip: boolean) =>
+    buildLoftedGrid(
+      20,
+      14,
+      (u, v) => {
+        const s = u * 2 - 1; // -1 left .. +1 right
+        // v = 0 rear (-0.36) .. v = 1 front header (+0.34)
+        const hw = 0.59 + 0.02 * v;
+        const x = s * hw;
+        const archX = (1 - s * s) * 0.028;
+        const archZ = Math.sin(v * Math.PI) * 0.020;
+        const frontSlope = (1 - v) * -0.055; // gently slopes down toward rear buttresses
+        const y = 0.012 + archX + archZ + frontSlope + yOff;
+        // Front edge curves forward (+0.06) to hug the windshield header bar seamlessly
+        const frontCurve = v * (1 - s * s) * 0.06;
+        const z = -0.34 + v * 0.68 + frontCurve;
+        return [x, y, z];
+      },
+      flip
+    );
+
+  // Outer glossy carbon-fiber roof panel (u=+X, v=+Z -> flip=true => normal UP +Y!)
+  const roofPanelTop = new THREE.Mesh(buildRoofSkin(0.012, true), roofCarbonMat);
+  roofPanelTop.castShadow = true;
+  roofPanelTop.receiveShadow = true;
+  roofPivot.add(roofPanelTop);
+
+  // Dark headliner underside so cabin interior looks finished when roof is closed
+  const roofPanelUnder = new THREE.Mesh(buildRoofSkin(-0.012, false), leatherMat);
+  roofPivot.add(roofPanelUnder);
+
+  // Solid side roof rails joining top carbon panel to windshield header corners & buttresses
+  [-1, 1].forEach((s) => {
+    const railCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(s * 0.59, -0.048, -0.34),
+      new THREE.Vector3(s * 0.60, 0.008, 0.0),
+      new THREE.Vector3(s * 0.61, 0.018, 0.31),
+    ]);
+    const rail = new THREE.Mesh(
+      new THREE.TubeGeometry(railCurve, 18, 0.022, 8, false),
+      glossBlackMat
+    );
+    roofPivot.add(rail);
+  });
+
+  // Front gloss-black latch header seal bar locking flush to windshield top bar
+  const roofFrontBarCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.61, 0.018, 0.31),
+    new THREE.Vector3(-0.30, 0.036, 0.365),
+    new THREE.Vector3(0, 0.044, 0.382),
+    new THREE.Vector3(0.30, 0.036, 0.365),
+    new THREE.Vector3(0.61, 0.018, 0.31),
+  ]);
+  const roofFrontBar = new THREE.Mesh(
+    new THREE.TubeGeometry(roofFrontBarCurve, 22, 0.020, 8, false),
+    glossBlackMat
+  );
+  roofPivot.add(roofFrontBar);
+
+  // Rear tinted glass window panel attached to rear edge of carbon roof (tucks away when opening)
+  const rearGlassPivot = new THREE.Group();
+  rearGlassPivot.position.set(0, -0.042, -0.33);
+  roofPivot.add(rearGlassPivot);
+  const rearCabinGlass = new THREE.Mesh(
+    new THREE.BoxGeometry(0.92, 0.22, 0.016),
+    glassMat
+  );
+  rearCabinGlass.position.set(0, -0.10, -0.04);
+  rearCabinGlass.rotation.x = 0.28;
+  rearGlassPivot.add(rearCabinGlass);
+
+  // Click target strictly over the cabin roof / cockpit for toggling Spider roof directly
   const roofHit = new THREE.Mesh(
     new THREE.BoxGeometry(1.18, 0.30, 0.82),
     new THREE.MeshBasicMaterial({ visible: false })
@@ -1485,17 +1644,24 @@ export function buildMcLarenMesh(options?: {
   bodyRoot.add(bulkhead);
 
   const seatGeo = buildBucketSeatGeometry();
+  const seatGroups: THREE.Group[] = [];
   [-0.36, 0.36].forEach((sx) => {
-    const seat = new THREE.Mesh(seatGeo, leatherMat);
-    seat.position.set(sx, 0.22, -0.12);
-    bodyRoot.add(seat);
+    const seatGroup = new THREE.Group();
+    seatGroup.position.set(sx, 0.22, -0.12);
+    // Resting scale keeps headrest top at y ≈ 0.92 — cleanly BELOW closed roof underside (y ≈ 1.05)!
+    seatGroup.scale.set(0.96, 0.78, 0.96);
+    bodyRoot.add(seatGroup);
+    seatGroups.push(seatGroup);
 
-    // Signature McLaren Papaya Orange shoulder accent strips on bucket seats
+    const seat = new THREE.Mesh(seatGeo, leatherMat);
+    seatGroup.add(seat);
+
+    // Signature McLaren Papaya Orange shoulder accent strips move together with each seat
     [-0.10, 0.10].forEach((ox) => {
       const accent = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.42, 0.025), stitchMat);
-      accent.position.set(sx + ox, 0.64, -0.26);
+      accent.position.set(ox, 0.42, -0.14);
       accent.rotation.x = -0.28;
-      bodyRoot.add(accent);
+      seatGroup.add(accent);
     });
   });
 
@@ -1708,33 +1874,7 @@ export function buildMcLarenMesh(options?: {
     });
   }
 
-  // Subtle realistic steady forward headlight ground pools (NO giant floating cones!)
-  const headlightPools: THREE.Mesh[] = [];
-  const headlightSpots: THREE.SpotLight[] = [];
-  if (withLightCones) {
-    [-0.58, 0.58].forEach((hx) => {
-      const poolMat = new THREE.MeshBasicMaterial({
-        map: headlightPoolTex,
-        color: 0xfff5e2,
-        transparent: true,
-        opacity: 0,
-        blending: THREE.AdditiveBlending,
-        depthWrite: false,
-      });
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.18, 2.55), poolMat);
-      pool.rotation.x = -Math.PI / 2;
-      pool.position.set(hx * 1.12, 0.011, 3.35);
-      bodyRoot.add(pool);
-      headlightPools.push(pool);
-
-      const spot = new THREE.SpotLight(0xfff5e0, 0, 8.5, Math.PI / 6.2, 0.65, 1.8);
-      spot.position.set(hx, 0.52, 2.15);
-      spot.target.position.set(hx * 1.2, 0.0, 5.4);
-      bodyRoot.add(spot);
-      bodyRoot.add(spot.target);
-      headlightSpots.push(spot);
-    });
-  }
+  // (Glass-origin headlight beams, inner halos, spotlights, and soft elliptical floor pools are attached directly inside each eye-socket lens above.)
 
   // Outer invisible bounding hitBox for opening the McLaren viewer from the Drawing Desk
   const hitBox = new THREE.Mesh(
@@ -1782,8 +1922,14 @@ export function buildMcLarenMesh(options?: {
     targetRightDoor = open ? 1 : 0;
   };
   const setRoofOpen = (open: boolean) => {
-    targetRoofOpen = open ? 1 : 0;
+    const next = open ? 1 : 0;
+    // Ignore double-taps while the 4-step roof choreography is actively running
+    if (Math.abs(targetRoofOpen - currentRoofOpen) > 0.0005 && next !== targetRoofOpen) {
+      return;
+    }
+    targetRoofOpen = next;
   };
+  const isRoofAnimating = () => Math.abs(targetRoofOpen - currentRoofOpen) > 0.0005;
   const setHeadlightsOn = (on: boolean) => {
     headlightsOn = on;
   };
@@ -1797,11 +1943,110 @@ export function buildMcLarenMesh(options?: {
     talkFlash = 1.0;
   };
 
-  // Start roof cleanly stowed flat & hidden deep beneath rear deck in default open state
-  roofPivot.rotation.x = 0;
-  roofPivot.position.set(0, 0.62, -1.08);
-  roofPivot.scale.set(0.82, 0.15, 0.62);
-  roofPivot.visible = false;
+  const applyRoofPose = (openFrac: number) => {
+    const p = clamp(openFrac, 0, 1); // 0 = CLOSED coupe roof sealed on windshield, 1 = OPEN hidden inside rear deck
+    const ease = (t: number) => {
+      const c = clamp(t, 0, 1);
+      return c * c * (3 - 2 * c);
+    };
+
+    // EXACT 4-STEP RETRACTABLE HARDTOP PATH (~2.8s total):
+    // OPEN (0 -> 1):
+    //   Step 1 (0.00 -> 0.18, ~0.50s): Seats lower, scale down slightly & tilt back for full clearance
+    //   Step 2 (0.18 -> 0.56, ~1.06s): Tonneau hatch lifts up; roof lifts HIGH (+0.22m arc) & glides BACK behind seats
+    //   Step 3 (0.56 -> 0.82, ~0.73s): Roof folds DOWN flat into rear deck bay & hides; tonneau hatch closes flush
+    //   Step 4 (0.82 -> 1.00, ~0.50s): Seats rise smoothly back UP to normal height
+    // CLOSE (1 -> 0): exact reverse!
+
+    // 1. Seats lower during [0.00..0.18], stay fully lowered throughout roof transit [0.18..0.82], rise back [0.82..1.00]
+    let seatDown = 0;
+    if (p < 0.18) {
+      seatDown = ease(p / 0.18);
+    } else if (p <= 0.82) {
+      seatDown = 1;
+    } else {
+      seatDown = 1 - ease((p - 0.82) / 0.18);
+    }
+    const sScaleY = THREE.MathUtils.lerp(0.78, 0.46, seatDown);
+    const sPosY = THREE.MathUtils.lerp(0.22, 0.17, seatDown);
+    const sRotX = -0.22 * seatDown;
+    seatGroups.forEach((sg) => {
+      sg.scale.set(0.96, sScaleY, 0.96);
+      sg.position.y = sPosY;
+      sg.rotation.x = sRotX;
+    });
+
+    // 2. Rear tonneau deck hatch lifts open before roof arrives & closes flush once roof is stowed/latched
+    let hatchFrac = 0;
+    if (p < 0.18) {
+      hatchFrac = 0;
+    } else if (p < 0.32) {
+      hatchFrac = ease((p - 0.18) / 0.14);
+    } else if (p <= 0.72) {
+      hatchFrac = 1;
+    } else if (p < 0.84) {
+      hatchFrac = 1 - ease((p - 0.72) / 0.12);
+    } else {
+      hatchFrac = 0;
+    }
+    tonneauPivot.rotation.x = hatchFrac * 0.62;
+
+    // 3. Roof travel strictly separated into:
+    //    - Slide arc (Step 2: 0.18 -> 0.56): lifts UP + arcs HIGH backward to z = -0.92 (completely behind seats & roll hoops!)
+    //    - Stow drop (Step 3: 0.56 -> 0.80): tilts & folds straight DOWN into rear deck bay behind seats, hidden at p >= 0.78
+    if (p <= 0.18) {
+      // Locked flush on windshield header & rear buttresses (zero floating, zero gap!)
+      roofPivot.visible = true;
+      roofPivot.position.set(0, 1.045, -0.17);
+      roofPivot.rotation.x = 0;
+      roofPivot.scale.set(1, 1, 1);
+      rearGlassPivot.rotation.x = 0;
+      rearGlassPivot.visible = true;
+    } else if (p < 0.56) {
+      const t = ease((p - 0.18) / 0.38);
+      const liftArc = Math.sin(t * Math.PI) * 0.22; // generous high arc clearing seats, roll hoops & windshield!
+      roofPivot.visible = true;
+      roofPivot.position.set(
+        0,
+        1.045 + t * 0.04 + liftArc,
+        -0.17 - t * 0.75
+      );
+      roofPivot.rotation.x = -t * 0.22;
+      roofPivot.scale.set(
+        1 - t * 0.06,
+        1 - t * 0.06,
+        1 - t * 0.10
+      );
+      rearGlassPivot.rotation.x = t * 0.95;
+      rearGlassPivot.visible = true;
+    } else if (p < 0.80) {
+      const t = ease((p - 0.56) / 0.24);
+      roofPivot.visible = p < 0.78;
+      roofPivot.position.set(
+        0,
+        1.085 - t * 0.44,
+        -0.92 - t * 0.18
+      );
+      roofPivot.rotation.x = -0.22 - t * 0.34;
+      roofPivot.scale.set(
+        0.94 - t * 0.14,
+        0.94 - t * 0.24,
+        0.90 - t * 0.22
+      );
+      rearGlassPivot.rotation.x = 0.95 + t * 0.45;
+      rearGlassPivot.visible = t < 0.45;
+    } else {
+      // Fully stowed flat & hidden inside rear deck — ZERO floating roof panel over cabin!
+      roofPivot.visible = false;
+      roofPivot.position.set(0, 0.645, -1.10);
+      roofPivot.rotation.x = -0.56;
+      roofPivot.scale.set(0.80, 0.70, 0.68);
+      rearGlassPivot.visible = false;
+    }
+  };
+
+  // Start roof pose matching initial state (defaults OPEN hidden in rear deck!)
+  applyRoofPose(currentRoofOpen);
 
   const updateAnimation = (dt: number, beatEnergy = 0, reactiveMode = false) => {
     const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.05, dt) : 0;
@@ -1814,20 +2059,20 @@ export function buildMcLarenMesh(options?: {
     leftDoor.pivot.quaternion.setFromAxisAngle(leftDoor.axis, -currentLeftDoor * maxDihedralRad);
     rightDoor.pivot.quaternion.setFromAxisAngle(rightDoor.axis, currentRightDoor * maxDihedralRad);
 
-    // Smooth Spider retractable roof stowing cleanly flat beneath rear deck (zero slab sticking up!)
-    currentRoofOpen = THREE.MathUtils.damp(currentRoofOpen, targetRoofOpen, 3.4, safeDt);
-    roofPivot.visible = currentRoofOpen < 0.94;
-    roofPivot.rotation.x = -currentRoofOpen * 0.42;
-    roofPivot.position.set(
-      0,
-      0.86 - currentRoofOpen * 0.24,
-      -0.52 - currentRoofOpen * 0.56
-    );
-    roofPivot.scale.set(
-      1 - currentRoofOpen * 0.18,
-      1 - currentRoofOpen * 0.85,
-      1 - currentRoofOpen * 0.38
-    );
+    // Guaranteed full completion ~2.8-second 4-step retractable carbon-fiber Spider roof animation!
+    const roofSpeed = 1 / 2.8;
+    if (Math.abs(targetRoofOpen - currentRoofOpen) > 0.0005) {
+      const dir = Math.sign(targetRoofOpen - currentRoofOpen);
+      currentRoofOpen = clamp(currentRoofOpen + dir * roofSpeed * safeDt, 0, 1);
+      if (
+        (dir > 0 && currentRoofOpen >= targetRoofOpen) ||
+        (dir < 0 && currentRoofOpen <= targetRoofOpen) ||
+        Math.abs(targetRoofOpen - currentRoofOpen) <= 0.001
+      ) {
+        currentRoofOpen = targetRoofOpen;
+      }
+      applyRoofPose(currentRoofOpen);
+    }
 
     if (talkFlash > 0) {
       talkFlash = Math.max(0, talkFlash - safeDt * 1.45);
@@ -1845,16 +2090,17 @@ export function buildMcLarenMesh(options?: {
       baseGlowHex: activeGlowColor.getHex(),
     });
 
-    // 1. STEADY lights (NEVER flash/pulse with music!)
-    headlightMat.emissiveIntensity = out.headlightIntensity;
+    // 1. STEADY lights (clear tinted glass when OFF, crisp white LED + glass-origin volumetric beam when ON — NEVER flash/pulse!)
+    headlightMat.color.setHex(headlightsOn ? 0xffffff : 0x2a3342);
+    headlightMat.emissiveIntensity = headlightsOn ? 4.5 : 0.0;
+    drlBladeMat.color.setHex(headlightsOn ? 0xffffff : 0xbac4d4);
+    drlBladeMat.emissiveIntensity = headlightsOn ? 3.8 : 0.0;
+    smokedCoverMat.color.setHex(headlightsOn ? 0xffffff : 0xe8f4ff);
+    smokedCoverMat.opacity = headlightsOn ? 0.19 : 0.28;
     taillightMat.emissiveIntensity = out.taillightIntensity;
     interiorDomeLight.intensity = out.interiorIntensity;
-    headlightSpots.forEach((s) => {
-      s.intensity = out.spotIntensity;
-    });
-    headlightPools.forEach((p) => {
-      (p.material as THREE.MeshBasicMaterial).opacity = headlightsOn ? 0.24 : 0;
-    });
+    floorLandingPoolMat.opacity = headlightsOn ? 0.58 : 0;
+    beamRigs.forEach((rig) => rig.setIntensity(headlightsOn));
 
     // 2. Underglow ONLY ("Show Lights") gently breathes with music across turquoise/purple/teal/blue
     const pulse = reactiveMode ? safeBeat : 0;
@@ -1893,7 +2139,8 @@ export function buildMcLarenMesh(options?: {
     clusterTex.dispose();
     wBadgeTex.dispose();
     floorGlowTex.dispose();
-    headlightPoolTex.dispose();
+    innerGlowTex.dispose();
+    floorLandingTex.dispose();
     badge720Tex.dispose();
     group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
@@ -1919,6 +2166,7 @@ export function buildMcLarenMesh(options?: {
     setLeftDoorOpen,
     setRightDoorOpen,
     setRoofOpen,
+    isRoofAnimating,
     setHeadlightsOn,
     setUnderglowOn,
     setUnderglowBrightness,

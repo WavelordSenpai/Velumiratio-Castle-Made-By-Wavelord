@@ -59,10 +59,16 @@ import {
   type CigarInfo,
   type LoungeModalPayload,
 } from '../data/loungeCatalog';
-import { addDebugLog, setThreeStatus } from '../utils/errorLogger';
+import { addDebugLog, setThreePerfStatus, setThreeStatus } from '../utils/errorLogger';
 import type { CastleTheme } from '../utils/themeManager';
 import { buildGiftTreeMesh, type GiftTreeAssembly } from '../three/buildGiftTreeMesh';
 import type { GiftTreeConfig, GiftWrapping, SeasonalEventConfig } from '../seasonal/seasonalTypes';
+import { ArtworkLightbox } from './ArtworkLightbox';
+import {
+  VIRESH_ARTWORKS,
+  advanceBirthdayArtworkCycle,
+  type VireshArtwork,
+} from '../data/vireshArtworks';
 
 const BellsOfVelumiratioModal = lazy(() =>
   import('./BellsOfVelumiratioModal').then((m) => ({ default: m.BellsOfVelumiratioModal }))
@@ -607,6 +613,17 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const [memorialOpen, setMemorialOpen] = useState(false);
   const [memorialImgLoaded, setMemorialImgLoaded] = useState(false);
   const [memorialImgFailed, setMemorialImgFailed] = useState(false);
+  const [birthdayArtModal, setBirthdayArtModal] = useState<{
+    artwork: VireshArtwork;
+    unwrap: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!isAdmin) {
+      setMemorialOpen(false);
+      setBirthdayArtModal(null);
+    }
+  }, [isAdmin]);
 
   const hoveredBookIdRef = useRef<string | null>(null);
   const pullingBookIdRef = useRef<string | null>(null);
@@ -2708,11 +2725,20 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       seasonalTreeAsmsRef.current.forEach((asm) => {
         const idx = clickables.indexOf(asm.hitMesh);
         if (idx >= 0) clickables.splice(idx, 1);
+        asm.artHitMeshes.forEach((mesh) => {
+          const aIdx = clickables.indexOf(mesh);
+          if (aIdx >= 0) clickables.splice(aIdx, 1);
+        });
+        if (asm.birthdayPresentHitMesh) {
+          const pIdx = clickables.indexOf(asm.birthdayPresentHitMesh);
+          if (pIdx >= 0) clickables.splice(pIdx, 1);
+        }
         seasonalGroup.remove(asm.group);
         asm.dispose();
       });
       seasonalTreeAsmsRef.current = [];
 
+      const adminUnlocked = Boolean(isAdminRef.current);
       const items = visibleSeasonalTreesRef.current.slice(0, 2);
       items.forEach((item) => {
         const asm = buildGiftTreeMesh(item.tree, {
@@ -2721,6 +2747,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           unlocked: item.unlocked,
           scale: items.length > 1 ? 0.58 : 0.66,
           compact: true,
+          isAdmin: adminUnlocked,
+          artworks: adminUnlocked ? VIRESH_ARTWORKS : [],
         });
         // Christmas = Back-left corner by window; Birthday = Back-right corner (>9m apart, never overlapping or in middle)
         if (item.event.type === 'christmas') {
@@ -2731,6 +2759,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         asm.hitMesh.userData = { action: 'seasonal-tree', eventId: item.event.id };
         seasonalGroup.add(asm.group);
         clickables.push(asm.hitMesh);
+        if (adminUnlocked) {
+          asm.artHitMeshes.forEach((mesh) => clickables.push(mesh));
+          if (asm.birthdayPresentHitMesh) {
+            clickables.push(asm.birthdayPresentHitMesh);
+          }
+        }
         seasonalTreeAsmsRef.current.push(asm);
       });
     };
@@ -2923,12 +2957,22 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
       raycaster.setFromCamera(pointer, camera);
       const rawHits = raycaster.intersectObjects(clickables, false);
-      const hits = rawHits.filter(
-        (h) => h.object.userData?.action !== 'memorial-photo' || isAdminRef.current
-      );
+      const hits = rawHits.filter((h) => {
+        const act = h.object.userData?.action;
+        if (act === 'memorial-photo' || act === 'birthday-art' || act === 'birthday-present') {
+          return isAdminRef.current;
+        }
+        return true;
+      });
       if (hits.length > 0) {
-        // Prioritize explicit gold W handle, lounge items, and car interactive parts
+        // Prioritize explicit gold W handle, lounge items, birthday artwork ornaments/present, and car interactive parts
         const drawerHit = hits.find((h) => h.object.userData?.action === 'secret-drawer');
+        const birthdayArtHit = isAdminRef.current
+          ? hits.find((h) => h.object.userData?.action === 'birthday-art')
+          : undefined;
+        const birthdayPresentHit = isAdminRef.current
+          ? hits.find((h) => h.object.userData?.action === 'birthday-present')
+          : undefined;
         const humidorCurrentlyOpen = cigarLoungeAsm.isHumidorOpen();
         const loungeItemHit = hits.find((h) => {
           const act = h.object.userData?.action;
@@ -2947,6 +2991,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         const carOpenHit = hits.find((h) => h.object.userData?.action === 'car-open');
         const data = (
           drawerHit ??
+          birthdayArtHit ??
+          birthdayPresentHit ??
           bellsHit ??
           loungeItemHit ??
           loungeHumidorHit ??
@@ -3077,6 +3123,18 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
           callbacksRef.current.onOpenGiftTree?.(data.eventId);
+        } else if (data.action === 'birthday-art' && isAdminRef.current) {
+          const found = VIRESH_ARTWORKS.find((a) => a.id === data.artId);
+          if (found) {
+            setSelectedTablePen(null);
+            setDeskPromptOpen(false);
+            setBirthdayArtModal({ artwork: found, unwrap: false });
+          }
+        } else if (data.action === 'birthday-present' && isAdminRef.current) {
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          const nextArt = advanceBirthdayArtworkCycle();
+          setBirthdayArtModal({ artwork: nextArt, unwrap: true });
         } else if (data.action === 'memorial-photo' && isAdminRef.current) {
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
@@ -3105,20 +3163,25 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     let drawnGothicTheme = themeRef.current === 'dark-gothic';
     let elapsedAtmos = 0;
 
+    let autoLowApplied = isSoftwareGl;
+    let wasModalPaused = false;
+    let fpsSampleFrames = 0;
+    let fpsSampleElapsed = 0;
+    let lowFpsStreakSec = 0;
+    let lastLoggedFpsTime = 0;
+    setThreePerfStatus(isSoftwareGl ? 'Low' : 'Auto', null);
+
     const onContextLost = (e: Event) => {
       e.preventDefault();
       contextIsLost = true;
       setContextLost(true);
-      addDebugLog('warn', 'VirtualDen3D', 'WebGL context lost — waiting to restore seamlessly');
+      setThreeStatus('Failed');
+      addDebugLog('error', 'VirtualDen3D', 'WebGL context lost — paused safely. Tap Reload to restore.');
     };
 
     const onContextRestored = () => {
-      contextIsLost = false;
-      setContextLost(false);
-      addDebugLog('info', 'VirtualDen3D', 'WebGL context restored cleanly');
-      if (!disposed) {
-        frameId = requestAnimationFrame(tick);
-      }
+      // Do NOT auto-restart loop — wait for user tap on Reload button
+      addDebugLog('info', 'VirtualDen3D', 'WebGL context restored by browser — waiting for user tap to reload');
     };
 
     renderer.domElement.addEventListener('pointerdown', onPointerDown);
@@ -3178,12 +3241,51 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
 
     const tick = () => {
       if (disposed || contextIsLost) return;
-      const dt = Math.min(clock.getDelta(), 0.1);
 
-      // While Library Reader / Gramophone modal is open, yield GPU budget cleanly so book flips run at 60fps
-      if (isModalOpenRef.current) {
-        frameId = window.setTimeout(tick, 140);
+      // While Car Cinema / Car Viewer / Library / Gramophone modal is open, fully pause 3D rendering
+      if (isModalOpenRef.current || document.hidden) {
+        wasModalPaused = true;
+        fpsSampleFrames = 0;
+        fpsSampleElapsed = 0;
+        lowFpsStreakSec = 0;
+        frameId = window.setTimeout(tick, 180);
         return;
+      }
+
+      const rawDt = clock.getDelta();
+      const dt = wasModalPaused ? 0.016 : Math.min(rawDt, 0.1);
+      wasModalPaused = false;
+
+      // FPS Guard: if active FPS stays < 28 for 3 continuous seconds, drop to Low quality in-place (zero restart!)
+      if (!isSoftwareGl && rawDt > 0 && rawDt < 0.5) {
+        fpsSampleFrames += 1;
+        fpsSampleElapsed += rawDt;
+        if (fpsSampleElapsed >= 0.5) {
+          const fps = Math.round(fpsSampleFrames / fpsSampleElapsed);
+          const nowMs = performance.now();
+          if (fps < 28) {
+            lowFpsStreakSec += fpsSampleElapsed;
+          } else {
+            lowFpsStreakSec = 0;
+          }
+          if (!autoLowApplied && lowFpsStreakSec >= 3.0) {
+            autoLowApplied = true;
+            renderer.setPixelRatio(1);
+            renderer.shadowMap.enabled = false;
+            chandelierLight.castShadow = false;
+            setThreePerfStatus('Auto Low', fps);
+            addDebugLog(
+              'warn',
+              'VirtualDen3D',
+              `FPS guard triggered (${fps} FPS for 3s) — auto-dropped to Low quality without restart`
+            );
+          } else if (nowMs - lastLoggedFpsTime > 1500) {
+            lastLoggedFpsTime = nowMs;
+            setThreePerfStatus(autoLowApplied ? 'Auto Low' : 'Auto', fps);
+          }
+          fpsSampleFrames = 0;
+          fpsSampleElapsed = 0;
+        }
       }
 
       elapsedAtmos += dt;
@@ -3587,13 +3689,13 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     };
   }, [lowPowerMode, pens.length, books.length, sceneEpoch]);
 
-  // Live-sync inline 3D Seasonal Tree(s) whenever visibility, style, gifts, or unlock changes
+  // Live-sync inline 3D Seasonal Tree(s) whenever visibility, style, gifts, unlock, or Admin state changes
   useEffect(() => {
     const grp = seasonalTreeGroupRef.current;
     if (grp && typeof grp.userData.rebuild === 'function') {
       grp.userData.rebuild();
     }
-  }, [visibleSeasonalTrees]);
+  }, [visibleSeasonalTrees, isAdmin]);
 
   const setWalk = (forward: number, strafe: number) => {
     desiredPresetRef.current = null;
@@ -3664,25 +3766,26 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         </div>
       </div>
 
-      {/* WebGL Context Loss Recovery Overlay */}
+      {/* WebGL Context Loss Recovery Overlay (no auto-restart loop) */}
       {contextLost && !webglFailed && (
-        <div className="absolute inset-0 z-30 bg-[#0A0908]/90 flex flex-col items-center justify-center p-6 text-center gap-3">
+        <div className="absolute inset-0 z-30 bg-[#0A0908]/92 flex flex-col items-center justify-center p-6 text-center gap-3">
           <p className="font-serif-display text-2xl text-[#EBD078]">
-            Restoring The Sanctum 3D...
+            If 3D crashes, tap Reload
           </p>
           <p className="text-xs text-[#C7BCAE] max-w-xs">
-            Your device paused graphics memory briefly. Tap below to reload immediately right where you are.
+            Graphics memory paused safely with no auto-restart loop. Tap below to restore the Sanctum right where you are.
           </p>
           <button
             type="button"
             onClick={() => {
               setContextLost(false);
+              setThreeStatus('Loaded');
               setSceneEpoch((n) => n + 1);
             }}
             className="min-h-[42px] px-4 py-2 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center gap-1.5"
           >
             <RefreshCw className="w-3.5 h-3.5" />
-            <span>Restore 3D Room</span>
+            <span>Reload 3D Room</span>
           </button>
         </div>
       )}
@@ -4168,6 +4271,13 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           </div>
         </div>
       )}
+
+      <ArtworkLightbox
+        artwork={birthdayArtModal?.artwork ?? null}
+        isAdmin={Boolean(isAdmin)}
+        unwrapReveal={Boolean(birthdayArtModal?.unwrap)}
+        onClose={() => setBirthdayArtModal(null)}
+      />
     </div>
   );
 };

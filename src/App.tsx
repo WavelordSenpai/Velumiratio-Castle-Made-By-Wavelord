@@ -1540,7 +1540,7 @@ export default function App() {
             </div>
           )}
 
-          {carSnap.isPlaying && !toothlessOpen && (
+          {isAdmin && carSnap.isPlaying && carSnap.currentTrack && !toothlessOpen && (
             <div className="bg-[#14110E]/95 border border-[#D4AF37]/45 rounded-2xl px-4 py-2 shadow-2xl flex items-center justify-between gap-3">
               <button
                 type="button"

@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { Download, Plus, Trash2, Upload, X } from 'lucide-react';
 import { AdminPinPad } from './AdminPinPad';
+import { ArtworkLightbox } from './ArtworkLightbox';
+import { VIRESH_ARTWORKS, type VireshArtwork } from '../data/vireshArtworks';
 
 interface SecretPhoto {
   id: number;
@@ -61,11 +63,19 @@ export const SecretDrawerModal: React.FC<SecretDrawerModalProps> = ({
   onUnlockAdmin,
   onClose,
 }) => {
-  const [tab, setTab] = useState<'photos' | 'letters' | 'notes'>('photos');
+  const [tab, setTab] = useState<'photos' | 'artwork' | 'letters' | 'notes'>('photos');
+  const [selectedArtwork, setSelectedArtwork] = useState<VireshArtwork | null>(null);
+  const [failedArtIds, setFailedArtIds] = useState<Record<string, boolean>>({});
   const [data, setData] = useState<SecretDrawerData>(getDefaultDrawerData);
   const [editingLetterId, setEditingLetterId] = useState<string | null>(null);
   const [draftTitle, setDraftTitle] = useState('');
   const [draftBody, setDraftBody] = useState('');
+
+  useEffect(() => {
+    if (!isAdmin || !open) {
+      setSelectedArtwork(null);
+    }
+  }, [isAdmin, open]);
 
   useEffect(() => {
     try {
@@ -182,6 +192,7 @@ export const SecretDrawerModal: React.FC<SecretDrawerModalProps> = ({
           {(
             [
               { id: 'photos', label: 'Photo Album' },
+              { id: 'artwork', label: 'My Artwork' },
               { id: 'letters', label: 'Letters' },
               { id: 'notes', label: 'Admin Notes' },
             ] as const
@@ -254,6 +265,53 @@ export const SecretDrawerModal: React.FC<SecretDrawerModalProps> = ({
                   </div>
                 </div>
               ))}
+            </div>
+          )}
+
+          {tab === 'artwork' && (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs text-[#EBD078] font-medium">
+                  My Artwork — Original drawings shown uncropped in full aspect ratio
+                </p>
+                <span className="text-[11px] text-[#9E9484]">
+                  {VIRESH_ARTWORKS.length} drawings
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {VIRESH_ARTWORKS.map((art) => (
+                  <button
+                    key={art.id}
+                    type="button"
+                    onClick={() => setSelectedArtwork(art)}
+                    className="group text-left bg-[#181412] border border-[#D4AF37]/30 hover:border-[#D4AF37] rounded-xl overflow-hidden flex flex-col transition"
+                  >
+                    <div className="aspect-[4/3] bg-[#F5EFE4] flex items-center justify-center p-2">
+                      {failedArtIds[art.id] ? (
+                        <span className="text-xs text-[#6B5C49] text-center">
+                          Artwork coming soon
+                        </span>
+                      ) : (
+                        <img
+                          src={art.src}
+                          alt={art.title}
+                          onError={() =>
+                            setFailedArtIds((prev) => ({ ...prev, [art.id]: true }))
+                          }
+                          className="max-w-full max-h-full w-auto h-auto object-contain"
+                        />
+                      )}
+                    </div>
+                    <div className="px-3 py-2.5 bg-[#120F0C] border-t border-white/10">
+                      <p className="text-xs font-semibold text-[#F5EFE4] truncate">
+                        {art.title}
+                      </p>
+                      <p className="text-[11px] text-[#EBD078]">{art.caption}</p>
+                    </div>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
@@ -363,6 +421,12 @@ export const SecretDrawerModal: React.FC<SecretDrawerModalProps> = ({
           )}
         </div>
       </div>
+
+      <ArtworkLightbox
+        artwork={selectedArtwork}
+        isAdmin={isAdmin}
+        onClose={() => setSelectedArtwork(null)}
+      />
     </div>
   );
 };

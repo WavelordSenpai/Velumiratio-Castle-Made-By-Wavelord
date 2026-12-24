@@ -1,73 +1,43 @@
 // Shared Universal Car Music + Lights Engine
 // ONE single audio/playlist/lights controller shared by EVERY car:
-// Miata MX-5 (Red + Purple), McLaren 720S, Toothless (later), and all future cars.
+// Miata MX-5 (Red + Purple), McLaren 720S, and all future cars.
+//
+// Strictly ZERO classical music and ZERO default/stock synth tracks.
+// Uses ONLY the user's uploaded MP3 files with their ORIGINAL filenames intact
+// (never renamed on disk, never renamed to song-1.mp3).
+// If an MP3 contains ID3 tags (TIT2/TPE1 or ID3v1), those are preferred for display;
+// otherwise the display title is derived from the cleaned original filename.
 
 export type CarId = 'miata' | 'mclaren';
 
 export interface CarMusicTrack {
   id: string;
-  title: string;
-  artist: string;
-  kind: 'mp3' | 'synth';
-  src?: string;
-  bpm?: number;
-  freqs?: number[];
+  filename: string; // Original filename on disk (never renamed)
+  title: string; // ID3 title if present, else cleaned filename
+  artist: string; // ID3 artist if present, else original filename label
+  kind: 'mp3';
+  src: string;
 }
 
-export const UNIVERSAL_CAR_PLAYLIST: CarMusicTrack[] = [
-  {
-    id: 'hislerim',
-    title: 'Serhat Durmuş — Hislerim (ft. Zerrin)',
-    artist: 'Featured Track',
-    kind: 'mp3',
-    src: '/assets/aistudio/Serhat_Durmus_-_Hislerim__ft._Zerrin__262034ec.mp3',
-  },
-  {
-    id: 'clair-de-lune',
-    title: 'Clair de Lune (Studio Version)',
-    artist: 'Claude Debussy',
-    kind: 'mp3',
-    src: '/assets/aistudio/Clair_de_Lune__Studio_Version__2cb57098.mp3',
-  },
-  {
-    id: 'caprice-24',
-    title: 'Caprice No. 24',
-    artist: 'Niccolò Paganini',
-    kind: 'mp3',
-    src: '/assets/aistudio/Niccol__Paganini_-_Caprice_No._24_002b06ef.mp3',
-  },
-  {
-    id: 'swan-lake',
-    title: 'Swan Lake (Swan Theme)',
-    artist: 'Pyotr Ilyich Tchaikovsky',
-    kind: 'mp3',
-    src: '/assets/aistudio/Tchaikovsky_-_Swan_Lake__Swan_Theme__7672cd66.mp3',
-  },
-  {
-    id: 'night-drive',
-    title: 'Midnight Cruise',
-    artist: 'Velumiratio Studio',
-    kind: 'synth',
-    bpm: 92,
-    freqs: [110, 130.8, 164.8, 146.8],
-  },
-  {
-    id: 'trini-bass',
-    title: 'Port of Spain Drift',
-    artist: 'Velumiratio Studio',
-    kind: 'synth',
-    bpm: 108,
-    freqs: [98, 123.5, 146.8, 130.8],
-  },
-  {
-    id: 'baccara-noir',
-    title: 'Black Baccara Noir',
-    artist: 'Velumiratio Studio',
-    kind: 'synth',
-    bpm: 78,
-    freqs: [82.4, 110, 123.5, 98],
-  },
+// User's 8 uploaded MP3s — original filenames preserved verbatim on disk and in URLs.
+// Strictly excludes any classical or stock MP3s.
+const USER_UPLOADED_MP3_FILES: readonly string[] = [
+  'Axwell___Ingrosso_More_Than_You_Know_Lyrics_49cd2702.mp3',
+  'DEVILISH_TRIO_As_Light_Fades_Skeler_Remix_08bc0bbf.mp3',
+  'Drake_My_Love_Remix_feat.Majid_Jordan_ae73f2c1.mp3',
+  'Feed_the_wolf_2de08865.mp3',
+  'Flying_nimbus_f45c40e8.mp3',
+  'LXST_CXNTURY_ODIUM_ft.Kingpin_Skinny_Pimp_20c1c424.mp3',
+  'Mr.Kitty_After_Dark_6e03a6ea.mp3',
+  'Phonique_Feel_What_You_Want_Korolova_Remix_Official_Music_Video_67a81933.mp3',
 ];
+
+// Intentionally empty static export — user MP3s are loaded strictly from USER_UPLOADED_MP3_FILES
+// (plus optional /assets/music/manifest.json) with zero classical or stock fallback.
+export const UNIVERSAL_CAR_PLAYLIST: CarMusicTrack[] = [];
+
+const CAR_MUSIC_STORAGE_KEY = 'velumiratio_car_music_last_v1';
+const ID3_RANGE_BYTES = 65536;
 
 export interface UniversalCarMechState {
   paintId: string;
@@ -82,8 +52,11 @@ export interface UniversalCarMechState {
 
 export interface UniversalCarSnapshot {
   activeCarId: CarId;
-  currentTrackId: string;
-  currentTrack: CarMusicTrack;
+  tracks: CarMusicTrack[];
+  currentTrackId: string | null;
+  currentTrack: CarMusicTrack | null;
+  isScanning: boolean;
+  hasScanned: boolean;
   isPlaying: boolean;
   volume: number;
   musicReactive: boolean;
@@ -119,11 +92,253 @@ const DEFAULT_CAR_STATES: Record<CarId, UniversalCarMechState> = {
   },
 };
 
+function loadSavedCarMusicPrefs(): { lastTrackId: string | null; volume: number } {
+  try {
+    if (typeof window === 'undefined') return { lastTrackId: null, volume: 0.8 };
+    const raw = window.localStorage.getItem(CAR_MUSIC_STORAGE_KEY);
+    if (!raw) return { lastTrackId: null, volume: 0.8 };
+    const parsed = JSON.parse(raw) as { lastTrackId?: unknown; volume?: unknown };
+    return {
+      lastTrackId: typeof parsed.lastTrackId === 'string' ? parsed.lastTrackId : null,
+      volume:
+        typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)
+          ? Math.max(0, Math.min(1, parsed.volume))
+          : 0.8,
+    };
+  } catch {
+    return { lastTrackId: null, volume: 0.8 };
+  }
+}
+
+function saveCarMusicPrefs(lastTrackId: string | null, volume: number) {
+  try {
+    if (typeof window === 'undefined') return;
+    window.localStorage.setItem(
+      CAR_MUSIC_STORAGE_KEY,
+      JSON.stringify({ lastTrackId, volume: Math.max(0, Math.min(1, volume)) })
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
+function isValidAudioResponse(res: Response): boolean {
+  if (!res.ok) return false;
+  const ct = (res.headers.get('content-type') || '').toLowerCase();
+  if (ct.includes('text/html') || ct.includes('application/json') || ct.includes('text/plain')) {
+    return false;
+  }
+  return true;
+}
+
+function extractFilename(fileOrUrl: string): string {
+  const clean = fileOrUrl.split('?')[0].split('/').pop() || fileOrUrl;
+  try {
+    return decodeURIComponent(clean);
+  } catch {
+    return clean;
+  }
+}
+
+/**
+ * Formats a display title from an original MP3 filename without renaming the file on disk.
+ * Strips .mp3 extension, strips trailing 8-hex upload suffix for display only,
+ * replaces `_` and `-` with spaces while preserving `artist - title` structure if present.
+ */
+export function cleanTrackTitleFromFilename(fileOrUrl: string): string {
+  const filename = extractFilename(fileOrUrl);
+  let base = filename.replace(/\.mp3$/i, '');
+  // Strip AI Studio's appended _<8-hex> suffix in the display title only
+  base = base.replace(/_[0-9a-f]{8}$/i, '');
+  // Preserve "artist - title" separator if present
+  const sentinel = ' \u0000 ';
+  base = base.replace(/\s+-\s+/g, sentinel);
+  base = base.replace(/[_-]+/g, ' ');
+  base = base.replace(/\s+/g, ' ').trim();
+  base = base.replace(new RegExp(`\\s*\\u0000\\s*`, 'g'), ' - ').trim();
+  return base || filename;
+}
+
+function decodeId3Text(bytes: Uint8Array, encoding: number): string {
+  if (bytes.length === 0) return '';
+  try {
+    if (encoding === 0) {
+      // ISO-8859-1 / Latin-1
+      return new TextDecoder('iso-8859-1').decode(bytes).replace(/\0+$/g, '').trim();
+    }
+    if (encoding === 1) {
+      // UTF-16 with BOM
+      if (bytes.length >= 2 && bytes[0] === 0xff && bytes[1] === 0xfe) {
+        return new TextDecoder('utf-16le').decode(bytes.subarray(2)).replace(/\0+$/g, '').trim();
+      }
+      if (bytes.length >= 2 && bytes[0] === 0xfe && bytes[1] === 0xff) {
+        return new TextDecoder('utf-16be').decode(bytes.subarray(2)).replace(/\0+$/g, '').trim();
+      }
+      return new TextDecoder('utf-16le').decode(bytes).replace(/\0+$/g, '').trim();
+    }
+    if (encoding === 2) {
+      // UTF-16BE without BOM
+      return new TextDecoder('utf-16be').decode(bytes).replace(/\0+$/g, '').trim();
+    }
+    if (encoding === 3) {
+      // UTF-8
+      return new TextDecoder('utf-8').decode(bytes).replace(/\0+$/g, '').trim();
+    }
+  } catch {
+    // Fallback below
+  }
+  let out = '';
+  for (let i = 0; i < bytes.length; i++) {
+    const ch = bytes[i];
+    if (ch === 0) break;
+    out += String.fromCharCode(ch);
+  }
+  return out.trim();
+}
+
+function parseId3v2Frames(buf: Uint8Array): { title: string; artist: string } {
+  let title = '';
+  let artist = '';
+  if (buf.length < 10) return { title, artist };
+  // "ID3" magic
+  if (buf[0] !== 0x49 || buf[1] !== 0x44 || buf[2] !== 0x33) {
+    return { title, artist };
+  }
+  const majorVer = buf[3];
+  if (majorVer !== 3 && majorVer !== 4) {
+    return { title, artist };
+  }
+  const flags = buf[5];
+  const tagSize =
+    ((buf[6] & 0x7f) << 21) |
+    ((buf[7] & 0x7f) << 14) |
+    ((buf[8] & 0x7f) << 7) |
+    (buf[9] & 0x7f);
+
+  let offset = 10;
+  // Skip extended header if present
+  if ((flags & 0x40) !== 0 && offset + 4 <= buf.length) {
+    const extSize =
+      majorVer === 4
+        ? ((buf[offset] & 0x7f) << 21) |
+          ((buf[offset + 1] & 0x7f) << 14) |
+          ((buf[offset + 2] & 0x7f) << 7) |
+          (buf[offset + 3] & 0x7f)
+        : (buf[offset] << 24) |
+          (buf[offset + 1] << 16) |
+          (buf[offset + 2] << 8) |
+          buf[offset + 3];
+    offset += majorVer === 4 ? extSize : extSize + 4;
+  }
+
+  const limit = Math.min(buf.length, 10 + tagSize);
+  while (offset + 10 <= limit) {
+    const b0 = buf[offset];
+    if (b0 === 0) break; // Padding
+    const frameId = String.fromCharCode(
+      buf[offset],
+      buf[offset + 1],
+      buf[offset + 2],
+      buf[offset + 3]
+    );
+    if (!/^[A-Z0-9]{4}$/.test(frameId)) break;
+
+    const frameSize =
+      majorVer === 4
+        ? ((buf[offset + 4] & 0x7f) << 21) |
+          ((buf[offset + 5] & 0x7f) << 14) |
+          ((buf[offset + 6] & 0x7f) << 7) |
+          (buf[offset + 7] & 0x7f)
+        : ((buf[offset + 4] << 24) >>> 0) +
+          (buf[offset + 5] << 16) +
+          (buf[offset + 6] << 8) +
+          buf[offset + 7];
+
+    if (frameSize <= 0) break;
+    const dataStart = offset + 10;
+    const dataEnd = dataStart + frameSize;
+    if (dataEnd > buf.length) break;
+
+    if (frameId === 'TIT2' && !title) {
+      title = decodeId3Text(buf.subarray(dataStart + 1, dataEnd), buf[dataStart]);
+    } else if (frameId === 'TPE1' && !artist) {
+      artist = decodeId3Text(buf.subarray(dataStart + 1, dataEnd), buf[dataStart]);
+    }
+
+    if (title && artist) break;
+    offset = dataEnd;
+  }
+
+  return { title, artist };
+}
+
+function parseId3v1Tail(buf: Uint8Array): { title: string; artist: string } {
+  if (buf.length < 128) return { title: '', artist: '' };
+  const tail = buf.subarray(buf.length - 128);
+  // "TAG"
+  if (tail[0] !== 0x54 || tail[1] !== 0x41 || tail[2] !== 0x47) {
+    return { title: '', artist: '' };
+  }
+  const title = decodeId3Text(tail.subarray(3, 33), 0);
+  const artist = decodeId3Text(tail.subarray(33, 63), 0);
+  return { title, artist };
+}
+
+/**
+ * Reads ID3v2 (TIT2/TPE1) metadata via a lightweight byte-range request (64KB),
+ * falling back to ID3v1 tail if needed. Never modifies files on disk.
+ */
+async function readId3Meta(url: string): Promise<{ title: string; artist: string } | null> {
+  try {
+    const res = await fetch(url, {
+      headers: { Range: `bytes=0-${ID3_RANGE_BYTES - 1}` },
+    });
+    if (!isValidAudioResponse(res)) return null;
+    const ab = await res.arrayBuffer();
+    const head = new Uint8Array(ab);
+    const v2 = parseId3v2Frames(head);
+    if (v2.title || v2.artist) {
+      return v2;
+    }
+    // Check ID3v1 tail if server supports suffix byte ranges
+    try {
+      const tailRes = await fetch(url, {
+        headers: { Range: 'bytes=-128' },
+      });
+      if (isValidAudioResponse(tailRes)) {
+        const tailBuf = new Uint8Array(await tailRes.arrayBuffer());
+        const v1 = parseId3v1Tail(tailBuf);
+        if (v1.title || v1.artist) return v1;
+      }
+    } catch {
+      // Optional fallback
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function isExcludedClassicalTrack(fileOrUrl: string): boolean {
+  const lower = fileOrUrl.toLowerCase();
+  return (
+    lower.includes('clair_de_lune') ||
+    lower.includes('paganini') ||
+    lower.includes('caprice') ||
+    lower.includes('swan_lake') ||
+    lower.includes('tchaikovsky') ||
+    lower.includes('hislerim')
+  );
+}
+
 type Listener = (snapshot: UniversalCarSnapshot) => void;
 
 class UniversalCarAudioEngine {
   private activeCarId: CarId = 'miata';
-  private currentTrackId: string = UNIVERSAL_CAR_PLAYLIST[0].id;
+  private tracks: CarMusicTrack[] = [];
+  private currentTrackId: string | null = null;
+  private isScanning = false;
+  private hasScanned = false;
   private isPlaying = false;
   private volume = 0.8;
   private musicReactive = true;
@@ -139,20 +354,29 @@ class UniversalCarAudioEngine {
   private analyser: AnalyserNode | null = null;
   private mediaSrcConnected = false;
   private freqData: Uint8Array<ArrayBuffer> | null = null;
-  private synthTimer: number | null = null;
-  private synthStep = 0;
-  private synthBeatPulse = 0;
   private currentMp3Src = '';
+  private scanPromise: Promise<CarMusicTrack[]> | null = null;
 
-  private getTrackById(id: string): CarMusicTrack {
-    return UNIVERSAL_CAR_PLAYLIST.find((t) => t.id === id) ?? UNIVERSAL_CAR_PLAYLIST[0];
+  constructor() {
+    const saved = loadSavedCarMusicPrefs();
+    this.currentTrackId = saved.lastTrackId;
+    this.volume = saved.volume;
+  }
+
+  private getTrackById(id: string | null): CarMusicTrack | null {
+    if (!id || this.tracks.length === 0) return null;
+    return this.tracks.find((t) => t.id === id) ?? null;
   }
 
   public getSnapshot(): UniversalCarSnapshot {
+    const resolvedTrack = this.getTrackById(this.currentTrackId) ?? this.tracks[0] ?? null;
     return {
       activeCarId: this.activeCarId,
-      currentTrackId: this.currentTrackId,
-      currentTrack: this.getTrackById(this.currentTrackId),
+      tracks: [...this.tracks],
+      currentTrackId: resolvedTrack?.id ?? null,
+      currentTrack: resolvedTrack,
+      isScanning: this.isScanning,
+      hasScanned: this.hasScanned,
       isPlaying: this.isPlaying,
       volume: this.volume,
       musicReactive: this.musicReactive,
@@ -175,6 +399,174 @@ class UniversalCarAudioEngine {
   private emit() {
     const snap = this.getSnapshot();
     this.listeners.forEach((fn) => fn(snap));
+  }
+
+  /**
+   * Loads ONLY the user's uploaded MP3s with original filenames intact
+   * (plus any extra user MP3 entries in optional /assets/music/manifest.json).
+   * Strictly alphabetical by original filename; prefers ID3 title/artist when present.
+   * Never loads classical or stock/synth music.
+   */
+  public async scanUserMp3s(force = false): Promise<CarMusicTrack[]> {
+    if (this.hasScanned && !force) return this.tracks;
+    if (this.scanPromise && !force) return this.scanPromise;
+
+    this.isScanning = true;
+    this.audioError = null;
+    this.emit();
+
+    const run = async (): Promise<CarMusicTrack[]> => {
+      const candidateMap = new Map<string, CarMusicTrack>();
+
+      // 1. The 8 user-uploaded MP3s in /assets/aistudio/ (original filenames preserved)
+      const verifiedUploaded = await Promise.all(
+        USER_UPLOADED_MP3_FILES.map(async (filename) => {
+          const src = `/assets/aistudio/${filename}`;
+          try {
+            const headRes = await fetch(src, { method: 'HEAD', cache: 'no-store' });
+            if (!isValidAudioResponse(headRes)) return null;
+            return {
+              id: filename,
+              filename,
+              title: cleanTrackTitleFromFilename(filename),
+              artist: filename.replace(/\.mp3$/i, ''),
+              kind: 'mp3' as const,
+              src,
+            };
+          } catch {
+            return null;
+          }
+        })
+      );
+
+      for (const track of verifiedUploaded) {
+        if (track && !isExcludedClassicalTrack(track.src)) {
+          candidateMap.set(track.src, track);
+        }
+      }
+
+      // 2. Optional manifest.json in /assets/music/ for any future user MP3s (original filenames kept)
+      try {
+        const res = await fetch('/assets/music/manifest.json', { cache: 'no-store' });
+        const ct = (res.headers.get('content-type') || '').toLowerCase();
+        if (res.ok && !ct.includes('text/html')) {
+          const data: unknown = await res.json();
+          const rawList = Array.isArray(data)
+            ? data
+            : data && typeof data === 'object' && Array.isArray((data as { files?: unknown }).files)
+              ? (data as { files: unknown[] }).files
+              : data && typeof data === 'object' && Array.isArray((data as { tracks?: unknown }).tracks)
+                ? (data as { tracks: unknown[] }).tracks
+                : [];
+
+          rawList.forEach((item) => {
+            if (typeof item === 'string' && /\.mp3(\?|$)/i.test(item)) {
+              const src =
+                item.startsWith('/') || item.startsWith('http')
+                  ? item
+                  : `/assets/music/${item.replace(/^\.?\//, '')}`;
+              if (isExcludedClassicalTrack(src)) return;
+              const filename = extractFilename(src);
+              candidateMap.set(src, {
+                id: filename,
+                filename,
+                title: cleanTrackTitleFromFilename(filename),
+                artist: filename.replace(/\.mp3$/i, ''),
+                kind: 'mp3',
+                src,
+              });
+            } else if (item && typeof item === 'object') {
+              const rec = item as {
+                id?: unknown;
+                title?: unknown;
+                artist?: unknown;
+                src?: unknown;
+                file?: unknown;
+              };
+              const rawPath =
+                typeof rec.src === 'string' ? rec.src : typeof rec.file === 'string' ? rec.file : '';
+              if (!rawPath || isExcludedClassicalTrack(rawPath)) return;
+              const src =
+                rawPath.startsWith('/') || rawPath.startsWith('http')
+                  ? rawPath
+                  : `/assets/music/${rawPath.replace(/^\.?\//, '')}`;
+              const filename = extractFilename(src);
+              candidateMap.set(src, {
+                id: typeof rec.id === 'string' ? rec.id : filename,
+                filename,
+                title:
+                  typeof rec.title === 'string' && rec.title.trim()
+                    ? rec.title.trim()
+                    : cleanTrackTitleFromFilename(filename),
+                artist:
+                  typeof rec.artist === 'string' && rec.artist.trim()
+                    ? rec.artist.trim()
+                    : filename.replace(/\.mp3$/i, ''),
+                kind: 'mp3',
+                src,
+              });
+            }
+          });
+        }
+      } catch {
+        // Optional manifest
+      }
+
+      // Sort strictly alphabetically by original filename
+      const discovered = Array.from(candidateMap.values()).sort((a, b) =>
+        a.filename.localeCompare(b.filename, undefined, { sensitivity: 'base' })
+      );
+
+      this.tracks = discovered;
+      this.hasScanned = true;
+      this.isScanning = false;
+
+      if (discovered.length === 0) {
+        this.currentTrackId = null;
+        this.stopInternal(false);
+      } else {
+        const saved = loadSavedCarMusicPrefs();
+        const exists = discovered.some((t) => t.id === (this.currentTrackId ?? saved.lastTrackId));
+        if (!exists) {
+          this.currentTrackId = discovered[0].id;
+        } else if (!this.currentTrackId) {
+          this.currentTrackId = saved.lastTrackId;
+        }
+        saveCarMusicPrefs(this.currentTrackId, this.volume);
+      }
+
+      this.emit();
+      this.scanPromise = null;
+
+      // Enrich display titles/artists asynchronously from ID3 tags when present
+      if (discovered.length > 0) {
+        void Promise.all(
+          discovered.map(async (track) => {
+            const meta = await readId3Meta(track.src);
+            if (!meta) return false;
+            let changed = false;
+            if (meta.title && meta.title !== track.title) {
+              track.title = meta.title;
+              changed = true;
+            }
+            if (meta.artist && meta.artist !== track.artist) {
+              track.artist = meta.artist;
+              changed = true;
+            }
+            return changed;
+          })
+        ).then((results) => {
+          if (results.some(Boolean)) {
+            this.emit();
+          }
+        });
+      }
+
+      return discovered;
+    };
+
+    this.scanPromise = run();
+    return this.scanPromise;
   }
 
   private ensureAudioContext(): AudioContext | null {
@@ -209,12 +601,13 @@ class UniversalCarAudioEngine {
     if (!this.audioEl) {
       const el = new Audio();
       el.preload = 'metadata';
+      el.setAttribute('playsinline', 'true');
       el.volume = this.volume;
       el.addEventListener('ended', () => {
         this.nextTrack();
       });
       el.addEventListener('error', () => {
-        this.audioError = 'Could not load car audio track in this browser.';
+        this.audioError = 'MP3 file missing or unreadable.';
         this.isPlaying = false;
         this.emit();
       });
@@ -235,59 +628,13 @@ class UniversalCarAudioEngine {
     return this.audioEl;
   }
 
-  private stopSynthTimer() {
-    if (this.synthTimer !== null) {
-      window.clearInterval(this.synthTimer);
-      this.synthTimer = null;
+  private stopInternal(emitNow = true) {
+    if (this.audioEl) {
+      this.audioEl.pause();
+      this.audioEl.currentTime = 0;
     }
-  }
-
-  private startSynth(track: CarMusicTrack) {
-    this.stopSynthTimer();
-    const ctx = this.ensureAudioContext();
-    if (!ctx || !this.analyser) return;
-    const freqs = track.freqs ?? [110, 130.8, 164.8, 146.8];
-    const bpm = track.bpm ?? 92;
-
-    const playNote = () => {
-      if (!this.audioCtx || !this.analyser) return;
-      const c = this.audioCtx;
-      const now = c.currentTime;
-      const f = freqs[this.synthStep % freqs.length];
-      this.synthStep += 1;
-      this.synthBeatPulse = 1.0;
-
-      const osc = c.createOscillator();
-      const sub = c.createOscillator();
-      const filter = c.createBiquadFilter();
-      const gain = c.createGain();
-
-      osc.type = 'sawtooth';
-      osc.frequency.setValueAtTime(f, now);
-      sub.type = 'sine';
-      sub.frequency.setValueAtTime(f * 0.5, now);
-
-      filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(420, now);
-
-      gain.gain.setValueAtTime(0.001, now);
-      gain.gain.exponentialRampToValueAtTime(0.11 * Math.max(0.08, this.volume), now + 0.04);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.55);
-
-      osc.connect(filter);
-      sub.connect(filter);
-      filter.connect(gain);
-      gain.connect(this.analyser);
-
-      osc.start(now);
-      sub.start(now);
-      osc.stop(now + 0.6);
-      sub.stop(now + 0.6);
-    };
-
-    playNote();
-    const intervalMs = Math.round((60 / bpm) * 1000);
-    this.synthTimer = window.setInterval(playNote, intervalMs);
+    this.isPlaying = false;
+    if (emitNow) this.emit();
   }
 
   /**
@@ -301,113 +648,109 @@ class UniversalCarAudioEngine {
 
   public playTrack(trackId: string, carId?: CarId) {
     if (carId) this.activeCarId = carId;
+    if (this.tracks.length === 0) {
+      this.isPlaying = false;
+      this.audioError = 'No songs yet';
+      this.emit();
+      return;
+    }
     const track = this.getTrackById(trackId);
+    if (!track) return;
+
     const sameTrack = track.id === this.currentTrackId;
     this.currentTrackId = track.id;
+    saveCarMusicPrefs(this.currentTrackId, this.volume);
     this.audioError = null;
-    this.stopSynthTimer();
 
-    if (track.kind === 'mp3' && track.src) {
-      const el = this.ensureAudioElement();
-      if (!el) return;
-      this.ensureAudioContext();
-      el.volume = this.volume;
-      if (this.currentMp3Src !== track.src) {
-        el.src = track.src;
-        this.currentMp3Src = track.src;
-      } else if (!sameTrack) {
-        el.currentTime = 0;
-      }
-      const p = el.play();
-      this.isPlaying = true;
-      this.emit();
-      if (p && typeof p.then === 'function') {
-        p.catch(() => {
-          this.isPlaying = false;
-          this.audioError = 'Tap Play again to allow audio playback in your browser.';
-          this.emit();
-        });
-      }
-    } else {
-      if (this.audioEl) {
-        this.audioEl.pause();
-      }
-      this.synthStep = 0;
-      this.startSynth(track);
-      this.isPlaying = true;
-      this.emit();
+    const el = this.ensureAudioElement();
+    if (!el) return;
+    this.ensureAudioContext();
+    el.volume = this.volume;
+    if (this.currentMp3Src !== track.src) {
+      el.src = track.src;
+      this.currentMp3Src = track.src;
+    } else if (!sameTrack) {
+      el.currentTime = 0;
+    }
+    const p = el.play();
+    this.isPlaying = true;
+    this.emit();
+    if (p && typeof p.then === 'function') {
+      p.catch(() => {
+        this.isPlaying = false;
+        this.audioError = 'Tap Play again to allow MP3 playback on this device.';
+        this.emit();
+      });
     }
   }
 
   public togglePlayPause(carId?: CarId) {
     if (carId) this.activeCarId = carId;
-    const track = this.getTrackById(this.currentTrackId);
-
     if (this.isPlaying) {
       this.pause();
       return;
     }
-
-    // Resume exact same song from where it left off!
+    if (this.tracks.length === 0) {
+      this.isPlaying = false;
+      this.audioError = 'No songs yet';
+      this.emit();
+      return;
+    }
+    const track = this.getTrackById(this.currentTrackId) ?? this.tracks[0];
+    this.currentTrackId = track.id;
+    saveCarMusicPrefs(this.currentTrackId, this.volume);
     this.audioError = null;
-    if (track.kind === 'mp3' && track.src) {
-      const el = this.ensureAudioElement();
-      if (!el) return;
-      this.ensureAudioContext();
-      el.volume = this.volume;
-      if (this.currentMp3Src !== track.src) {
-        el.src = track.src;
-        this.currentMp3Src = track.src;
-      }
-      const p = el.play();
-      this.isPlaying = true;
-      this.emit();
-      if (p && typeof p.then === 'function') {
-        p.catch(() => {
-          this.isPlaying = false;
-          this.audioError = 'Tap Play again to allow audio playback in your browser.';
-          this.emit();
-        });
-      }
-    } else {
-      if (this.audioEl) this.audioEl.pause();
-      this.startSynth(track);
-      this.isPlaying = true;
-      this.emit();
+
+    const el = this.ensureAudioElement();
+    if (!el) return;
+    this.ensureAudioContext();
+    el.volume = this.volume;
+    if (this.currentMp3Src !== track.src) {
+      el.src = track.src;
+      this.currentMp3Src = track.src;
+    }
+    const p = el.play();
+    this.isPlaying = true;
+    this.emit();
+    if (p && typeof p.then === 'function') {
+      p.catch(() => {
+        this.isPlaying = false;
+        this.audioError = 'Tap Play again to allow MP3 playback on this device.';
+        this.emit();
+      });
     }
   }
 
   public pause() {
-    this.stopSynthTimer();
     if (this.audioEl) {
       this.audioEl.pause();
     }
-    this.synthBeatPulse = 0;
     this.isPlaying = false;
     this.emit();
   }
 
   public stop() {
-    this.stopSynthTimer();
-    if (this.audioEl) {
-      this.audioEl.pause();
-      this.audioEl.currentTime = 0;
-    }
-    this.synthBeatPulse = 0;
-    this.isPlaying = false;
-    this.emit();
+    this.stopInternal(true);
   }
 
   public nextTrack() {
-    const idx = UNIVERSAL_CAR_PLAYLIST.findIndex((t) => t.id === this.currentTrackId);
-    const next = UNIVERSAL_CAR_PLAYLIST[(idx + 1) % UNIVERSAL_CAR_PLAYLIST.length];
+    if (this.tracks.length === 0) {
+      this.isPlaying = false;
+      this.emit();
+      return;
+    }
+    const idx = this.tracks.findIndex((t) => t.id === this.currentTrackId);
+    const next = this.tracks[(idx + 1) % this.tracks.length];
     this.playTrack(next.id);
   }
 
   public prevTrack() {
-    const track = this.getTrackById(this.currentTrackId);
-    // If more than 3 seconds into an MP3 track, restart it first like a real car stereo
-    if (track.kind === 'mp3' && this.audioEl && this.audioEl.currentTime > 3) {
+    if (this.tracks.length === 0) {
+      this.isPlaying = false;
+      this.emit();
+      return;
+    }
+    if (this.audioEl && this.audioEl.currentTime > 3) {
       this.audioEl.currentTime = 0;
       if (!this.isPlaying) {
         this.togglePlayPause();
@@ -415,9 +758,8 @@ class UniversalCarAudioEngine {
       this.emit();
       return;
     }
-    const idx = UNIVERSAL_CAR_PLAYLIST.findIndex((t) => t.id === this.currentTrackId);
-    const prev =
-      UNIVERSAL_CAR_PLAYLIST[(idx - 1 + UNIVERSAL_CAR_PLAYLIST.length) % UNIVERSAL_CAR_PLAYLIST.length];
+    const idx = this.tracks.findIndex((t) => t.id === this.currentTrackId);
+    const prev = this.tracks[(idx - 1 + this.tracks.length) % this.tracks.length];
     this.playTrack(prev.id);
   }
 
@@ -426,6 +768,7 @@ class UniversalCarAudioEngine {
     if (this.audioEl) {
       this.audioEl.volume = this.volume;
     }
+    saveCarMusicPrefs(this.currentTrackId, this.volume);
     this.emit();
   }
 
@@ -438,7 +781,7 @@ class UniversalCarAudioEngine {
    * Computes live bass beat energy [0..1] for the currently playing car.
    * Only returns energy > 0 for the car matching activeCarId.
    */
-  public getBeatEnergy(carId: CarId, dt: number): number {
+  public getBeatEnergy(carId: CarId, _dt: number): number {
     if (!this.isPlaying || !this.musicReactive || this.activeCarId !== carId) {
       return 0;
     }
@@ -455,12 +798,6 @@ class UniversalCarAudioEngine {
         beatEnergy = Math.min(1, Math.pow(Math.max(0, avg) * 1.45, 1.35));
       }
     }
-    const safeDt = Number.isFinite(dt) && dt > 0 ? Math.min(0.1, dt) : 0;
-    if (this.synthBeatPulse > 0.01) {
-      beatEnergy = Math.max(beatEnergy, this.synthBeatPulse);
-      this.synthBeatPulse = Math.max(0, this.synthBeatPulse - safeDt * 2.8);
-    }
-    // Gentle rhythmic floor while playing so lights visibly breathe even during quiet MP3 intros
     if (beatEnergy < 0.08) {
       beatEnergy = 0.08 + 0.08 * (0.5 + 0.5 * Math.sin(performance.now() * 0.0045));
     }
@@ -530,7 +867,6 @@ class UniversalCarAudioEngine {
       });
     };
     if (carId === 'miata') {
-      // Friendly crisp roadster double-chirp
       playChirp(0.0, 523.25, 659.25);
       playChirp(0.22, 587.33, 783.99);
     } else {

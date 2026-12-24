@@ -5,6 +5,8 @@ const listeners = new Set<() => void>();
 let logs: DebugLogEntry[] = [];
 let lastError = 'None';
 let threeStatus: 'Idle' | 'Loaded' | 'Failed' = 'Idle';
+let threeQuality = 'Auto';
+let threeFps: number | null = null;
 let drawingStatus: 'Idle' | 'Ready' | 'Error' = 'Idle';
 let overlayPermission: OverlayPermissionStatus = 'Not Supported (iOS / Browser)';
 let bubbleStatus: BubbleStatus = 'Open';
@@ -40,6 +42,12 @@ export function setThreeStatus(status: 'Idle' | 'Loaded' | 'Failed') {
   emit();
 }
 
+export function setThreePerfStatus(quality: string, fps: number | null) {
+  threeQuality = quality;
+  threeFps = fps;
+  emit();
+}
+
 export function setDrawingStatus(status: 'Idle' | 'Ready' | 'Error') {
   drawingStatus = status;
   emit();
@@ -71,6 +79,8 @@ export function getDebugSnapshot() {
     logs,
     lastError,
     threeStatus,
+    threeQuality,
+    threeFps,
     drawingStatus,
     overlayPermission,
     bubbleStatus,

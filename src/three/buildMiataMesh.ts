@@ -2,7 +2,11 @@ import * as THREE from 'three';
 import { attachWavelordPlatesToVehicle } from './buildLicensePlate';
 import {
   computeUniversalLightOutput,
+  createGlassLensBeamRig,
+  createLensInnerGlowTexture,
+  createSoftFloorLandingTexture,
   createUniversalFloorGlowTexture,
+  GlassLensBeamRig,
   UNIVERSAL_BEAT_PALETTE,
 } from './buildUniversalCarLights';
 
@@ -311,11 +315,15 @@ function evalHoodSurfaceY(x: number, z: number): number {
   const u = Math.min(1, Math.abs(x) / hw); // 0 center .. 1 outer edge
   const centerY = sampleCurveTable(z, CENTER_HOOD_Y_TABLE);
   const edgeY = evalBeltlineY(z);
-  // Subtle rounded power dome near center, sculpted dip, proud rounded fender hump around u = 0.72, then roll-over down at outer edge
-  const dome = Math.exp(-u * u * 7.5) * 0.022 * THREE.MathUtils.smoothstep(z, 1.88, 1.1);
-  const hump = Math.exp(-Math.pow((u - 0.70) / 0.24, 2)) * 0.046 * THREE.MathUtils.smoothstep(z, 1.88, 1.15);
-  const rollDown = Math.pow(Math.max(0, u - 0.80) / 0.20, 2) * 0.048;
-  return THREE.MathUtils.lerp(centerY, edgeY, Math.pow(u, 1.45)) + dome + hump - rollDown;
+  // Smooth, clean, sculpted ND hood — zero dimples, lumps, or headlight humps near the nose
+  const frontFade = 1 - THREE.MathUtils.smoothstep(z, 1.12, 1.88);
+  const dome = Math.exp(-u * u * 6.5) * 0.012 * frontFade;
+  const fenderCrown =
+    Math.exp(-Math.pow((u - 0.74) / 0.24, 2)) *
+    0.022 *
+    (1 - THREE.MathUtils.smoothstep(z, 1.12, 1.72));
+  const rollDown = Math.pow(Math.max(0, u - 0.84) / 0.16, 2) * 0.026;
+  return THREE.MathUtils.lerp(centerY, edgeY, Math.pow(u, 1.55)) + dome + fenderCrown - rollDown;
 }
 
 function evalRearDeckY(x: number, z: number): number {
@@ -422,34 +430,100 @@ function buildCurvedSidePanel(
   return buildLoftedGrid(rows, side === 1);
 }
 
+/** Exact shared smooth bonnet-to-bumper seam contour (0 gap, 0 bend, 0 pinched corners!) */
+function evalFrontSeamPoint(u: number): [number, number, number] {
+  const au = Math.abs(u);
+  const x = u * 0.785;
+  const z = 1.965 - Math.pow(au, 2.05) * 0.36;
+  const y = THREE.MathUtils.lerp(0.455, 0.665, Math.pow(au, 1.48));
+  return [x, y, z];
+}
+
+/** Exact curved front bumper base coordinates sharing exact top vertices with bonnet seam */
+function evalFrontBumperPoint(u: number, v: number): [number, number, number] {
+  const au = Math.abs(u);
+  const [topX, topY, topZ] = evalFrontSeamPoint(u);
+  const botX = u * 0.755;
+  const botY = 0.172 + au * au * 0.016;
+  const botZ = 1.982 - Math.pow(au, 2.0) * 0.36;
+  const x = THREE.MathUtils.lerp(botX, topX, v);
+  const y = THREE.MathUtils.lerp(botY, topY, v);
+  const noseBelly = Math.sin(v * Math.PI) * 0.032 * (1 - au * 0.30);
+  const z = THREE.MathUtils.lerp(botZ, topZ, v) + noseBelly;
+  return [x, y, z];
+}
+
 /**
- * Builds the smooth wrapped rounded front bumper shell closing the nose cleanly around the grille.
+ * Slim, sharp, swept-back Mazda Miata MX-5 ND headlight bounds at normalized horizontal au in [0.40, 0.90].
+ * Positioned cleanly below the bonnet edge so zero red paint ever crosses the glass lens.
+ */
+function miataHeadlightSpan(au: number): { t: number; vMin: number; vMax: number; vCenter: number } | null {
+  const auMin = 0.40;
+  const auMax = 0.90;
+  if (au < auMin || au > auMax) return null;
+  const t = (au - auMin) / (auMax - auMin); // 0 = sharp inner tip aiming toward Mazda badge, 1 = outer fender corner
+  const vCenter = 0.72 + t * 0.092;
+  const vHalf = 0.016 + 0.116 * Math.pow(Math.sin(Math.pow(t, 0.74) * Math.PI), 0.74);
+  return { t, vMin: vCenter - vHalf, vMax: Math.min(0.915, vCenter + vHalf), vCenter };
+}
+
+/**
+ * Builds the 100% smooth, unbroken, rounded front bumper shell (ZERO pinched recesses, ZERO crumples!).
  */
 function buildFrontBumperWrap(): THREE.BufferGeometry {
   const rows: THREE.Vector3[][] = [];
-  const uSteps = 28;
-  const vSteps = 8;
+  const uSteps = 44;
+  const vSteps = 18;
 
   for (let vi = 0; vi <= vSteps; vi++) {
-    const v = vi / vSteps; // 0 bottom chin -> 1 top nose lip meeting hood edge
+    const v = vi / vSteps; // 0 bottom chin -> 1 top nose lip meeting hood shutline
     const row: THREE.Vector3[] = [];
     for (let ui = 0; ui <= uSteps; ui++) {
       const u = (ui / uSteps) * 2 - 1; // -1 left .. +1 right
-      const au = Math.abs(u);
-      const maxX = 0.77;
-      const x = u * maxX;
-      // Curved rounded front arc wrapping backward at corners to meet front fenders seamlessly
-      const zCurve = 1.98 - Math.pow(au, 2.05) * 0.36;
-      const chinY = 0.165 + au * 0.012;
-      const topY = evalHoodSurfaceY(x, Math.min(1.94, zCurve)) + 0.005;
-      const y = THREE.MathUtils.lerp(chinY, topY, v);
-      // Outward rounded belly swell in middle of bumper
-      const noseBelly = Math.sin(v * Math.PI) * 0.055 * (1 - au * 0.25);
-      row.push(new THREE.Vector3(x, y, zCurve + noseBelly));
+      const [x, y, z] = evalFrontBumperPoint(u, v);
+      row.push(new THREE.Vector3(x, y, z));
     }
     rows.push(row);
   }
   return buildLoftedGrid(rows, true);
+}
+
+/**
+ * Builds a slim curved contour surface strictly matching the ND headlight "glasses" shape.
+ * Supports convex optical lens curvature via `bulge` (0 = flat to bumper, >0 = smooth curved glass dome).
+ */
+function buildMiataHeadlightPatch(
+  side: -1 | 1,
+  zOffset: number,
+  shrink = 0,
+  bulge = 0
+): THREE.BufferGeometry {
+  const tSteps = 24;
+  const vSteps = 10;
+  const rows: THREE.Vector3[][] = [];
+  const auMin = 0.40 + shrink * 0.03;
+  const auMax = 0.90 - shrink * 0.03;
+
+  for (let vi = 0; vi <= vSteps; vi++) {
+    const vf = vi / vSteps; // 0 bottom edge -> 1 top edge
+    const vDome = Math.sin(vf * Math.PI);
+    const row: THREE.Vector3[] = [];
+    for (let ti = 0; ti <= tSteps; ti++) {
+      const tf = ti / tSteps;
+      const tDome = Math.sin(tf * Math.PI);
+      const au = THREE.MathUtils.lerp(auMin, auMax, tf);
+      const span = miataHeadlightSpan(au) ?? { t: tf, vMin: 0.80, vMax: 0.82, vCenter: 0.81 };
+      const mid = (span.vMin + span.vMax) * 0.5;
+      const half = (span.vMax - span.vMin) * 0.5 * (1 - shrink * 0.12);
+      const v = THREE.MathUtils.lerp(mid - half, mid + half, vf);
+      const [x, y, zBase] = evalFrontBumperPoint(side * au, v);
+      const out = zOffset + bulge * Math.pow(tDome, 0.72) * Math.pow(vDome, 0.75);
+      row.push(new THREE.Vector3(x + side * out * 0.34 * au, y, zBase + out));
+    }
+    rows.push(row);
+  }
+  // Face strictly outward (+Z)
+  return buildLoftedGrid(rows, side === 1);
 }
 
 /**
@@ -481,20 +555,31 @@ function buildRearBumperWrap(): THREE.BufferGeometry {
 }
 
 /**
- * Builds the sculpted long sloping ND hood + flanking fender humps + nose cap.
+ * Builds the smooth, solid, straight showroom-grade ND bonnet locking flush
+ * vertex-for-vertex onto the top edge of the front bumper (ZERO holes, ZERO bends!).
  */
 function buildHoodAndNoseSurface(): THREE.BufferGeometry {
-  const zSteps = 20;
-  const xSteps = 26;
+  const zSteps = 26;
+  const xSteps = 44; // matches front bumper uSteps for exact vertex alignment!
   const rows: THREE.Vector3[][] = [];
   for (let zi = 0; zi <= zSteps; zi++) {
-    const z = THREE.MathUtils.lerp(0.54, 1.96, zi / zSteps);
-    const hw = evalHalfWidth(z);
+    const zFrac = zi / zSteps;
     const row: THREE.Vector3[] = [];
     for (let xi = 0; xi <= xSteps; xi++) {
       const u = (xi / xSteps) * 2 - 1;
-      const x = u * hw * 0.96;
-      row.push(new THREE.Vector3(x, evalHoodSurfaceY(x, z), z));
+      const au = Math.abs(u);
+      const cowlHw = evalHalfWidth(0.54) * 0.96;
+      const cowlX = u * cowlHw;
+      const cowlZ = 0.54;
+      const cowlY = evalHoodSurfaceY(cowlX, cowlZ);
+      const [seamX, seamY, seamZ] = evalFrontSeamPoint(u);
+
+      const x = THREE.MathUtils.lerp(cowlX, seamX, zFrac);
+      const z = THREE.MathUtils.lerp(cowlZ, seamZ, zFrac);
+      // Smooth continuous gentle convex arch from windshield cowl straight down to nose tip
+      const arch = Math.sin(zFrac * Math.PI) * (0.048 + 0.022 * (1 - au * au));
+      const y = THREE.MathUtils.lerp(cowlY, seamY, Math.pow(zFrac, 1.06)) + arch;
+      row.push(new THREE.Vector3(x, y, z));
     }
     rows.push(row);
   }
@@ -673,6 +758,8 @@ export function buildMiataMesh(options?: {
   const gaugeTex = createGaugeClusterTexture();
   const mx5BadgeTex = createMX5BadgeTexture();
   const floorGlowTex = createUniversalFloorGlowTexture();
+  const innerGlowTex = createLensInnerGlowTexture();
+  const floorLandingTex = createSoftFloorLandingTexture();
 
   // --- PBR Materials ---
   const bodyPaintMat = new THREE.MeshPhysicalMaterial({
@@ -774,31 +861,61 @@ export function buildMiataMesh(options?: {
     side: THREE.DoubleSide,
   });
 
-  // Steady Headlight, Fog Light & Taillight emissive materials (NEVER flash with music!)
+  // Steady Headlight, DRL & Taillight materials — clear glass lens "glasses" over visible 3D bulb + LED DRL
   const headlightHousingMat = new THREE.MeshStandardMaterial({
-    color: 0x0c0d12,
-    roughness: 0.18,
-    metalness: 0.65,
+    color: 0x1b2029,
+    roughness: 0.24,
+    metalness: 0.72,
+    side: THREE.DoubleSide,
+  });
+  // Bright satin brushed chrome reflector strictly for front headlights behind clear glass (NO black holes/mouths!)
+  const headlightReflectorMat = new THREE.MeshStandardMaterial({
+    color: 0x7c8899,
+    roughness: 0.15,
+    metalness: 0.90,
+    side: THREE.DoubleSide,
   });
   const headlightMat = new THREE.MeshStandardMaterial({
-    color: 0xfff8ea,
-    emissive: new THREE.Color(0xfff1d0),
-    emissiveIntensity: 0.14,
-    roughness: 0.08,
-    metalness: 0.15,
+    color: 0x2a3342,
+    emissive: new THREE.Color(0xfff7e6),
+    emissiveIntensity: 0.0,
+    roughness: 0.06,
+    metalness: 0.25,
   });
-  const headlightLensMat = new THREE.MeshPhysicalMaterial({
-    color: 0xe6f0f8,
+  const projectorDomeMat = new THREE.MeshPhysicalMaterial({
+    color: 0x9ab8d8,
     transparent: true,
-    opacity: 0.32,
-    roughness: 0.04,
+    opacity: 0.34,
+    roughness: 0.03,
+    metalness: 0.12,
     clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
     depthWrite: false,
   });
+  const drlMat = new THREE.MeshStandardMaterial({
+    color: 0xbac4d4,
+    emissive: new THREE.Color(0xffffff),
+    emissiveIntensity: 0.0,
+    roughness: 0.12,
+    metalness: 0.18,
+  });
+  const headlightLensMat = new THREE.MeshPhysicalMaterial({
+    color: 0xe8f4ff,
+    transparent: true,
+    opacity: 0.28,
+    roughness: 0.02,
+    metalness: 0.08,
+    clearcoat: 1.0,
+    clearcoatRoughness: 0.02,
+    reflectivity: 1.0,
+    ior: 1.52,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+  });
   const fogLightMat = new THREE.MeshStandardMaterial({
-    color: 0xfff6dc,
+    color: 0x111318,
     emissive: new THREE.Color(0xffe8b6),
-    emissiveIntensity: 0.1,
+    emissiveIntensity: 0.0,
     roughness: 0.12,
   });
   const taillightMat = new THREE.MeshStandardMaterial({
@@ -855,9 +972,9 @@ export function buildMiataMesh(options?: {
   hoodMesh.receiveShadow = true;
   group.add(hoodMesh);
 
-  // Left & Right curved front fenders (with real carved wheel arch cutouts!)
+  // Left & Right curved front fenders (trimmed strictly to z = 1.61 so fenders NEVER overhang bumper or headlights!)
   ([-1, 1] as const).forEach((side) => {
-    const fFender = new THREE.Mesh(buildCurvedSidePanel(side, 0.52, 1.92, 24), bodyPaintMat);
+    const fFender = new THREE.Mesh(buildCurvedSidePanel(side, 0.52, 1.61, 22), bodyPaintMat);
     fFender.castShadow = true;
     fFender.receiveShadow = true;
     group.add(fFender);
@@ -910,23 +1027,31 @@ export function buildMiataMesh(options?: {
   spoiler.castShadow = true;
   group.add(spoiler);
 
-  // --- 3. EXPOSED FRONT DETAILS: SLIM LED HEADLIGHTS, SMILING GRILLE, FOG LIGHTS, SPLITTER ---
-  // Smiling curved wide honeycomb grille sitting PROUD on the curved front bumper
+  // --- 3. EXPOSED FRONT DETAILS: BIG LOWER KODO GRILLE, MAZDA BADGE, SLIM RECESSED ND HEADLIGHTS ---
+  // Big wide black lower Kodo grin grille matching real ND photo
   const grilleShape = new THREE.Shape();
-  grilleShape.moveTo(-0.46, 0.092);
-  grilleShape.quadraticCurveTo(0, 0.118, 0.46, 0.092);
-  grilleShape.quadraticCurveTo(0.49, 0.0, 0.41, -0.098);
-  grilleShape.quadraticCurveTo(0, -0.12, -0.41, -0.098);
-  grilleShape.quadraticCurveTo(-0.49, 0.0, -0.46, 0.092);
-  const grilleMesh = new THREE.Mesh(new THREE.ShapeGeometry(grilleShape, 20), grilleMat);
-  grilleMesh.position.set(0, 0.295, 2.036);
-  grilleMesh.rotation.x = 0.08;
+  grilleShape.moveTo(-0.47, 0.095);
+  grilleShape.quadraticCurveTo(0, 0.115, 0.47, 0.095);
+  grilleShape.quadraticCurveTo(0.50, -0.005, 0.415, -0.105);
+  grilleShape.quadraticCurveTo(0, -0.122, -0.415, -0.105);
+  grilleShape.quadraticCurveTo(-0.50, -0.005, -0.47, 0.095);
+  const grilleMesh = new THREE.Mesh(new THREE.ShapeGeometry(grilleShape, 24), grilleMat);
+  grilleMesh.position.set(0, 0.292, 2.025);
+  grilleMesh.rotation.x = 0.05;
   group.add(grilleMesh);
 
+  // Horizontal gloss-black aero slats across lower grille matching real ND photo
+  [0.34, 0.292, 0.244].forEach((sy, sIdx) => {
+    const slatW = sIdx === 2 ? 0.80 : 0.88;
+    const slat = new THREE.Mesh(new THREE.BoxGeometry(slatW, 0.012, 0.018), glossBlackMat);
+    slat.position.set(0, sy, 2.032);
+    group.add(slat);
+  });
+
   // Thin gloss-black outer frame lip hugging the smiling grille
-  const grilleRimPts = grilleShape.getPoints(32).map((pt) => new THREE.Vector3(pt.x, pt.y + 0.295, 2.034));
+  const grilleRimPts = grilleShape.getPoints(32).map((pt) => new THREE.Vector3(pt.x, pt.y + 0.292, 2.026));
   const grilleRim = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(grilleRimPts, true), 36, 0.015, 6, true),
+    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(grilleRimPts, true), 36, 0.014, 6, true),
     glossBlackMat
   );
   group.add(grilleRim);
@@ -944,120 +1069,205 @@ export function buildMiataMesh(options?: {
   frontSplitter.position.y = 0.072;
   group.add(frontSplitter);
 
-  // Mazda-style silver front wing emblem on smooth nose cap above grille
+  // Centered Mazda winged chrome emblem sitting cleanly on smooth red nose above grille
   const makeEmblem = () => {
     const e = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.0085, 8, 22), chromeMat);
-    ring.scale.set(1.22, 0.92, 0.7);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.008, 8, 22), chromeMat);
+    ring.scale.set(1.24, 0.92, 0.72);
     e.add(ring);
     [-0.022, 0.022].forEach((wx) => {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.009, 0.01), chromeMat);
+      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.0085, 0.01), chromeMat);
       wing.position.set(wx, 0.004, 0.004);
       wing.rotation.z = wx > 0 ? 0.34 : -0.34;
       e.add(wing);
     });
     return e;
   };
+  const [embX, embY, embZ] = evalFrontBumperPoint(0, 0.80);
   const frontEmblem = makeEmblem();
-  frontEmblem.position.set(0, evalHoodSurfaceY(0, 1.90) - 0.004, 1.955);
-  frontEmblem.rotation.x = 0.62;
+  frontEmblem.position.set(embX, embY, embZ + 0.007);
+  frontEmblem.rotation.x = 0.14;
   group.add(frontEmblem);
 
-  // Corner aero brake ducts + small ROUND FOG LIGHTS (exposed cleanly on curved corners!)
+  // Flush, slim, swept-back ND "glasses" clear glass lens headlights + glass-origin volumetric beams
   const headlightsHit = new THREE.Group();
   headlightsHit.name = 'miata-headlights-hit';
-  const headlightSpots: THREE.SpotLight[] = [];
-  const groundPools: THREE.Mesh[] = [];
-  const lightCones: THREE.Mesh[] = [];
+  const beamRigs: GlassLensBeamRig[] = [];
 
   const groundPoolMat = new THREE.MeshBasicMaterial({
-    color: 0xfff3d4,
-    map: floorGlowTex,
+    color: 0xfff8ec,
+    map: floorLandingTex,
     transparent: true,
     opacity: 0,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
+    side: THREE.DoubleSide,
   });
 
+  // Clean triangular side air-curtain brake duct shape matching real ND photo
+  const sideDuctShape = new THREE.Shape();
+  sideDuctShape.moveTo(0.0, 0.042);
+  sideDuctShape.lineTo(0.115, -0.040);
+  sideDuctShape.lineTo(-0.045, -0.044);
+  sideDuctShape.closePath();
+  const sideDuctGeo = new THREE.ShapeGeometry(sideDuctShape);
+
   ([-1, 1] as const).forEach((side) => {
-    // Sleek angled cat-eye ND headlight assembly sitting PROUD & FLUSH on the curved front corner!
-    const hlX = side * 0.57;
-    const hlZ = 1.69;
-    const hlY = evalHoodSurfaceY(hlX, hlZ) + 0.008;
+    const podGroup = new THREE.Group();
+    podGroup.name = side === -1 ? 'miata-headlight-left' : 'miata-headlight-right';
+    group.add(podGroup);
 
-    const hl = new THREE.Group();
-    hl.position.set(hlX, hlY, hlZ);
-    hl.rotation.y = side * 0.44;
-    hl.rotation.x = 0.38;
-    hl.rotation.z = -side * 0.16;
+    // 1. Bright satin brushed-chrome reflector backing sitting PROUD on top of smooth solid red body (ZERO overlap!)
+    const backing = new THREE.Mesh(
+      buildMiataHeadlightPatch(side, 0.016, 0, 0.002),
+      headlightReflectorMat
+    );
+    backing.renderOrder = 1;
+    podGroup.add(backing);
 
-    // Smoked almond housing backing
-    const housing = new THREE.Mesh(new THREE.SphereGeometry(0.115, 16, 12), headlightHousingMat);
-    housing.scale.set(1.65, 0.44, 0.95);
-    hl.add(housing);
+    // 2. Ultra-slim satin gunmetal gasket seal frame tracing the swept-back ND glass lens cleanly
+    const trimPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 14; i++) {
+      const au = THREE.MathUtils.lerp(0.40, 0.90, i / 14);
+      const sp = miataHeadlightSpan(au);
+      if (!sp) continue;
+      const [bx, by, bz] = evalFrontBumperPoint(side * au, sp.vMax);
+      trimPts.push(new THREE.Vector3(bx + side * 0.006 * au, by, bz + 0.018));
+    }
+    for (let i = 14; i >= 0; i--) {
+      const au = THREE.MathUtils.lerp(0.40, 0.90, i / 14);
+      const sp = miataHeadlightSpan(au);
+      if (!sp) continue;
+      const [bx, by, bz] = evalFrontBumperPoint(side * au, sp.vMin);
+      trimPts.push(new THREE.Vector3(bx + side * 0.006 * au, by, bz + 0.018));
+    }
+    if (trimPts.length >= 4) {
+      const trimRim = new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trimPts, true), 40, 0.0038, 8, true),
+        headlightHousingMat
+      );
+      trimRim.renderOrder = 2;
+      podGroup.add(trimRim);
+    }
 
-    // Bright steady warm-white round LED projector eye
-    const projector = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), headlightMat);
-    projector.scale.set(1.05, 0.85, 0.65);
-    projector.position.set(side * 0.035, 0.004, 0.088);
-    hl.add(projector);
+    // 3. Visible 3D round projector bulb centered inside behind the clear glass lens
+    const projAu = 0.64;
+    const projSpan = miataHeadlightSpan(projAu)!;
+    const [px, py, pz] = evalFrontBumperPoint(side * projAu, projSpan.vCenter + 0.005);
+    const projectorGroup = new THREE.Group();
+    projectorGroup.position.set(px + side * 0.008, py, pz + 0.023);
+    projectorGroup.rotation.y = side * 0.36;
+    projectorGroup.rotation.x = 0.04;
 
-    // Slim aggressive angled LED DRL blade sweeping toward nose
-    const drl = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.016, 0.025), headlightMat);
-    drl.position.set(-side * 0.025, -0.012, 0.095);
-    drl.rotation.z = side * 0.1;
-    hl.add(drl);
+    const projShroud = new THREE.Mesh(
+      new THREE.TorusGeometry(0.029, 0.0055, 10, 24),
+      chromeMat
+    );
+    projShroud.renderOrder = 3;
+    projectorGroup.add(projShroud);
 
-    // Crisp clear outer polycarbonate lens cover
-    const lens = new THREE.Mesh(new THREE.SphereGeometry(0.12, 16, 12), headlightLensMat);
-    lens.scale.set(1.66, 0.48, 0.98);
-    lens.position.set(0, 0.006, 0.018);
-    hl.add(lens);
+    const projBowl = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.028, 0.022, 0.016, 18),
+      headlightHousingMat
+    );
+    projBowl.rotation.x = Math.PI / 2;
+    projBowl.position.z = -0.006;
+    projBowl.renderOrder = 2;
+    projectorGroup.add(projBowl);
 
-    group.add(hl);
+    const projBulbCore = new THREE.Mesh(
+      new THREE.CircleGeometry(0.021, 20),
+      headlightMat
+    );
+    projBulbCore.position.z = 0.001;
+    projBulbCore.renderOrder = 3;
+    projectorGroup.add(projBulbCore);
 
-    // Small sculpted dark corner vent + ROUND fog lamp flush on outer curved front bumper
-    const duct = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.068, 0.042), glossBlackMat);
-    duct.position.set(side * 0.59, 0.285, 1.798);
-    duct.rotation.y = side * 0.52;
-    duct.rotation.z = -side * 0.16;
-    group.add(duct);
+    // Mini glossy convex projector lens dome sitting right in front of the LED bulb
+    const projGlassDome = new THREE.Mesh(
+      new THREE.SphereGeometry(0.022, 16, 12, 0, Math.PI * 2, 0, Math.PI * 0.5),
+      projectorDomeMat
+    );
+    projGlassDome.rotation.x = Math.PI / 2;
+    projGlassDome.scale.set(1, 1, 0.55);
+    projGlassDome.position.z = 0.001;
+    projGlassDome.renderOrder = 4;
+    projectorGroup.add(projGlassDome);
 
-    const fogRing = new THREE.Mesh(new THREE.TorusGeometry(0.036, 0.008, 8, 18), chromeMat);
-    fogRing.position.set(side * 0.60, 0.285, 1.816);
-    fogRing.rotation.y = side * 0.52;
-    group.add(fogRing);
+    // Subtle secondary inner chrome reflector fin pointing toward Mazda badge
+    const innerFin = new THREE.Mesh(new THREE.BoxGeometry(0.070, 0.007, 0.009), chromeMat);
+    innerFin.position.set(-side * 0.072, -0.005, -0.001);
+    innerFin.rotation.z = side * 0.14;
+    innerFin.renderOrder = 3;
+    projectorGroup.add(innerFin);
 
-    const fogLens = new THREE.Mesh(new THREE.CircleGeometry(0.03, 16), fogLightMat);
-    fogLens.position.set(side * 0.60, 0.285, 1.819);
-    fogLens.rotation.y = side * 0.52;
-    group.add(fogLens);
+    podGroup.add(projectorGroup);
 
-    // Clickable hitbox for toggling headlights directly in 3D
+    // 4. Signature ND L-shaped white LED DRL optical strip visibly seated behind the glass
+    const drlPts: THREE.Vector3[] = [];
+    const outerAu = 0.84;
+    const outerSp = miataHeadlightSpan(outerAu)!;
+    [0.86, 0.54, 0.22].forEach((vf) => {
+      const v = THREE.MathUtils.lerp(outerSp.vMin, outerSp.vMax, vf);
+      const [dx, dy, dz] = evalFrontBumperPoint(side * outerAu, v);
+      drlPts.push(new THREE.Vector3(dx + side * 0.008, dy, dz + 0.023));
+    });
+    [0.77, 0.67, 0.56, 0.46].forEach((au) => {
+      const sp = miataHeadlightSpan(au)!;
+      const v = THREE.MathUtils.lerp(sp.vMin, sp.vMax, 0.20);
+      const [dx, dy, dz] = evalFrontBumperPoint(side * au, v);
+      drlPts.push(new THREE.Vector3(dx + side * 0.008, dy, dz + 0.023));
+    });
+    const drlStrip = new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlPts), 24, 0.0070, 8, false),
+      drlMat
+    );
+    drlStrip.renderOrder = 3;
+    podGroup.add(drlStrip);
+
+    // 5. Clear, curved, glossy optical GLASS lens cover ("glasses lens") enclosing the bulb & DRL proudly above body!
+    const lensCover = new THREE.Mesh(
+      buildMiataHeadlightPatch(side, 0.020, 0.005, 0.024),
+      headlightLensMat
+    );
+    lensCover.renderOrder = 6;
+    podGroup.add(lensCover);
+
+    // 6. Clean dark triangular side brake-duct intake matching real Red Miata ND photo
+    const [dx, dy, dz] = evalFrontBumperPoint(side * 0.77, 0.31);
+    const sideDuct = new THREE.Mesh(sideDuctGeo, glossBlackMat);
+    sideDuct.position.set(dx, dy, dz + 0.006);
+    sideDuct.rotation.y = side * 0.48;
+    if (side === -1) sideDuct.scale.x = -1;
+    group.add(sideDuct);
+
+    // 7. Tight separated clickable hitbox strictly covering this glass headlight lens
     const hit = new THREE.Mesh(
-      new THREE.SphereGeometry(0.18, 8, 8),
+      new THREE.BoxGeometry(0.42, 0.16, 0.26),
       new THREE.MeshBasicMaterial({ visible: false })
     );
-    hit.position.set(hlX, hlY + 0.02, hlZ + 0.06);
+    hit.position.set(px, py, pz + 0.028);
+    hit.rotation.y = side * 0.38;
     hit.userData = { action: 'car-headlights', carId: 'miata' };
     headlightsHit.add(hit);
 
-    if (withLightCones) {
-      // Gentle real headlight spotlight aimed low & forward ahead of the bumper (zero nose glare!)
-      const spot = new THREE.SpotLight(0xfff4da, 0, 7.5, Math.PI / 7, 0.85, 1.8);
-      spot.position.set(hlX, hlY, hlZ + 0.18);
-      spot.target.position.set(hlX * 0.9, 0.02, hlZ + 3.8);
-      group.add(spot);
-      group.add(spot.target);
-      headlightSpots.push(spot);
-
-      // Soft realistic oval warm ground glow pool cleanly ahead of front bumper (NO giant triangle blobs!)
-      const pool = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 2.2), groundPoolMat);
-      pool.rotation.x = -Math.PI / 2;
-      pool.position.set(hlX * 0.95, 0.011, hlZ + 1.55);
-      group.add(pool);
-      groundPools.push(pool);
-    }
+    // 8. Beam origin anchored EXACTLY at the center of this glass lens!
+    const lensCenter = new THREE.Vector3(px + side * 0.009, py, pz + 0.032);
+    const rig = createGlassLensBeamRig({
+      parentGroup: podGroup,
+      floorHost: group,
+      lensLocalPos: lensCenter,
+      shaftStartRadius: 0.026,
+      shaftEndRadius: 0.34,
+      shaftLength: 2.65,
+      floorY: 0.014,
+      yawOutward: side * 0.04,
+      innerGlowTex,
+      floorLandingTex,
+      floorPoolMat: groundPoolMat,
+      withLightCones,
+    });
+    beamRigs.push(rig);
   });
   group.add(headlightsHit);
 
@@ -1789,21 +1999,21 @@ export function buildMiataMesh(options?: {
       dashAccentMat.emissive.setHex(baseGlowHex);
     }
 
-    // STEADY headlights, fog lights, taillights & cabin light (NEVER pulse or flash with music!)
-    headlightMat.emissiveIntensity = out.headlightIntensity;
-    fogLightMat.emissiveIntensity = headlightsOn ? 2.0 : 0.1;
+    // STEADY headlights, clear glass lens & LED DRL (dark when OFF, bright crisp white when ON — NEVER pulse or flash!)
+    headlightMat.color.setHex(headlightsOn ? 0xffffff : 0x2a3342);
+    headlightMat.emissiveIntensity = headlightsOn ? 4.5 : 0.0;
+    drlMat.color.setHex(headlightsOn ? 0xffffff : 0xbac4d4);
+    drlMat.emissiveIntensity = headlightsOn ? 3.8 : 0.0;
+    headlightLensMat.color.setHex(headlightsOn ? 0xffffff : 0xe8f4ff);
+    headlightLensMat.opacity = headlightsOn ? 0.19 : 0.28;
+    fogLightMat.emissiveIntensity = 0;
     taillightMat.emissiveIntensity = out.taillightIntensity;
     interiorDomeLight.intensity = out.interiorIntensity;
-    dashAccentMat.emissiveIntensity = 0.16;
+    dashAccentMat.emissiveIntensity = 0.12;
 
-    // Subtle soft ground pool ahead of headlights (constant warm white when ON, zero blobs)
-    groundPoolMat.opacity = headlightsOn ? 0.24 : 0;
-    headlightSpots.forEach((s) => {
-      s.intensity = out.spotIntensity;
-    });
-    lightCones.forEach((c) => {
-      (c.material as THREE.MeshBasicMaterial).opacity = out.beamOpacity;
-    });
+    // Glass-origin beam cone + inner lens halo + spotlight + soft elliptical floor landing pool
+    groundPoolMat.opacity = headlightsOn ? 0.34 : 0;
+    beamRigs.forEach((rig) => rig.setIntensity(headlightsOn));
 
     // Underglow intensity ONLY follows beat
     underglowStripMat.emissiveIntensity = out.glowStripIntensity;
@@ -1819,6 +2029,8 @@ export function buildMiataMesh(options?: {
     gaugeTex.dispose();
     mx5BadgeTex.dispose();
     floorGlowTex.dispose();
+    innerGlowTex.dispose();
+    floorLandingTex.dispose();
     group.traverse((obj) => {
       if ((obj as THREE.Mesh).isMesh) {
         const mesh = obj as THREE.Mesh;

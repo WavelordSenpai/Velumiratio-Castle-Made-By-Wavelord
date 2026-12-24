@@ -684,9 +684,10 @@ export const DebugAndReportModal: React.FC<DebugAndReportModalProps> = ({
                   <p className="font-mono-tabular text-[#F5EFE4] mt-0.5">{snapshot.appVersion}</p>
                 </div>
                 <div className="bg-[#161310] border border-white/10 rounded-xl p-3">
-                  <p className="text-[#9E9484]">3D / Drawing</p>
+                  <p className="text-[#9E9484]">3D / Quality / FPS</p>
                   <p className="font-mono-tabular text-[#EBD078] mt-0.5">
-                    {snapshot.threeStatus} / {snapshot.drawingStatus}
+                    {snapshot.threeStatus} · {snapshot.threeQuality}
+                    {snapshot.threeFps !== null ? ` · ${snapshot.threeFps} FPS` : ''}
                   </p>
                 </div>
                 <div className="bg-[#161310] border border-white/10 rounded-xl p-3">
