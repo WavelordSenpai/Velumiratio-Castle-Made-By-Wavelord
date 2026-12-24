@@ -73,25 +73,34 @@ function getPlateTexture(topLine: string, bottomLine: string, badgeChar: string)
     ctx.fillText(badgeChar, w - 140, 96);
     ctx.restore();
 
-    // Line 1 (bold, ultra sharp, centered)
-    ctx.fillStyle = '#0D0E10';
-    ctx.font = topLine.length > 6
-      ? '900 116px "Plus Jakarta Sans", Arial, sans-serif'
-      : '900 132px "Plus Jakarta Sans", Arial, sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(topLine, w * 0.47, h * 0.35);
+    if (!topLine) {
+      // Single centered crisp plate text (Toothless)
+      ctx.fillStyle = '#0D0E10';
+      ctx.font = '900 132px "JetBrains Mono", "Arial Black", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(bottomLine, w * 0.48, h * 0.52);
+    } else {
+      // Line 1 (bold, ultra sharp, centered)
+      ctx.fillStyle = '#0D0E10';
+      ctx.font = topLine.length > 6
+        ? '900 116px "Plus Jakarta Sans", Arial, sans-serif'
+        : '900 132px "Plus Jakarta Sans", Arial, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(topLine, w * 0.47, h * 0.35);
 
-    // Subtle divider rule
-    ctx.fillStyle = '#B8942A';
-    ctx.fillRect(w * 0.22, h * 0.54, w * 0.5, 6);
+      // Subtle divider rule
+      ctx.fillStyle = '#B8942A';
+      ctx.fillRect(w * 0.22, h * 0.54, w * 0.5, 6);
 
-    // Line 2 (extra bold, huge, crisp and readable)
-    ctx.fillStyle = '#0D0E10';
-    ctx.font = bottomLine.length > 4
-      ? '900 152px "JetBrains Mono", "Arial Black", monospace'
-      : '900 162px "JetBrains Mono", "Arial Black", monospace';
-    ctx.fillText(bottomLine, w * 0.47, h * 0.77);
+      // Line 2 (extra bold, huge, crisp and readable)
+      ctx.fillStyle = '#0D0E10';
+      ctx.font = bottomLine.length > 4
+        ? '900 152px "JetBrains Mono", "Arial Black", monospace'
+        : '900 162px "JetBrains Mono", "Arial Black", monospace';
+      ctx.fillText(bottomLine, w * 0.47, h * 0.77);
+    }
   }
 
   const tex = new THREE.CanvasTexture(c);
@@ -189,6 +198,13 @@ export function attachWavelordPlatesToVehicle(
 }
 
 /**
+ * Reusable Toothless Mazda 6 license plate mesh: TOOTHLESS (never real plate)
+ */
+export function buildToothlessPlateMesh(options?: WavelordPlateOptions): THREE.Group {
+  return buildPlateMesh('', 'TOOTHLESS', 'T', 'toothless-plate', options);
+}
+
+/**
  * Helper to attach BOTH front (+Z) and rear (-Z) UMESH 61566 plates (Miata MX-5 ND only).
  */
 export function attachUmeshPlatesToVehicle(
@@ -213,6 +229,39 @@ export function attachUmeshPlatesToVehicle(
   vehicleGroup.add(frontPlate);
 
   const rearPlate = buildUmeshPlateMesh(plateOpts);
+  rearPlate.position.set(...rearPos);
+  rearPlate.rotation.y = Math.PI;
+  if (options?.rearTiltX) rearPlate.rotation.x = options.rearTiltX;
+  vehicleGroup.add(rearPlate);
+
+  return { frontPlate, rearPlate };
+}
+
+/**
+ * Helper to attach BOTH front (+Z) and rear (-Z) TOOTHLESS plates (Mazda 6 — never real plate).
+ */
+export function attachToothlessPlatesToVehicle(
+  vehicleGroup: THREE.Group,
+  frontPos: [number, number, number],
+  rearPos: [number, number, number],
+  options?: {
+    frontTiltX?: number;
+    rearTiltX?: number;
+    width?: number;
+    height?: number;
+  }
+): { frontPlate: THREE.Group; rearPlate: THREE.Group } {
+  const plateOpts: WavelordPlateOptions = {
+    width: options?.width ?? 0.48,
+    height: options?.height ?? 0.16,
+  };
+
+  const frontPlate = buildToothlessPlateMesh(plateOpts);
+  frontPlate.position.set(...frontPos);
+  if (options?.frontTiltX) frontPlate.rotation.x = options.frontTiltX;
+  vehicleGroup.add(frontPlate);
+
+  const rearPlate = buildToothlessPlateMesh(plateOpts);
   rearPlate.position.set(...rearPos);
   rearPlate.rotation.y = Math.PI;
   if (options?.rearTiltX) rearPlate.rotation.x = options.rearTiltX;

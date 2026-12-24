@@ -578,7 +578,7 @@ export function buildCigarLounge(): CigarLoungeAssembly {
      2. ORNAMENTAL WOODEN CIGAR HUMIDOR BOX (Interactive hinged lid + 4 Cigars!)
      -------------------------------------------------------------------------- */
   const humidorGroup = new THREE.Group();
-  humidorGroup.position.set(0.02, tH, 0.24);
+  humidorGroup.position.set(0.02, tH, 0.05);
   humidorGroup.rotation.y = -Math.PI / 2; // Opens facing the room (-X) & couch view!
   loungeTableGroup.add(humidorGroup);
 
@@ -762,7 +762,7 @@ export function buildCigarLounge(): CigarLoungeAssembly {
      3. LUXURY GOLD & STEEL CIGAR CUTTER (Next to Humidor on Lounge Table!)
      -------------------------------------------------------------------------- */
   const cutterGroup = new THREE.Group();
-  cutterGroup.position.set(-0.08, tH + 0.008, -0.22);
+  cutterGroup.position.set(-0.09, tH + 0.008, -0.30);
   cutterGroup.rotation.y = 0.65;
   loungeTableGroup.add(cutterGroup);
 
@@ -803,7 +803,7 @@ export function buildCigarLounge(): CigarLoungeAssembly {
      4. LOUNGE CRYSTAL & GOLD ASHTRAY + FIXED CIGAR (Ember ON tip + rising smoke!)
      -------------------------------------------------------------------------- */
   const ashtrayGroup = new THREE.Group();
-  ashtrayGroup.position.set(0.06, tH, -0.46);
+  ashtrayGroup.position.set(0.07, tH, -0.52);
   loungeTableGroup.add(ashtrayGroup);
 
   const aBase = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.09, 0.02, 20), glassMat);

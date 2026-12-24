@@ -8,7 +8,7 @@
 // If an MP3 contains ID3 tags (TIT2/TPE1 or ID3v1), those are preferred for display;
 // otherwise the display title is derived from the cleaned original filename.
 
-export type CarId = 'miata' | 'mclaren';
+export type CarId = 'miata' | 'mclaren' | 'toothless';
 
 export interface CarMusicTrack {
   id: string;
@@ -47,6 +47,8 @@ export interface UniversalCarMechState {
   leftDoorOpen: boolean;
   rightDoorOpen: boolean;
   roofOpen: boolean; // convertible soft-top: true = folded down, false = up & latched
+  bonnetOpen: boolean;
+  bootOpen: boolean;
   talkPulseId: number;
 }
 
@@ -67,6 +69,7 @@ export interface UniversalCarSnapshot {
 export const CAR_LABELS: Record<CarId, string> = {
   miata: 'Mazda Miata MX-5 ND',
   mclaren: 'McLaren 720S',
+  toothless: 'Toothless — Mazda 6',
 };
 
 const DEFAULT_CAR_STATES: Record<CarId, UniversalCarMechState> = {
@@ -78,6 +81,8 @@ const DEFAULT_CAR_STATES: Record<CarId, UniversalCarMechState> = {
     leftDoorOpen: false,
     rightDoorOpen: false,
     roofOpen: false,
+    bonnetOpen: false,
+    bootOpen: false,
     talkPulseId: 0,
   },
   mclaren: {
@@ -88,6 +93,20 @@ const DEFAULT_CAR_STATES: Record<CarId, UniversalCarMechState> = {
     leftDoorOpen: false,
     rightDoorOpen: false,
     roofOpen: true,
+    bonnetOpen: false,
+    bootOpen: false,
+    talkPulseId: 0,
+  },
+  toothless: {
+    paintId: 'gloss-black',
+    headlightsOn: false,
+    underglowOn: false,
+    underglowBrightness: 0.6,
+    leftDoorOpen: false,
+    rightDoorOpen: false,
+    roofOpen: false,
+    bonnetOpen: false,
+    bootOpen: false,
     talkPulseId: 0,
   },
 };
@@ -346,6 +365,7 @@ class UniversalCarAudioEngine {
   private cars: Record<CarId, UniversalCarMechState> = {
     miata: { ...DEFAULT_CAR_STATES.miata },
     mclaren: { ...DEFAULT_CAR_STATES.mclaren },
+    toothless: { ...DEFAULT_CAR_STATES.toothless },
   };
 
   private listeners = new Set<Listener>();
@@ -384,6 +404,7 @@ class UniversalCarAudioEngine {
       cars: {
         miata: { ...this.cars.miata },
         mclaren: { ...this.cars.mclaren },
+        toothless: { ...this.cars.toothless },
       },
     };
   }
@@ -841,6 +862,14 @@ class UniversalCarAudioEngine {
     this.updateCarState(carId, { roofOpen: !this.cars[carId].roofOpen });
   }
 
+  public toggleBonnet(carId: CarId) {
+    this.updateCarState(carId, { bonnetOpen: !this.cars[carId].bonnetOpen });
+  }
+
+  public toggleBoot(carId: CarId) {
+    this.updateCarState(carId, { bootOpen: !this.cars[carId].bootOpen });
+  }
+
   public triggerTalkChirp(carId: CarId) {
     this.cars[carId] = {
       ...this.cars[carId],
@@ -869,6 +898,9 @@ class UniversalCarAudioEngine {
     if (carId === 'miata') {
       playChirp(0.0, 523.25, 659.25);
       playChirp(0.22, 587.33, 783.99);
+    } else if (carId === 'toothless') {
+      playChirp(0.0, 392.0, 493.88);
+      playChirp(0.22, 440.0, 587.33);
     } else {
       playChirp(0.0, 440, 554.37);
       playChirp(0.24, 523.25, 659.25);

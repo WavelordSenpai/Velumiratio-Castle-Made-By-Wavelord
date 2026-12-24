@@ -3,18 +3,23 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import {
+  Armchair,
+  CarFront,
   ChevronUp,
   DoorOpen,
   Image as ImageIcon,
   Lightbulb,
   MessageSquare,
   Music,
+  PackageOpen,
   Pause,
   Play,
+  Plus,
   RotateCcw,
   SkipBack,
   SkipForward,
   Sparkles,
+  Trash2,
   Tv,
   X,
 } from 'lucide-react';
@@ -30,11 +35,23 @@ import {
   type MiataAssembly,
 } from '../three/buildMiataMesh';
 import {
+  buildToothlessMesh,
+  TOOTHLESS_PAINT_OPTIONS,
+  type ToothlessAssembly,
+} from '../three/buildToothlessMesh';
+import {
   CAR_LABELS,
   universalCarAudioEngine,
   type CarId,
   type UniversalCarSnapshot,
 } from '../utils/carUniversalAudio';
+import {
+  addPhotosForCar,
+  deletePhotoForCar,
+  getPhotosForCar,
+  subscribeCarPhotosChanges,
+  type CarPhotoDisplayItem,
+} from '../utils/carPhotosVault';
 import { addDebugLog } from '../utils/errorLogger';
 import { detectSoftwareWebGL } from '../three/buildPenMesh';
 
@@ -45,13 +62,6 @@ interface ToothlessViewerModalProps {
   onClose: () => void;
 }
 
-const MCLAREN_PHOTOS = [
-  { id: 1, title: 'McLaren 720S Front — Teal Blue', img: '/assets/aistudio/images-4_0f7bccff.jpeg' },
-  { id: 2, title: 'McLaren 720S Side Profile', img: '/assets/aistudio/images-2_74be8c02.jpeg' },
-  { id: 3, title: 'McLaren Dihedral Doors Open', img: '/assets/aistudio/images-3_62b84f07.jpeg' },
-  { id: 4, title: 'McLaren Rear Diffuser & Spoiler', img: '/assets/aistudio/images-1_45b7c0e0.jpeg' },
-];
-
 export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   open,
   initialCarId = 'miata',
@@ -61,14 +71,20 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   const mountRef = useRef<HTMLDivElement>(null);
   const miataRef = useRef<MiataAssembly | null>(null);
   const mclarenRef = useRef<McLarenAssembly | null>(null);
+  const toothlessRef = useRef<ToothlessAssembly | null>(null);
   const controlsRef = useRef<OrbitControls | null>(null);
   const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
+  const photoFileInputRef = useRef<HTMLInputElement>(null);
 
   const [carId, setCarId] = useState<CarId>(initialCarId);
   const [snap, setSnap] = useState<UniversalCarSnapshot>(() =>
     universalCarAudioEngine.getSnapshot()
   );
   const [showPhotos, setShowPhotos] = useState(false);
+  const [carPhotos, setCarPhotos] = useState<CarPhotoDisplayItem[]>([]);
+  const [expandedPhoto, setExpandedPhoto] = useState<CarPhotoDisplayItem | null>(null);
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const [interiorView, setInteriorView] = useState(false);
   const [talkStatus, setTalkStatus] = useState<string | null>(null);
   const [cinemaOpen, setCinemaOpen] = useState(false);
   const [carContextLost, setCarContextLost] = useState(false);
@@ -83,12 +99,30 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
   const lastTalkRef = useRef<Record<CarId, number>>({
     miata: snap.cars.miata.talkPulseId,
     mclaren: snap.cars.mclaren.talkPulseId,
+    toothless: snap.cars.toothless.talkPulseId,
   });
 
   // Subscribe to the ONE shared Universal Car Audio + Lights engine
   useEffect(() => {
     return universalCarAudioEngine.subscribe(setSnap);
   }, []);
+
+  // Load & subscribe to per-car Original Photos gallery
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    const refresh = () => {
+      void getPhotosForCar(carIdRef.current).then((items) => {
+        if (active) setCarPhotos(items);
+      });
+    };
+    refresh();
+    const unsub = subscribeCarPhotosChanges(refresh);
+    return () => {
+      active = false;
+      unsub();
+    };
+  }, [open, carId]);
 
   // Scan user MP3s in /assets/music/ when Admin opens Car Modal
   useEffect(() => {
@@ -112,7 +146,13 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     if (open) {
       setCarId(initialCarId);
       universalCarAudioEngine.selectCar(initialCarId);
-      setShowPhotos(false);
+      const pendingPhotos = typeof window !== 'undefined' && (window as unknown as { __openCarPhotosTab?: boolean }).__openCarPhotosTab === true;
+      if (typeof window !== 'undefined') {
+        (window as unknown as { __openCarPhotosTab?: boolean }).__openCarPhotosTab = false;
+      }
+      setShowPhotos(pendingPhotos);
+      setExpandedPhoto(null);
+      setInteriorView(false);
       setTalkStatus(null);
       setCarContextLost(false);
     }
@@ -130,6 +170,8 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     setCarContextLost(false);
     setCarId(nextId);
     setShowPhotos(false);
+    setExpandedPhoto(null);
+    setInteriorView(false);
     // Music continues seamlessly on the exact same song & position!
     universalCarAudioEngine.selectCar(nextId);
   };
@@ -173,6 +215,22 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
         mclaren.triggerTalkShow();
       }
     }
+
+    const toothless = toothlessRef.current;
+    if (toothless) {
+      const s = snap.cars.toothless;
+      toothless.setLeftDoorOpen(s.leftDoorOpen);
+      toothless.setRightDoorOpen(s.rightDoorOpen);
+      toothless.setBonnetOpen(s.bonnetOpen);
+      toothless.setBootOpen(s.bootOpen);
+      toothless.setHeadlightsOn(s.headlightsOn);
+      toothless.setUnderglowOn(s.underglowOn);
+      toothless.setUnderglowBrightness(s.underglowBrightness);
+      if (s.talkPulseId !== lastTalkRef.current.toothless) {
+        lastTalkRef.current.toothless = s.talkPulseId;
+        toothless.triggerTalkShow();
+      }
+    }
   }, [snap, isAdmin]);
 
   // Mount interactive 3D turntable scene for the currently selected car
@@ -191,6 +249,8 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     const camera = new THREE.PerspectiveCamera(39, width / height, 0.1, 60);
     if (carId === 'miata') {
       camera.position.set(4.15, 1.72, 4.45);
+    } else if (carId === 'toothless') {
+      camera.position.set(4.65, 1.85, 4.95);
     } else {
       camera.position.set(4.85, 2.05, 5.15);
     }
@@ -233,31 +293,31 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.06;
-    controls.minDistance = 1.35;
+    controls.minDistance = 1.15;
     controls.maxDistance = 11.5;
     controls.maxPolarAngle = Math.PI * 0.495;
     controls.target.set(0, 0.56, 0);
     controls.update();
     controlsRef.current = controls;
 
-    // Balanced studio softbox showroom lighting bringing out curved Soul Red & Deep Purple clearcoat
+    // Balanced studio softbox showroom lighting bringing out curved clearcoat paint
     const keyLight = new THREE.DirectionalLight(0xfff6ea, 2.7);
     keyLight.position.set(5.2, 8.2, 5.8);
     keyLight.castShadow = true;
     scene.add(keyLight);
 
-    const sideFill = new THREE.DirectionalLight(0xeef2ff, 1.05);
+    const sideFill = new THREE.DirectionalLight(0xeef2ff, 1.15);
     sideFill.position.set(-5.8, 3.6, 4.5);
     scene.add(sideFill);
 
     const rimLight = new THREE.DirectionalLight(
-      carId === 'miata' ? 0xffe4d6 : 0x67e8f9,
+      carId === 'miata' ? 0xffe4d6 : carId === 'toothless' ? 0xdbeafe : 0x67e8f9,
       1.35
     );
     rimLight.position.set(-5.5, 4.8, -5.8);
     scene.add(rimLight);
 
-    const fillLight = new THREE.HemisphereLight(0xf6efe6, 0x221b1d, 1.0);
+    const fillLight = new THREE.HemisphereLight(0xf6efe6, 0x221b1d, 1.05);
     scene.add(fillLight);
 
     const spot = new THREE.SpotLight(0xfffaf0, 2.1, 20, Math.PI / 3.2, 0.55, 1.2);
@@ -310,8 +370,34 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       miata.setHeadrestTvVisible(Boolean(isAdmin));
       miataRef.current = miata;
       mclarenRef.current = null;
+      toothlessRef.current = null;
       activeGroup = miata.group;
       clickTargets.push(miata.roofHit, miata.leftDoorHit, miata.rightDoorHit, ...miata.headlightsHit.children);
+    } else if (carId === 'toothless') {
+      const s = curSnap.cars.toothless;
+      const toothless = buildToothlessMesh({
+        scale: 1.0,
+        withLightCones: true,
+        hitTagPrefix: 'modal-toothless',
+      });
+      toothless.setLeftDoorOpen(s.leftDoorOpen);
+      toothless.setRightDoorOpen(s.rightDoorOpen);
+      toothless.setBonnetOpen(s.bonnetOpen);
+      toothless.setBootOpen(s.bootOpen);
+      toothless.setHeadlightsOn(s.headlightsOn);
+      toothless.setUnderglowOn(s.underglowOn);
+      toothless.setUnderglowBrightness(s.underglowBrightness);
+      toothlessRef.current = toothless;
+      miataRef.current = null;
+      mclarenRef.current = null;
+      activeGroup = toothless.group;
+      clickTargets.push(
+        toothless.leftDoorHit,
+        toothless.rightDoorHit,
+        toothless.bonnetHit,
+        toothless.bootHit,
+        ...toothless.headlightsHit.children
+      );
     } else {
       const s = curSnap.cars.mclaren;
       const opt = MCLAREN_PAINT_OPTIONS.find((p) => p.id === s.paintId) ?? MCLAREN_PAINT_OPTIONS[0];
@@ -330,6 +416,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       mclaren.setHeadrestTvVisible(Boolean(isAdmin));
       mclarenRef.current = mclaren;
       miataRef.current = null;
+      toothlessRef.current = null;
       activeGroup = mclaren.group;
       clickTargets.push(mclaren.roofHit, mclaren.leftDoorHit, mclaren.rightDoorHit, ...mclaren.headlightsHit.children);
     }
@@ -337,7 +424,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
     activeGroup.scale.setScalar(0.82);
     scene.add(activeGroup);
 
-    // Direct 3D clicking on Roof, Doors & Headlights right inside the Inspector viewport!
+    // Direct 3D clicking on Roof, Doors, Bonnet, Boot & Headlights right inside the Inspector viewport!
     const raycaster = new THREE.Raycaster();
     const pointer = new THREE.Vector2();
     let downX = 0;
@@ -357,13 +444,21 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       const hits = raycaster.intersectObjects(clickTargets, true);
       if (hits.length === 0) return;
       const data = hits[0].object.userData;
-      const targetCarId: CarId = data.carId === 'mclaren' ? 'mclaren' : 'miata';
+      const targetCarId: CarId =
+        data.carId === 'mclaren' ? 'mclaren' : data.carId === 'toothless' ? 'toothless' : 'miata';
       if (data.action === 'car-roof') {
         if (targetCarId === 'mclaren' && mclarenRef.current?.isRoofAnimating()) return;
         universalCarAudioEngine.toggleRoof(targetCarId);
+      } else if (data.action === 'car-bonnet') {
+        universalCarAudioEngine.toggleBonnet(targetCarId);
+      } else if (data.action === 'car-boot') {
+        universalCarAudioEngine.toggleBoot(targetCarId);
       } else if (data.action === 'car-door' && (data.side === 'left' || data.side === 'right')) {
         universalCarAudioEngine.toggleDoor(targetCarId, data.side);
-      } else if (data.action === 'car-headlights' && (data.carId === 'miata' || data.carId === 'mclaren')) {
+      } else if (
+        data.action === 'car-headlights' &&
+        (data.carId === 'miata' || data.carId === 'mclaren' || data.carId === 'toothless')
+      ) {
         universalCarAudioEngine.toggleHeadlights(data.carId);
       }
     };
@@ -420,6 +515,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
 
       miataRef.current?.updateAnimation(dt, beatEnergy, reactive);
       mclarenRef.current?.updateAnimation(dt, beatEnergy, reactive);
+      toothlessRef.current?.updateAnimation(dt, beatEnergy, reactive);
       const isRoofAnim = Boolean(mclarenRef.current?.isRoofAnimating());
       if (isRoofAnim !== roofAnimRef.current) {
         roofAnimRef.current = isRoofAnim;
@@ -461,8 +557,10 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
       controls.dispose();
       miataRef.current?.dispose();
       mclarenRef.current?.dispose();
+      toothlessRef.current?.dispose();
       miataRef.current = null;
       mclarenRef.current = null;
+      toothlessRef.current = null;
       floorGeo.dispose();
       floorMat.dispose();
       goldRingGeo.dispose();
@@ -480,13 +578,65 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
 
   const bothDoorsOpen = activeCarState.leftDoorOpen && activeCarState.rightDoorOpen;
 
+  const resetCameraToExterior = () => {
+    setInteriorView(false);
+    if (cameraRef.current && controlsRef.current) {
+      if (carId === 'miata') {
+        cameraRef.current.position.set(4.15, 1.72, 4.45);
+      } else if (carId === 'toothless') {
+        cameraRef.current.position.set(4.65, 1.85, 4.95);
+      } else {
+        cameraRef.current.position.set(4.85, 2.05, 5.15);
+      }
+      controlsRef.current.target.set(0, 0.56, 0);
+      controlsRef.current.update();
+    }
+  };
+
+  const handleToggleInteriorView = () => {
+    if (interiorView) {
+      resetCameraToExterior();
+      return;
+    }
+    universalCarAudioEngine.updateCarState(carId, { leftDoorOpen: true, rightDoorOpen: true });
+    setInteriorView(true);
+    if (cameraRef.current && controlsRef.current) {
+      cameraRef.current.position.set(1.92, 1.24, 0.78);
+      controlsRef.current.target.set(0.06, 0.66, 0.22);
+      controlsRef.current.update();
+    }
+  };
+
   const handleTalkToCar = () => {
     universalCarAudioEngine.triggerTalkChirp(carId);
     setTalkStatus(
-      carId === 'miata' ? 'Miata responded! *chirp-chirp* ✨' : 'McLaren responded! *beep-beep* ✨'
+      carId === 'miata'
+        ? 'Miata responded! *chirp-chirp* ✨'
+        : carId === 'toothless'
+          ? 'Toothless purred! *vroom-chirp* 🖤'
+          : 'McLaren responded! *beep-beep* ✨'
     );
     window.setTimeout(() => setTalkStatus(null), 2200);
   };
+
+  const handleAddPhotosFiles = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    if (!isAdmin) return;
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+    setPhotoBusy(true);
+    try {
+      await addPhotosForCar(carId, files);
+    } finally {
+      setPhotoBusy(false);
+      e.target.value = '';
+    }
+  };
+
+  const activePlateLabel =
+    carId === 'miata' ? 'UMESH 61566' : carId === 'toothless' ? 'TOOTHLESS' : 'WAVELORD 2255';
+
+  const activeShortName =
+    carId === 'miata' ? 'Miata MX-5' : carId === 'toothless' ? 'Toothless' : 'McLaren';
 
   return (
     <div className="fixed inset-0 z-50 bg-black/88 flex items-center justify-center p-2 sm:p-5 overflow-y-auto">
@@ -495,29 +645,31 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 sm:px-6 py-3.5 border-b border-[#D4AF37]/25 bg-[#0A0807]">
           <div className="min-w-0">
             <h2 className="font-serif-display text-xl sm:text-2xl text-[#F5EFE4] font-semibold truncate">
-              {CAR_LABELS[carId]} — {carId === 'miata' ? 'UMESH 61566' : 'WAVELORD 2255'}
+              {CAR_LABELS[carId]} — {activePlateLabel}
             </h2>
             <p className="text-[11px] sm:text-xs text-[#EBD078] truncate">
               {carId === 'miata'
                 ? 'Tap Roof to fold · Tap Doors or Headlights'
-                : 'Spider Top · Dihedral Butterfly Doors · Tap Headlights'}
+                : carId === 'toothless'
+                  ? 'Restored Showroom Gloss Black · Tap Doors / Bonnet / Boot / Lights'
+                  : 'Spider Top · Dihedral Butterfly Doors · Tap Headlights'}
             </p>
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
             <div className="inline-flex rounded-xl bg-[#191410] border border-[#D4AF37]/30 p-0.5">
-              {(['miata', 'mclaren'] as CarId[]).map((id) => (
+              {(['miata', 'mclaren', 'toothless'] as CarId[]).map((id) => (
                 <button
                   key={id}
                   type="button"
                   onClick={() => handleSelectCar(id)}
-                  className={`px-3 py-1.5 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${
+                  className={`px-2.5 sm:px-3 py-1.5 rounded-lg text-[11px] font-semibold transition whitespace-nowrap ${
                     carId === id
                       ? 'bg-[#D4AF37] text-[#0A0A0A]'
                       : 'text-[#CFC5B6] hover:text-[#F5EFE4]'
                   }`}
                 >
-                  {id === 'miata' ? 'Miata MX-5' : 'McLaren'}
+                  {id === 'miata' ? 'Miata MX-5' : id === 'mclaren' ? 'McLaren' : 'Toothless'}
                 </button>
               ))}
             </div>
@@ -532,12 +684,14 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
           </div>
         </div>
 
-        {/* 3D Viewport or Photo Gallery */}
+        {/* 3D Viewport or Original Photos Gallery */}
         {!showPhotos ? (
           <div className="relative w-full h-[340px] sm:h-[430px] bg-[#0B0B0E]">
             <div ref={mountRef} className="w-full h-full touch-none" />
             <div className="pointer-events-none absolute top-3 left-3 max-w-[calc(100%-104px)] truncate bg-black/75 border border-[#D4AF37]/30 rounded-lg px-2.5 py-1 text-[11px] text-[#EBD078]">
-              Drag to orbit · Tap Roof / Doors / Lights
+              {carId === 'toothless'
+                ? 'Drag to orbit · Tap Doors / Bonnet / Boot / Lights'
+                : 'Drag to orbit · Tap Roof / Doors / Lights'}
             </div>
             {talkStatus && (
               <div className="pointer-events-none absolute bottom-3 left-1/2 -translate-x-1/2 bg-[#0C0E12]/90 border border-[#D4AF37]/60 rounded-xl px-4 py-1.5 text-xs font-semibold text-[#F8E7A6] shadow-xl">
@@ -546,17 +700,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
             )}
             <button
               type="button"
-              onClick={() => {
-                if (cameraRef.current && controlsRef.current) {
-                  if (carId === 'miata') {
-                    cameraRef.current.position.set(4.15, 1.72, 4.45);
-                  } else {
-                    cameraRef.current.position.set(4.85, 2.05, 5.15);
-                  }
-                  controlsRef.current.target.set(0, 0.56, 0);
-                  controlsRef.current.update();
-                }
-              }}
+              onClick={resetCameraToExterior}
               className="absolute top-3 right-3 min-h-[34px] px-2.5 py-1 rounded-lg bg-black/75 border border-white/15 text-[11px] text-[#EAE2D3] flex items-center gap-1 hover:border-[#D4AF37]"
             >
               <RotateCcw className="w-3.5 h-3.5" />
@@ -585,7 +729,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
               </div>
             )}
 
-            {/* Admin-only 4-tab Car Cinema overlay (Videos + YouTube + User MP3s + YT List) */}
+            {/* Admin-only 4-tab Car Cinema overlay */}
             {isAdmin && cinemaOpen && (
               <CarCinemaPanel
                 carId={carId}
@@ -596,31 +740,141 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
           </div>
         ) : (
           <div className="p-4 sm:p-6 bg-[#0E0B09] space-y-4 max-h-[430px] overflow-y-auto">
-            <div className="flex items-center justify-between">
-              <p className="text-xs text-[#EBD078] font-medium">McLaren 720S Reference Photos</p>
-              <button
-                type="button"
-                onClick={() => setShowPhotos(false)}
-                className="text-xs text-[#D4AF37] underline"
-              >
-                Back to 3D Car
-              </button>
-            </div>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {MCLAREN_PHOTOS.map((p) => (
-                <div
-                  key={p.id}
-                  className="rounded-xl bg-[#1A1614] border border-[#D4AF37]/30 overflow-hidden"
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p className="text-sm font-semibold text-[#F5EFE4]">
+                  Original Photos - Before 3D Render
+                </p>
+                <p className="text-[11px] text-[#EBD078]">
+                  {CAR_LABELS[carId]} · {carPhotos.length} {carPhotos.length === 1 ? 'photo' : 'photos'}
+                </p>
+              </div>
+
+              <div className="flex items-center gap-2">
+                {isAdmin && (
+                  <>
+                    <input
+                      ref={photoFileInputRef}
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      onChange={handleAddPhotosFiles}
+                      className="hidden"
+                    />
+                    <button
+                      type="button"
+                      disabled={photoBusy}
+                      onClick={() => photoFileInputRef.current?.click()}
+                      className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold flex items-center gap-1.5 hover:brightness-105 disabled:opacity-60"
+                    >
+                      <Plus className="w-4 h-4" />
+                      <span>{photoBusy ? 'Adding...' : 'Add Photo'}</span>
+                    </button>
+                  </>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setExpandedPhoto(null);
+                    setShowPhotos(false);
+                  }}
+                  aria-label="Close Original Photos"
+                  className="min-h-[36px] min-w-[36px] px-2.5 py-1.5 rounded-xl bg-[#1C1713] border border-[#D4AF37]/35 text-[#F5EFE4] flex items-center justify-center gap-1 text-xs hover:border-[#D4AF37]"
                 >
-                  <img
-                    src={p.img}
-                    alt={p.title}
-                    className="w-full aspect-[16/10] object-cover"
-                  />
-                  <p className="px-3 py-2 text-[11px] font-medium text-[#EAE2D3]">{p.title}</p>
-                </div>
-              ))}
+                  <X className="w-4 h-4" />
+                  <span>Close</span>
+                </button>
+              </div>
             </div>
+
+            {carPhotos.length === 0 ? (
+              <div className="rounded-2xl border border-dashed border-[#D4AF37]/30 bg-[#15110E] p-8 text-center space-y-3">
+                <ImageIcon className="w-8 h-8 mx-auto text-[#D4AF37]/70" />
+                <p className="text-xs sm:text-sm text-[#DDD3C3]">
+                  {isAdmin
+                    ? 'No original photos yet - tap Add Photo'
+                    : 'No original photos yet'}
+                </p>
+                {isAdmin && (
+                  <button
+                    type="button"
+                    disabled={photoBusy}
+                    onClick={() => photoFileInputRef.current?.click()}
+                    className="min-h-[38px] px-4 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    <span>Add Photo</span>
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                {carPhotos.map((p) => (
+                  <div
+                    key={p.id}
+                    className="group relative rounded-xl bg-[#1A1614] border border-[#D4AF37]/30 overflow-hidden flex flex-col"
+                  >
+                    <button
+                      type="button"
+                      onClick={() => setExpandedPhoto(p)}
+                      className="block w-full text-left focus:outline-none"
+                    >
+                      <img
+                        src={p.url}
+                        alt={p.caption}
+                        className="w-full aspect-[4/3] object-cover bg-black"
+                      />
+                    </button>
+                    {isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => void deletePhotoForCar(p.id)}
+                        title="Delete photo (Admin only)"
+                        aria-label={`Delete ${p.caption}`}
+                        className="absolute top-2 right-2 min-h-[32px] min-w-[32px] rounded-lg bg-black/75 border border-red-400/50 text-red-200 flex items-center justify-center hover:bg-red-950/90"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <div className="px-3 py-2 flex items-center justify-between gap-2">
+                      <p className="text-xs font-medium text-[#EAE2D3] truncate">{p.caption}</p>
+                      {p.angleLabel && (
+                        <span className="text-[10px] text-[#C5B9A6] shrink-0">{p.angleLabel}</span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {expandedPhoto && (
+              <div className="fixed inset-0 z-[60] bg-black/92 flex flex-col items-center justify-center p-4">
+                <div className="max-w-3xl w-full bg-[#120F0C] border border-[#D4AF37]/45 rounded-2xl overflow-hidden shadow-2xl">
+                  <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#D4AF37]/20">
+                    <span className="text-xs font-semibold text-[#F5EFE4]">
+                      {expandedPhoto.caption}
+                      {expandedPhoto.angleLabel ? ` · ${expandedPhoto.angleLabel}` : ''}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setExpandedPhoto(null)}
+                      aria-label="Close expanded photo"
+                      className="min-h-[34px] min-w-[34px] rounded-lg bg-[#1D1813] text-[#F5EFE4] flex items-center justify-center border border-white/15"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+                  <div className="bg-black flex items-center justify-center max-h-[72vh]">
+                    <img
+                      src={expandedPhoto.url}
+                      alt={expandedPhoto.caption}
+                      className="max-h-[72vh] w-auto object-contain"
+                    />
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -650,58 +904,75 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
                     <span>{opt.label}</span>
                   </button>
                 ))
-              : MCLAREN_PAINT_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => universalCarAudioEngine.setPaint('mclaren', opt.id)}
-                    className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition ${
-                      activeCarState.paintId === opt.id
-                        ? 'border-[#D4AF37] bg-[#241C16] text-[#F5EFE4]'
-                        : 'border-white/15 bg-[#171310] text-[#CFC5B6] hover:border-[#D4AF37]/50'
-                    }`}
-                  >
-                    <span
-                      className="w-3.5 h-3.5 rounded-full border border-white/40"
-                      style={{ backgroundColor: opt.hex }}
-                    />
-                    <span>{opt.label}</span>
-                  </button>
-                ))}
+              : carId === 'toothless'
+                ? TOOTHLESS_PAINT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => universalCarAudioEngine.setPaint('toothless', opt.id)}
+                      className="min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border border-[#D4AF37] bg-[#241C16] text-[#F5EFE4]"
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/40"
+                        style={{ backgroundColor: opt.hex }}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  ))
+                : MCLAREN_PAINT_OPTIONS.map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => universalCarAudioEngine.setPaint('mclaren', opt.id)}
+                      className={`min-h-[36px] px-3 py-1 rounded-xl text-[11px] font-semibold flex items-center gap-1.5 border transition ${
+                        activeCarState.paintId === opt.id
+                          ? 'border-[#D4AF37] bg-[#241C16] text-[#F5EFE4]'
+                          : 'border-white/15 bg-[#171310] text-[#CFC5B6] hover:border-[#D4AF37]/50'
+                      }`}
+                    >
+                      <span
+                        className="w-3.5 h-3.5 rounded-full border border-white/40"
+                        style={{ backgroundColor: opt.hex }}
+                      />
+                      <span>{opt.label}</span>
+                    </button>
+                  ))}
           </div>
 
-          {/* Roof / Doors / Lights / Underglow / Music Reactive / Talk */}
+          {/* Roof / Doors / Bonnet / Boot / Interior / Photos / Lights / Underglow / Music Reactive / Talk */}
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={carId === 'mclaren' && roofAnimating}
-              onClick={() => {
-                if (carId === 'mclaren' && (roofAnimating || mclarenRef.current?.isRoofAnimating())) return;
-                universalCarAudioEngine.toggleRoof(carId);
-              }}
-              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition disabled:opacity-60 disabled:cursor-not-allowed ${
-                activeCarState.roofOpen
-                  ? carId === 'miata'
-                    ? 'bg-[#9E0B1A] text-[#FFF5F5] border-[#FF5A6E]'
-                    : 'bg-[#007D8A] text-[#F5FFFF] border-[#00E5FF]'
-                  : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/40 hover:border-[#D4AF37]'
-              }`}
-            >
-              <ChevronUp
-                className={`w-4 h-4 transition-transform ${
-                  activeCarState.roofOpen ? 'rotate-180' : ''
+            {(carId === 'miata' || carId === 'mclaren') && (
+              <button
+                type="button"
+                disabled={carId === 'mclaren' && roofAnimating}
+                onClick={() => {
+                  if (carId === 'mclaren' && (roofAnimating || mclarenRef.current?.isRoofAnimating())) return;
+                  universalCarAudioEngine.toggleRoof(carId);
+                }}
+                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition disabled:opacity-60 disabled:cursor-not-allowed ${
+                  activeCarState.roofOpen
+                    ? carId === 'miata'
+                      ? 'bg-[#9E0B1A] text-[#FFF5F5] border-[#FF5A6E]'
+                      : 'bg-[#007D8A] text-[#F5FFFF] border-[#00E5FF]'
+                    : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/40 hover:border-[#D4AF37]'
                 }`}
-              />
-              <span>
-                {carId === 'miata'
-                  ? activeCarState.roofOpen
-                    ? 'Close Soft-Top'
-                    : 'Fold Soft-Top Down'
-                  : activeCarState.roofOpen
-                    ? 'Close Spider Roof'
-                    : 'Open Spider Roof'}
-              </span>
-            </button>
+              >
+                <ChevronUp
+                  className={`w-4 h-4 transition-transform ${
+                    activeCarState.roofOpen ? 'rotate-180' : ''
+                  }`}
+                />
+                <span>
+                  {carId === 'miata'
+                    ? activeCarState.roofOpen
+                      ? 'Close Soft-Top'
+                      : 'Fold Soft-Top Down'
+                    : activeCarState.roofOpen
+                      ? 'Close Spider Roof'
+                      : 'Open Spider Roof'}
+                </span>
+              </button>
+            )}
 
             <button
               type="button"
@@ -713,7 +984,68 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
               }`}
             >
               <DoorOpen className="w-4 h-4" />
-              <span>{bothDoorsOpen ? 'Close Doors' : 'Open Doors'}</span>
+              <span>{bothDoorsOpen ? 'Close Doors' : 'Doors'}</span>
+            </button>
+
+            {carId === 'toothless' && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.toggleBonnet('toothless')}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                    activeCarState.bonnetOpen
+                      ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                      : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/35 hover:border-[#D4AF37]'
+                  }`}
+                >
+                  <CarFront className="w-4 h-4" />
+                  <span>{activeCarState.bonnetOpen ? 'Close Bonnet' : 'Bonnet'}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => universalCarAudioEngine.toggleBoot('toothless')}
+                  className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                    activeCarState.bootOpen
+                      ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                      : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/35 hover:border-[#D4AF37]'
+                  }`}
+                >
+                  <PackageOpen className="w-4 h-4" />
+                  <span>{activeCarState.bootOpen ? 'Close Boot' : 'Boot'}</span>
+                </button>
+              </>
+            )}
+
+            <button
+              type="button"
+              onClick={handleToggleInteriorView}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                interiorView
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1D1813] text-[#F3DFA0] border-[#D4AF37]/35 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Armchair className="w-4 h-4" />
+              <span>{interiorView ? 'Exterior' : 'Interior'}</span>
+            </button>
+
+            {/* Photos Button on EVERY car right beside Doors / Bonnet / Boot / Interior */}
+            <button
+              type="button"
+              onClick={() => {
+                if (cinemaOpen) handleCloseCinema();
+                setExpandedPhoto(null);
+                setShowPhotos((v) => !v);
+              }}
+              className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
+                showPhotos
+                  ? 'bg-[#3A020D] text-[#F5EFE4] border-[#D4AF37]'
+                  : 'bg-[#1D1813] text-[#EAE2D3] border-[#D4AF37]/40 hover:border-[#D4AF37]'
+              }`}
+            >
+              <ImageIcon className="w-4 h-4" />
+              <span>{showPhotos ? 'Back to 3D' : 'Photos'}</span>
             </button>
 
             <button
@@ -787,24 +1119,6 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
                 <span>Car Cinema</span>
               </button>
             )}
-
-            {carId === 'mclaren' && (
-              <button
-                type="button"
-                onClick={() => {
-                  if (cinemaOpen) handleCloseCinema();
-                  setShowPhotos((v) => !v);
-                }}
-                className={`min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-semibold flex items-center gap-1.5 border transition ${
-                  showPhotos
-                    ? 'bg-[#3A020D] text-[#F5EFE4] border-[#D4AF37]/60'
-                    : 'bg-[#1D1813] text-[#EAE2D3] border-white/15 hover:border-[#D4AF37]'
-                }`}
-              >
-                <ImageIcon className="w-4 h-4" />
-                <span>{showPhotos ? 'Explore 3D' : 'Photos'}</span>
-              </button>
-            )}
           </div>
 
           {/* Admin-only Shared Universal Car Sound System (completely hidden when locked) */}
@@ -814,7 +1128,7 @@ export const ToothlessViewerModal: React.FC<ToothlessViewerModalProps> = ({
                 <div className="flex items-center gap-2 min-w-0">
                   <p className="text-[11px] uppercase tracking-[0.14em] text-[#D4AF37] flex items-center gap-1.5 whitespace-nowrap">
                     <Music className="w-3.5 h-3.5" />
-                    <span>Universal Car Sound System · Active: {carId === 'miata' ? 'Miata MX-5' : 'McLaren'}</span>
+                    <span>Universal Car Sound System · Active: {activeShortName}</span>
                   </p>
                 </div>
 

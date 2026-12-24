@@ -1233,7 +1233,7 @@ export default function App() {
                           statueAudioEngine.playTrack();
                         }
                       }}
-                      onOpenToothless={() => openCarPreviewDebounced('miata')}
+                      onOpenToothless={() => openCarPreviewDebounced('toothless')}
                       onOpenCar={(carId) => openCarPreviewDebounced(carId)}
                       onOpenSecretDrawer={() => setSecretDrawerOpen(true)}
                       onOpenGuestbook={() => setGuestbookOpen(true)}

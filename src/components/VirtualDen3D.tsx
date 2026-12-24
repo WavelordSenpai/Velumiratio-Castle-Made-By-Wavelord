@@ -6,6 +6,7 @@ import {
   ArrowRight,
   ArrowUp,
   BookOpen,
+  CarFront,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -16,11 +17,14 @@ import {
   DoorOpen,
   Eye,
   Film,
+  Image as ImageIcon,
+  Lightbulb,
   Maximize2,
   Minimize2,
   Moon,
   Music,
   Music2,
+  PackageOpen,
   PartyPopper,
   PenTool,
   Play,
@@ -60,6 +64,7 @@ import { buildGrandPianoMesh } from '../three/buildPianoMesh';
 import { buildViolinStatueMesh } from '../three/buildStatueMesh';
 import { buildMcLarenMesh, MCLAREN_PAINT_OPTIONS } from '../three/buildMcLarenMesh';
 import { buildMiataMesh, MIATA_PAINT_OPTIONS } from '../three/buildMiataMesh';
+import { buildToothlessMesh } from '../three/buildToothlessMesh';
 import { universalCarAudioEngine, type CarId } from '../utils/carUniversalAudio';
 import {
   buildGardenOutsideMesh,
@@ -102,7 +107,8 @@ type DenTarget =
   | 'statue'
   | 'window'
   | 'guestbook'
-  | 'bells';
+  | 'bells'
+  | 'lounge';
 type TimePreset = 'auto' | 'day' | 'evening' | 'night';
 type ResolvedAtmosphere = 'day' | 'evening' | 'night';
 
@@ -157,6 +163,7 @@ const CAMERA_PRESETS: Record<
   window: { pos: [-3.85, 2.42, -0.3], look: [-13.5, -1.0, -0.3] },
   guestbook: { pos: [-1.55, 1.80, 2.05], look: [-3.65, 1.05, 2.05] },
   bells: { pos: [2.65, 1.72, 2.66], look: [5.00, 1.48, 2.66] },
+  lounge: { pos: [1.72, 1.24, -0.78], look: [2.46, 0.56, -1.84] },
 };
 
 const OBSTACLES_XZ = [
@@ -588,6 +595,8 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   const [activeZone, setActiveZone] = useState<DenTarget>('overview');
   const [selectedTablePen, setSelectedTablePen] = useState<PenModel | null>(null);
   const [deskPromptOpen, setDeskPromptOpen] = useState(false);
+  const [toothlessCardOpen, setToothlessCardOpen] = useState(false);
+  const [toothlessUiSnap, setToothlessUiSnap] = useState(() => universalCarAudioEngine.getSnapshot().cars.toothless);
   const [hoveredBook, setHoveredBook] = useState<LibraryBook | null>(null);
   const [pullingBook, setPullingBook] = useState<LibraryBook | null>(null);
   const [dockCollapsed, setDockCollapsed] = useState(false);
@@ -681,6 +690,12 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
   }, [isAdmin]);
 
   useEffect(() => {
+    return universalCarAudioEngine.subscribe((s) => {
+      setToothlessUiSnap(s.cars.toothless);
+    });
+  }, []);
+
+  useEffect(() => {
     if (!memorialOpen) {
       setMemorialVideoPlaying(false);
     }
@@ -759,6 +774,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     desiredPresetRef.current = zone;
     if (zone !== 'table') setSelectedTablePen(null);
     if (zone !== 'desk') setDeskPromptOpen(false);
+    if (zone !== 'lounge') setToothlessCardOpen(false);
   };
 
   const handleToggleLookMode = () => {
@@ -3011,9 +3027,27 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
     );
     scene.add(mclarenAsm.group);
 
+    // TOOTHLESS (RESTORED SHOWROOM GLOSS BLACK MAZDA 6) ON CIGAR LOUNGE TABLE BESIDE CIGAR HUMIDOR BOX
+    const toothlessTableShadow = makeContactShadow(0.24, 0.48, 2.47, 0.481, -1.60);
+    toothlessTableShadow.rotation.order = 'YXZ';
+    toothlessTableShadow.rotation.y = -Math.PI * 0.40;
+    const toothlessAsm = buildToothlessMesh({ scale: 0.088, withLightCones: false, hitTagPrefix: 'den-toothless' });
+    toothlessAsm.group.position.set(2.47, 0.48, -1.60);
+    toothlessAsm.group.rotation.y = -Math.PI * 0.40;
+    clickables.push(
+      toothlessAsm.leftDoorHit,
+      toothlessAsm.rightDoorHit,
+      toothlessAsm.bonnetHit,
+      toothlessAsm.bootHit,
+      ...toothlessAsm.headlightsHit.children,
+      toothlessAsm.hitBox
+    );
+    scene.add(toothlessAsm.group);
+
     const lastCarTalkId: Record<CarId, number> = {
       miata: universalCarAudioEngine.getSnapshot().cars.miata.talkPulseId,
       mclaren: universalCarAudioEngine.getSnapshot().cars.mclaren.talkPulseId,
+      toothless: universalCarAudioEngine.getSnapshot().cars.toothless.talkPulseId,
     };
 
     // ANCIENT TOME GUESTBOOK STAND (left quiet zone beside Piano — Piano + Guestbook together)
@@ -3324,7 +3358,13 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         const bellsHit = hits.find((h) => h.object.userData?.action === 'bells-cabinet');
         const carPartHit = hits.find((h) => {
           const act = h.object.userData?.action;
-          return act === 'car-roof' || act === 'car-door' || act === 'car-headlights';
+          return (
+            act === 'car-roof' ||
+            act === 'car-door' ||
+            act === 'car-headlights' ||
+            act === 'car-bonnet' ||
+            act === 'car-boot'
+          );
         });
         const carOpenHit = hits.find((h) => h.object.userData?.action === 'car-open');
         const data = (
@@ -3388,18 +3428,58 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
           callbacksRef.current.onOpenBookshelf(targetBk ? targetBk.id : String(data.bookId));
         } else if (data.action === 'car-roof' && (data.carId === 'miata' || data.carId === 'mclaren')) {
           universalCarAudioEngine.toggleRoof(data.carId);
+        } else if (data.action === 'car-bonnet' && data.carId === 'toothless') {
+          universalCarAudioEngine.toggleBonnet('toothless');
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setToothlessCardOpen(true);
+        } else if (data.action === 'car-boot' && data.carId === 'toothless') {
+          universalCarAudioEngine.toggleBoot('toothless');
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setToothlessCardOpen(true);
         } else if (
           data.action === 'car-door' &&
-          (data.carId === 'miata' || data.carId === 'mclaren') &&
+          (data.carId === 'miata' || data.carId === 'mclaren' || data.carId === 'toothless') &&
           (data.side === 'left' || data.side === 'right')
         ) {
           universalCarAudioEngine.toggleDoor(data.carId, data.side);
+          if (data.carId === 'toothless') {
+            setSelectedTablePen(null);
+            setDeskPromptOpen(false);
+            setToothlessCardOpen(true);
+          }
         } else if (
           data.action === 'car-headlights' &&
-          (data.carId === 'miata' || data.carId === 'mclaren')
+          (data.carId === 'miata' || data.carId === 'mclaren' || data.carId === 'toothless')
         ) {
           universalCarAudioEngine.toggleHeadlights(data.carId);
-        } else if (data.action === 'car-open' && (data.carId === 'miata' || data.carId === 'mclaren')) {
+          if (data.carId === 'toothless') {
+            setSelectedTablePen(null);
+            setDeskPromptOpen(false);
+            setToothlessCardOpen(true);
+          }
+        } else if (
+          data.action === 'car-open' &&
+          data.carId === 'toothless'
+        ) {
+          // Keep Toothless right on the table & open/toggle doors, bonnet & boot in place!
+          setSelectedTablePen(null);
+          setDeskPromptOpen(false);
+          setToothlessCardOpen(true);
+          universalCarAudioEngine.selectCar('toothless');
+          const cur = universalCarAudioEngine.getSnapshot().cars.toothless;
+          const anyOpen = cur.leftDoorOpen || cur.rightDoorOpen || cur.bonnetOpen || cur.bootOpen;
+          universalCarAudioEngine.updateCarState('toothless', {
+            leftDoorOpen: !anyOpen,
+            rightDoorOpen: !anyOpen,
+            bonnetOpen: !anyOpen,
+            bootOpen: !anyOpen,
+          });
+        } else if (
+          data.action === 'car-open' &&
+          (data.carId === 'miata' || data.carId === 'mclaren')
+        ) {
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
           universalCarAudioEngine.selectCar(data.carId);
@@ -3411,7 +3491,16 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         } else if (data.action === 'toothless') {
           setSelectedTablePen(null);
           setDeskPromptOpen(false);
-          callbacksRef.current.onOpenToothless?.();
+          setToothlessCardOpen(true);
+          universalCarAudioEngine.selectCar('toothless');
+          const cur = universalCarAudioEngine.getSnapshot().cars.toothless;
+          const anyOpen = cur.leftDoorOpen || cur.rightDoorOpen || cur.bonnetOpen || cur.bootOpen;
+          universalCarAudioEngine.updateCarState('toothless', {
+            leftDoorOpen: !anyOpen,
+            rightDoorOpen: !anyOpen,
+            bonnetOpen: !anyOpen,
+            bootOpen: !anyOpen,
+          });
         } else if (data.action === 'secret-drawer') {
           // Clicking the visible gold W handle slides the drawer smoothly open/shut & opens archive/PIN modal
           callbacksRef.current.onOpenSecretDrawer?.();
@@ -3892,6 +3981,25 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         carSnapLive.musicReactive && carSnapLive.isPlaying && carSnapLive.activeCarId === 'mclaren'
       );
 
+      const toothlessState = carSnapLive.cars.toothless;
+      toothlessAsm.setLeftDoorOpen(toothlessState.leftDoorOpen);
+      toothlessAsm.setRightDoorOpen(toothlessState.rightDoorOpen);
+      toothlessAsm.setBonnetOpen(toothlessState.bonnetOpen);
+      toothlessAsm.setBootOpen(toothlessState.bootOpen);
+      toothlessAsm.setHeadlightsOn(toothlessState.headlightsOn);
+      toothlessAsm.setUnderglowOn(toothlessState.underglowOn);
+      toothlessAsm.setUnderglowBrightness(toothlessState.underglowBrightness);
+      if (toothlessState.talkPulseId !== lastCarTalkId.toothless) {
+        lastCarTalkId.toothless = toothlessState.talkPulseId;
+        toothlessAsm.triggerTalkShow();
+      }
+      const toothlessBeat = universalCarAudioEngine.getBeatEnergy('toothless', dt);
+      toothlessAsm.updateAnimation(
+        dt,
+        toothlessBeat,
+        carSnapLive.musicReactive && carSnapLive.isPlaying && carSnapLive.activeCarId === 'toothless'
+      );
+
       // Smooth Preset Glide or Walk D-Pad + WASD/Arrows
       const presetKey = desiredPresetRef.current;
       if (presetKey) {
@@ -4035,6 +4143,7 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
       writersSceneAsm.dispose();
       miataAsm.dispose();
       mclarenAsm.dispose();
+      toothlessAsm.dispose();
       guestbookAsm.dispose();
       cigarLoungeAsm.dispose();
       cigarLoungeRef.current = null;
@@ -4342,6 +4451,115 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
         </div>
       )}
 
+      {/* In-Place Toothless Lounge Table Controls (car stays on table beside Cigar Box!) */}
+      {toothlessCardOpen && !selectedTablePen && !deskPromptOpen && (
+        <div className="absolute top-16 sm:top-24 left-3 right-3 sm:left-4 sm:right-auto sm:w-[400px] z-20 bg-[#120F0D]/95 border border-[#D4AF37]/50 rounded-2xl p-3.5 sm:p-4 shadow-2xl">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-[10px] sm:text-[11px] uppercase tracking-wider text-[#D4AF37]">
+                Cigar Lounge Table · Mazda 6 Sedan
+              </p>
+              <h3 className="font-serif-display text-lg sm:text-xl text-[#F7F1E6] font-semibold">
+                Toothless — Showroom Black
+              </h3>
+            </div>
+            <button
+              type="button"
+              onClick={() => setToothlessCardOpen(false)}
+              className="text-xs text-[#A39A8B] hover:text-white px-2 py-1"
+            >
+              Close
+            </button>
+          </div>
+          <div className="mt-2.5 grid grid-cols-4 gap-1.5">
+            <button
+              type="button"
+              onClick={() => universalCarAudioEngine.toggleDoors('toothless')}
+              className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 border transition ${
+                toothlessUiSnap.leftDoorOpen || toothlessUiSnap.rightDoorOpen
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+              }`}
+            >
+              <DoorOpen className="w-3 h-3" />
+              <span>Doors</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => universalCarAudioEngine.toggleBonnet('toothless')}
+              className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 border transition ${
+                toothlessUiSnap.bonnetOpen
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+              }`}
+            >
+              <ChevronUp className="w-3 h-3" />
+              <span>Bonnet</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => universalCarAudioEngine.toggleBoot('toothless')}
+              className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 border transition ${
+                toothlessUiSnap.bootOpen
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+              }`}
+            >
+              <PackageOpen className="w-3 h-3" />
+              <span>Boot</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => universalCarAudioEngine.toggleHeadlights('toothless')}
+              className={`min-h-[34px] px-2 py-1 rounded-lg text-[11px] font-medium flex items-center justify-center gap-1 border transition ${
+                toothlessUiSnap.headlightsOn
+                  ? 'bg-[#38BDF8] text-[#071520] border-[#38BDF8]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/30 hover:border-[#D4AF37]'
+              }`}
+            >
+              <Lightbulb className="w-3 h-3" />
+              <span>Lights</span>
+            </button>
+          </div>
+          <div className="mt-2.5 flex gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  (window as unknown as { __openCarPhotosTab?: boolean }).__openCarPhotosTab = true;
+                }
+                if (callbacksRef.current.onOpenCar) {
+                  callbacksRef.current.onOpenCar('toothless');
+                } else {
+                  callbacksRef.current.onOpenToothless?.();
+                }
+              }}
+              className="min-h-[36px] flex-1 px-3 py-1.5 rounded-xl bg-[#D4AF37] text-[#0A0A0A] font-semibold text-xs flex items-center justify-center gap-1.5 hover:bg-[#E7C658] transition"
+            >
+              <ImageIcon className="w-3.5 h-3.5" />
+              <span>Photos</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                if (typeof window !== 'undefined') {
+                  (window as unknown as { __openCarPhotosTab?: boolean }).__openCarPhotosTab = false;
+                }
+                if (callbacksRef.current.onOpenCar) {
+                  callbacksRef.current.onOpenCar('toothless');
+                } else {
+                  callbacksRef.current.onOpenToothless?.();
+                }
+              }}
+              className="min-h-[36px] flex-1 px-3 py-1.5 rounded-xl bg-[#241B14] border border-[#D4AF37]/50 text-[#F4E3AE] font-medium text-xs flex items-center justify-center gap-1.5 hover:bg-[#31241A] transition"
+            >
+              <CarFront className="w-3.5 h-3.5" />
+              <span>3D Garage</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Collapsible Bottom Dock */}
       <div className="absolute bottom-2.5 sm:bottom-4 left-1/2 -translate-x-1/2 z-20 w-[min(940px,96vw)] flex flex-col items-center">
         <div className="flex items-center gap-1.5 mb-1">
@@ -4409,6 +4627,22 @@ export const VirtualDen3D: React.FC<VirtualDen3DProps> = ({
             >
               <ShoppingBag className="w-3.5 h-3.5" />
               <span>Table Shop</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                jumpTo('lounge');
+                setToothlessCardOpen(true);
+              }}
+              className={`min-h-[36px] sm:min-h-[42px] px-2.5 sm:px-3 py-1.5 rounded-xl text-[11px] sm:text-xs font-medium flex items-center gap-1.5 border transition whitespace-nowrap shrink-0 ${
+                activeZone === 'lounge'
+                  ? 'bg-[#D4AF37] text-[#0A0A0A] border-[#D4AF37]'
+                  : 'bg-[#1B1714] text-[#EAE2D3] border-[#D4AF37]/25 hover:border-[#D4AF37]'
+              }`}
+            >
+              <CarFront className="w-3.5 h-3.5" />
+              <span>Cigar Lounge</span>
             </button>
 
             <button
