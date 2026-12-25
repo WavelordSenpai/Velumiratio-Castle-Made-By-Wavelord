@@ -452,9 +452,24 @@ function buildHoodAndNoseSurface(): THREE.BufferGeometry {
   );
 }
 
+/** Exact front fender surface evaluator shared with buildCurvedSidePanel & front bumper seam lock */
+function evalFrontSidePanelPoint(side: 1 | -1, z: number, v: number): [number, number, number] {
+  const yBot = bottomYAt(z);
+  const yTop = beltlineYAt(z);
+  const y = yBot + (yTop - yBot) * v;
+  const hw = halfWidthAt(z);
+  const bellyOut = Math.sin(Math.pow(v, 0.85) * Math.PI) * 0.046;
+  const topTuck = Math.pow(v, 2.3) * 0.095;
+  const rockerTuck = Math.pow(1 - v, 2.6) * 0.055;
+  const channel = sideChannelIndentAt(z, v);
+  const noseTuck = z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 * v : 0;
+  const xMag = Math.max(0.18, hw + bellyOut - topTuck - rockerTuck - channel - noseTuck);
+  return [side * xMag, y, z];
+}
+
 /**
  * Exact McLaren 720S front bumper corner curve shared by:
- *   - front bumper fascia
+ *   - front bumper fascia (0.000mm seam lock to BOTH front fenders!)
  *   - hood front lip (exact seam lock!)
  *   - flush chin pan / splitter (zero gap underneath car!)
  *   - seated corner eye-socket headlights wrapping front-to-side!
@@ -465,16 +480,24 @@ function evalFrontBumperPoint(s: number, u: number): [number, number, number] {
   const zTop = frontEdgeZAt(absS);
   const yBot = 0.130;
   const yTop = hoodSurfaceY(absS, zTop);
-  const y = yBot + (yTop - yBot) * u;
+  const yCenter = yBot + (yTop - yBot) * u;
   const topXMag = Math.abs(hoodCornerX(side, absS, zTop));
-  // Smooth belly fades cleanly to 0 at absS=1 so bumper meets side fender seam with zero step/slash!
-  const seamFade = 1 - Math.pow(absS, 3.2);
+
+  // Lock smoothly into the exact front fender leading edge at absS = 1.0 (eliminates 10.8cm corner hole!)
+  const [fEdgeX, fEdgeY, fEdgeZ] = evalFrontSidePanelPoint(side, frontEdgeZAt(1), u);
+  const cornerBlend = Math.pow(absS, 2.6);
+  const seamFade = 1 - cornerBlend;
+
   const bellyOut = Math.sin(Math.pow(u, 0.85) * Math.PI) * 0.018 * seamFade;
-  const sideBellyMatch = Math.sin(Math.pow(u, 0.85) * Math.PI) * 0.046 * Math.pow(absS, 3.2);
-  const bottomLeanX = (1 - u) * 0.012 * seamFade - Math.pow(1 - u, 2.6) * 0.055 * Math.pow(absS, 3.2);
-  const x = side * (topXMag + bellyOut + sideBellyMatch + bottomLeanX);
+  const bottomLeanX = (1 - u) * 0.012 * seamFade;
+  const xCenter = side * (topXMag + bellyOut + bottomLeanX);
   const noseLeanZ = (1 - u) * 0.018 * seamFade;
-  const z = zTop + noseLeanZ;
+  const zCenter = zTop + noseLeanZ;
+
+  // At absS = 1.0, cornerBlend === 1.0 so bumper x/y/z matches fender leading edge vertex-for-vertex!
+  const x = xCenter + (fEdgeX - xCenter) * cornerBlend;
+  const y = yCenter + (fEdgeY - yCenter) * cornerBlend;
+  const z = zCenter + (fEdgeZ - zCenter) * cornerBlend;
   return [x, y, z];
 }
 
@@ -1049,6 +1072,17 @@ export function buildMcLarenMesh(options?: {
   const frontChinSeal = new THREE.Mesh(buildFrontChinSeal(), matteDarkMat);
   bodyRoot.add(frontChinSeal);
 
+  // Dark inner front bumper-to-wheel-well splash guards closing corner cavity from any angle
+  ([-1, 1] as const).forEach((s) => {
+    const cornerGuard = new THREE.Mesh(
+      new THREE.BoxGeometry(0.18, 0.30, 0.32),
+      matteDarkMat
+    );
+    cornerGuard.position.set(s * 0.67, 0.28, 1.84);
+    cornerGuard.rotation.y = s * -0.22;
+    bodyRoot.add(cornerGuard);
+  });
+
   // Subtle flush integrated lower carbon splitter lip hugging the exact bumper bottom edge (NO floating lip, NO gap!)
   const splitterPts: THREE.Vector3[] = [];
   for (let i = 0; i <= 24; i++) {
@@ -1160,14 +1194,14 @@ export function buildMcLarenMesh(options?: {
     side: THREE.DoubleSide,
   });
   const smokedCoverMat = new THREE.MeshPhysicalMaterial({
-    color: 0xdff0ff,
+    color: 0xc8daea,
     transparent: true,
-    opacity: 0.22,
-    roughness: 0.02,
+    opacity: 0.28,
+    roughness: 0.03,
     metalness: 0.08,
     clearcoat: 1.0,
     clearcoatRoughness: 0.02,
-    reflectivity: 1.0,
+    reflectivity: 0.96,
     ior: 1.52,
     depthWrite: false,
     side: THREE.DoubleSide,
@@ -1188,20 +1222,8 @@ export function buildMcLarenMesh(options?: {
     depthWrite: false,
   });
 
-  // Exact side-panel surface evaluator mirroring buildCurvedSidePanel so corner headlights hug the skin flush!
-  const evalSideQuarterPoint = (s: 1 | -1, z: number, v: number): [number, number, number] => {
-    const yBot = bottomYAt(z);
-    const yTop = beltlineYAt(z);
-    const y = yBot + (yTop - yBot) * v;
-    const hw = halfWidthAt(z);
-    const bellyOut = Math.sin(Math.pow(v, 0.85) * Math.PI) * 0.046;
-    const topTuck = Math.pow(v, 2.3) * 0.095;
-    const rockerTuck = Math.pow(1 - v, 2.6) * 0.055;
-    const channel = sideChannelIndentAt(z, v);
-    const noseTuck = z > 1.78 ? smoothstep(1.78, 2.28, z) * 0.032 * v : 0;
-    const xMag = Math.max(0.18, hw + bellyOut - topTuck - rockerTuck - channel - noseTuck);
-    return [s * xMag, y, z];
-  };
+  // Reuse exact shared side-panel surface evaluator so corner headlights hug the seamless body skin flush!
+  const evalSideQuarterPoint = evalFrontSidePanelPoint;
 
   /**
    * Evaluates a point locked DIRECTLY onto the front-to-side corner body skin!
@@ -1286,36 +1308,38 @@ export function buildMcLarenMesh(options?: {
     podGroup.name = s === -1 ? 'mclaren-headlight-left' : 'mclaren-headlight-right';
     bodyRoot.add(podGroup);
 
-    // 1. Deep gloss-black eye-socket housing seated directly flush against the corner skin (ZERO gap!)
+    // 1. Deep gloss-black eye-socket housing seated FLUSH against the seamless corner skin (0mm gap!)
     const socketBacking = new THREE.Mesh(
-      buildCornerSocketPatch(s, 0.0022, -0.0008),
+      buildCornerSocketPatch(s, 0.0012, -0.0005),
       socketCavityMat
     );
     socketBacking.renderOrder = 1;
     podGroup.add(socketBacking);
 
-    // 2. Crisp gloss-black outer bezel rim framing the tall eye-socket locked tight to body
+    // 2. Slim flush gloss-black outer bezel rim sealing eye-socket tightly to bonnet, bumper & fender
     const rimPts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 14; i++) {
-      const [x, y, z] = evalCornerSocketPoint(s, i / 14, 1.0, 0.0048);
+    for (let i = 0; i <= 16; i++) {
+      const [x, y, z] = evalCornerSocketPoint(s, i / 16, 1.0, 0.0026);
       rimPts.push(new THREE.Vector3(x, y, z));
     }
-    for (let i = 14; i >= 0; i--) {
-      const [x, y, z] = evalCornerSocketPoint(s, i / 14, -1.0, 0.0048);
+    for (let i = 16; i >= 0; i--) {
+      const [x, y, z] = evalCornerSocketPoint(s, i / 16, -1.0, 0.0026);
       rimPts.push(new THREE.Vector3(x, y, z));
     }
     const socketRim = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 48, 0.0052, 8, true),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimPts, true), 52, 0.0046, 8, true),
       glossBlackMat
     );
     socketRim.renderOrder = 2;
     podGroup.add(socketRim);
 
-    // 3. Visible round projector bulb recessed INSIDE the black corner socket, facing forward (+Z)
-    const [bx, by, bz] = evalCornerSocketPoint(s, 0.34, 0.0, 0.0055);
+    // 3. Visible round projector bulb recessed cleanly INSIDE the black corner socket
+    const [bx, by, bz] = evalCornerSocketPoint(s, 0.34, 0.06, 0.0038);
+    const [bxOut, , bzOut] = evalCornerSocketPoint(s, 0.34, 0.06, 0.028);
+    const projNormal = new THREE.Vector3(bxOut - bx, 0, bzOut - bz).normalize();
     const projGroup = new THREE.Group();
     projGroup.position.set(bx, by, bz);
-    projGroup.rotation.y = s * 0.16;
+    projGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), projNormal);
 
     const projRing = new THREE.Mesh(
       new THREE.TorusGeometry(0.021, 0.004, 10, 24),
@@ -1353,28 +1377,27 @@ export function buildMcLarenMesh(options?: {
 
     podGroup.add(projGroup);
 
-    // 4. Signature McLaren 720S single sleek L-curve LED DRL blade inside clear glass (NO crossing X!)
+    // 4. ONE smooth, continuous, gently curved LED DRL strip (inner corner -> outer corner, NO kink/bend!)
     const drlCurvePts: THREE.Vector3[] = [];
-    for (let i = 0; i <= 10; i++) {
-      const t = 0.08 + (i / 10) * 0.70;
-      const [x, y, z] = evalCornerSocketPoint(s, t, -0.42 + t * 0.18, 0.0062);
-      drlCurvePts.push(new THREE.Vector3(x, y, z));
-    }
-    for (let i = 1; i <= 5; i++) {
-      const f = i / 5;
-      const [x, y, z] = evalCornerSocketPoint(s, 0.78 + f * 0.04, -0.24 + f * 0.82, 0.0062);
+    const drlSamples = 20;
+    for (let i = 0; i <= drlSamples; i++) {
+      const f = i / drlSamples;
+      const t = 0.08 + f * 0.82;
+      // Gentle smooth single arc matching eye-socket contour cleanly with zero sharp bend or hook
+      const wArc = -0.34 + 0.30 * Math.pow(f, 1.35);
+      const [x, y, z] = evalCornerSocketPoint(s, t, wArc, 0.0044);
       drlCurvePts.push(new THREE.Vector3(x, y, z));
     }
     const lowerLedBlade = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlCurvePts), 24, 0.0046, 8, false),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlCurvePts), 32, 0.0044, 10, false),
       drlBladeMat
     );
     lowerLedBlade.renderOrder = 3;
     podGroup.add(lowerLedBlade);
 
-    // 5. Clear glossy optical GLASS lens sealed FLUSH inside the black bezel rim (never floating!)
+    // 5. Clear slightly smoked optical GLASS lens sealed FLUSH inside the black bezel rim (0mm gap!)
     const lensCover = new THREE.Mesh(
-      buildCornerSocketPatch(s, 0.0044, 0.0055),
+      buildCornerSocketPatch(s, 0.0030, 0.0044),
       smokedCoverMat
     );
     lensCover.renderOrder = 6;

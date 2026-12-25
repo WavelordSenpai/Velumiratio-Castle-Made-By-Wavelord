@@ -634,93 +634,98 @@ function buildSculptedCreamSeat(
 ): THREE.Group {
   const seat = new THREE.Group();
 
-  // Dark seat floor track rails anchoring seat cleanly to cabin floor
+  // Solid dark steel floor track rails + mounting feet anchoring seat firmly onto cabin carpet
   [-0.145, 0.145].forEach((rx) => {
-    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.052, 0.36), seamMat);
-    rail.position.set(rx, -0.025, -0.02);
+    const rail = new THREE.Mesh(new THREE.BoxGeometry(0.036, 0.068, 0.39), seamMat);
+    rail.position.set(rx, -0.008, -0.015);
     seat.add(rail);
   });
+  const seatPan = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.032, 0.38), seamMat);
+  seatPan.position.set(0, 0.018, -0.015);
+  seat.add(seatPan);
 
   const cushionProfile = new THREE.Shape();
-  cushionProfile.moveTo(-0.24, 0.0);
-  cushionProfile.quadraticCurveTo(0.0, -0.015, 0.25, 0.018);
-  cushionProfile.quadraticCurveTo(0.28, 0.075, 0.24, 0.125);
-  cushionProfile.quadraticCurveTo(0.06, 0.115, -0.22, 0.095);
+  cushionProfile.moveTo(-0.23, 0.0);
+  cushionProfile.quadraticCurveTo(0.0, -0.012, 0.23, 0.014);
+  cushionProfile.quadraticCurveTo(0.25, 0.062, 0.22, 0.098);
+  cushionProfile.quadraticCurveTo(0.05, 0.092, -0.21, 0.078);
   cushionProfile.closePath();
 
   const cushionGeo = new THREE.ExtrudeGeometry(cushionProfile, {
-    depth: 0.42,
+    depth: 0.40,
     bevelEnabled: true,
-    bevelThickness: 0.032,
-    bevelSize: 0.028,
+    bevelThickness: 0.026,
+    bevelSize: 0.022,
     bevelSegments: 4,
     curveSegments: 14,
   });
   cushionGeo.rotateY(Math.PI / 2);
-  cushionGeo.translate(-0.21, 0, 0);
+  cushionGeo.translate(-0.20, 0.022, 0);
   cushionGeo.computeVertexNormals();
   seat.add(new THREE.Mesh(cushionGeo, creamMat));
 
   // Center ribbed insert pads for visible fabric panel definition
-  [-0.08, 0.04, 0.15].forEach((cz) => {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.012, 0.068), bolsterMat);
-    rib.position.set(0, 0.128, cz);
+  [-0.08, 0.03, 0.13].forEach((cz) => {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.011, 0.064), bolsterMat);
+    rib.position.set(0, 0.122, cz);
     seat.add(rib);
   });
 
-  [-0.195, 0.195].forEach((bx) => {
-    const bolster = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.36, 6, 12), bolsterMat);
-    bolster.rotation.x = Math.PI / 2 - 0.08;
-    bolster.position.set(bx, 0.10, 0.02);
+  [-0.185, 0.185].forEach((bx) => {
+    const bolster = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.33, 6, 12), bolsterMat);
+    bolster.rotation.x = Math.PI / 2 - 0.06;
+    bolster.position.set(bx, 0.10, 0.015);
     seat.add(bolster);
   });
 
+  // Compact realistic 1st-gen Mazda 6 backrest (stays comfortably below beltline/roof!)
   const backGroup = new THREE.Group();
-  backGroup.position.set(0, 0.10, -0.20);
-  backGroup.rotation.x = -0.20;
+  backGroup.position.set(0, 0.095, -0.185);
+  backGroup.rotation.x = -0.18;
 
   const backProfile = new THREE.Shape();
-  backProfile.moveTo(-0.055, 0.0);
-  backProfile.lineTo(0.055, 0.0);
-  backProfile.quadraticCurveTo(0.072, 0.28, 0.048, 0.56);
-  backProfile.quadraticCurveTo(0.0, 0.59, -0.048, 0.56);
-  backProfile.quadraticCurveTo(-0.068, 0.28, -0.055, 0.0);
+  backProfile.moveTo(-0.048, 0.0);
+  backProfile.lineTo(0.048, 0.0);
+  backProfile.quadraticCurveTo(0.062, 0.21, 0.042, 0.425);
+  backProfile.quadraticCurveTo(0.0, 0.448, -0.042, 0.425);
+  backProfile.quadraticCurveTo(-0.058, 0.21, -0.048, 0.0);
 
   const backGeo = new THREE.ExtrudeGeometry(backProfile, {
-    depth: 0.38,
+    depth: 0.36,
     bevelEnabled: true,
-    bevelThickness: 0.034,
-    bevelSize: 0.028,
+    bevelThickness: 0.026,
+    bevelSize: 0.022,
     bevelSegments: 4,
     curveSegments: 14,
   });
   backGeo.rotateY(Math.PI / 2);
-  backGeo.translate(-0.19, 0, 0);
+  backGeo.translate(-0.18, 0, 0);
   backGeo.computeVertexNormals();
   backGroup.add(new THREE.Mesh(backGeo, creamMat));
 
   // Stepped lumbar/shoulder fabric panels
-  [0.16, 0.30, 0.44].forEach((ry) => {
-    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.095, 0.014), bolsterMat);
-    rib.position.set(0, ry, 0.062);
+  [0.12, 0.23, 0.34].forEach((ry) => {
+    const rib = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.078, 0.012), bolsterMat);
+    rib.position.set(0, ry, 0.054);
     backGroup.add(rib);
   });
 
-  [-0.185, 0.185].forEach((bx) => {
-    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.44, 6, 12), bolsterMat);
-    torso.position.set(bx, 0.28, 0.028);
+  [-0.175, 0.175].forEach((bx) => {
+    const torso = new THREE.Mesh(new THREE.CapsuleGeometry(0.040, 0.33, 6, 12), bolsterMat);
+    torso.position.set(bx, 0.22, 0.022);
     backGroup.add(torso);
   });
 
-  [-0.055, 0.055].forEach((sx) => {
-    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.0085, 0.0085, 0.085, 10), chromeMat);
-    stalk.position.set(sx, 0.60, 0);
+  // Short snug headrest posts + compact proportioned headrest seated tightly on backrest
+  [-0.045, 0.045].forEach((sx) => {
+    const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.0075, 0.0075, 0.055, 10), chromeMat);
+    stalk.position.set(sx, 0.455, 0);
     backGroup.add(stalk);
   });
-  const headrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.068, 0.11, 8, 14), bolsterMat);
+  const headrest = new THREE.Mesh(new THREE.CapsuleGeometry(0.046, 0.092, 8, 14), bolsterMat);
   headrest.rotation.z = Math.PI / 2;
-  headrest.scale.set(1.0, 1.0, 0.72);
-  headrest.position.set(0, 0.688, 0.018);
+  headrest.scale.set(1.0, 1.0, 0.68);
+  headrest.position.set(0, 0.512, 0.012);
   backGroup.add(headrest);
 
   seat.add(backGroup);
@@ -736,92 +741,97 @@ function buildMazda6RearBenchSeat(
 ): THREE.Group {
   const bench = new THREE.Group();
 
+  // Solid dark steel floor riser plinth anchoring rear bench directly to cabin carpet (no floating!)
+  const benchPlinth = new THREE.Mesh(new THREE.BoxGeometry(1.20, 0.095, 0.46), seamMat);
+  benchPlinth.position.set(0, -0.016, -0.02);
+  bench.add(benchPlinth);
+
   // Continuous sculpted rear bench base across cabin (1.24m wide — zero center gap!)
   const baseProfile = new THREE.Shape();
-  baseProfile.moveTo(-0.24, 0.0);
-  baseProfile.quadraticCurveTo(0.0, -0.01, 0.24, 0.018);
-  baseProfile.quadraticCurveTo(0.27, 0.075, 0.23, 0.125);
-  baseProfile.quadraticCurveTo(0.04, 0.112, -0.23, 0.095);
+  baseProfile.moveTo(-0.23, 0.0);
+  baseProfile.quadraticCurveTo(0.0, -0.008, 0.23, 0.014);
+  baseProfile.quadraticCurveTo(0.25, 0.062, 0.22, 0.098);
+  baseProfile.quadraticCurveTo(0.04, 0.090, -0.22, 0.078);
   baseProfile.closePath();
 
   const baseGeo = new THREE.ExtrudeGeometry(baseProfile, {
-    depth: 1.20,
+    depth: 1.18,
     bevelEnabled: true,
-    bevelThickness: 0.030,
-    bevelSize: 0.025,
+    bevelThickness: 0.026,
+    bevelSize: 0.022,
     bevelSegments: 4,
     curveSegments: 12,
   });
   baseGeo.rotateY(Math.PI / 2);
-  baseGeo.translate(-0.60, 0, 0);
+  baseGeo.translate(-0.59, 0.022, 0);
   baseGeo.computeVertexNormals();
   bench.add(new THREE.Mesh(baseGeo, creamMat));
 
   // Outer sculpted bench bolsters + center seat rib panels
-  [-0.56, 0.56].forEach((bx) => {
-    const outerBolster = new THREE.Mesh(new THREE.CapsuleGeometry(0.052, 0.34, 6, 12), bolsterMat);
+  [-0.55, 0.55].forEach((bx) => {
+    const outerBolster = new THREE.Mesh(new THREE.CapsuleGeometry(0.044, 0.33, 6, 12), bolsterMat);
     outerBolster.rotation.x = Math.PI / 2 - 0.06;
-    outerBolster.position.set(bx, 0.10, 0.02);
+    outerBolster.position.set(bx, 0.098, 0.015);
     bench.add(outerBolster);
   });
   [-0.36, 0.0, 0.36].forEach((cx) => {
     const pad = new THREE.Mesh(
-      new THREE.BoxGeometry(cx === 0 ? 0.24 : 0.30, 0.014, 0.34),
+      new THREE.BoxGeometry(cx === 0 ? 0.24 : 0.29, 0.012, 0.33),
       bolsterMat
     );
-    pad.position.set(cx, 0.122, 0.01);
+    pad.position.set(cx, 0.118, 0.01);
     bench.add(pad);
   });
 
-  // Contoured upright 60/40 rear backrest
+  // Contoured upright 60/40 rear backrest (proportioned cleanly below rear window line)
   const backGrp = new THREE.Group();
-  backGrp.position.set(0, 0.095, -0.20);
-  backGrp.rotation.x = -0.18;
+  backGrp.position.set(0, 0.092, -0.19);
+  backGrp.rotation.x = -0.17;
 
   const backShape = new THREE.Shape();
-  backShape.moveTo(-0.055, 0.0);
-  backShape.lineTo(0.055, 0.0);
-  backShape.quadraticCurveTo(0.068, 0.26, 0.048, 0.52);
-  backShape.quadraticCurveTo(0.0, 0.55, -0.048, 0.52);
-  backShape.quadraticCurveTo(-0.065, 0.26, -0.055, 0.0);
+  backShape.moveTo(-0.048, 0.0);
+  backShape.lineTo(0.048, 0.0);
+  backShape.quadraticCurveTo(0.060, 0.20, 0.042, 0.405);
+  backShape.quadraticCurveTo(0.0, 0.428, -0.042, 0.405);
+  backShape.quadraticCurveTo(-0.056, 0.20, -0.048, 0.0);
 
   const backGeo = new THREE.ExtrudeGeometry(backShape, {
-    depth: 1.18,
+    depth: 1.16,
     bevelEnabled: true,
-    bevelThickness: 0.030,
-    bevelSize: 0.024,
+    bevelThickness: 0.026,
+    bevelSize: 0.020,
     bevelSegments: 4,
     curveSegments: 12,
   });
   backGeo.rotateY(Math.PI / 2);
-  backGeo.translate(-0.59, 0, 0);
+  backGeo.translate(-0.58, 0, 0);
   backGeo.computeVertexNormals();
   backGrp.add(new THREE.Mesh(backGeo, creamMat));
 
   // Center fold-down armrest & 60/40 split seam + outer backrest bolsters
-  [-0.55, 0.55].forEach((bx) => {
-    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.048, 0.40, 6, 12), bolsterMat);
-    b.position.set(bx, 0.27, 0.028);
+  [-0.54, 0.54].forEach((bx) => {
+    const b = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.31, 6, 12), bolsterMat);
+    b.position.set(bx, 0.21, 0.022);
     backGrp.add(b);
   });
-  const centerArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.34, 0.032), bolsterMat);
-  centerArmrest.position.set(0, 0.25, 0.055);
+  const centerArmrest = new THREE.Mesh(new THREE.BoxGeometry(0.20, 0.26, 0.028), bolsterMat);
+  centerArmrest.position.set(0, 0.20, 0.048);
   backGrp.add(centerArmrest);
-  const splitSeam = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.52, 0.024), seamMat);
-  splitSeam.position.set(-0.14, 0.26, 0.058);
+  const splitSeam = new THREE.Mesh(new THREE.BoxGeometry(0.012, 0.40, 0.022), seamMat);
+  splitSeam.position.set(-0.14, 0.20, 0.052);
   backGrp.add(splitSeam);
 
-  // 2 sculpted rear headrests (Left + Right outboard seats)
-  [-0.37, 0.37].forEach((hx) => {
-    [-0.05, 0.05].forEach((px) => {
-      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.008, 0.075, 8), chromeMat);
-      stalk.position.set(hx + px, 0.555, 0);
+  // 2 compact sculpted rear headrests snug against rear backrest
+  [-0.36, 0.36].forEach((hx) => {
+    [-0.042, 0.042].forEach((px) => {
+      const stalk = new THREE.Mesh(new THREE.CylinderGeometry(0.007, 0.007, 0.050, 8), chromeMat);
+      stalk.position.set(hx + px, 0.432, 0);
       backGrp.add(stalk);
     });
-    const hr = new THREE.Mesh(new THREE.CapsuleGeometry(0.064, 0.105, 8, 12), bolsterMat);
+    const hr = new THREE.Mesh(new THREE.CapsuleGeometry(0.042, 0.084, 8, 12), bolsterMat);
     hr.rotation.z = Math.PI / 2;
-    hr.scale.set(1.0, 1.0, 0.70);
-    hr.position.set(hx, 0.635, 0.015);
+    hr.scale.set(1.0, 1.0, 0.66);
+    hr.position.set(hx, 0.484, 0.012);
     backGrp.add(hr);
   });
 
@@ -1092,41 +1102,6 @@ function createMazda6BadgeTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function createTreeAirFreshenerTexture(): THREE.CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = 128;
-  c.height = 192;
-  const ctx = c.getContext('2d');
-  if (ctx) {
-    ctx.clearRect(0, 0, 128, 192);
-    ctx.fillStyle = '#E8D599';
-    ctx.beginPath();
-    ctx.moveTo(64, 12);
-    ctx.lineTo(96, 62);
-    ctx.lineTo(78, 62);
-    ctx.lineTo(106, 108);
-    ctx.lineTo(84, 108);
-    ctx.lineTo(114, 154);
-    ctx.lineTo(72, 154);
-    ctx.lineTo(72, 180);
-    ctx.lineTo(56, 180);
-    ctx.lineTo(56, 154);
-    ctx.lineTo(14, 154);
-    ctx.lineTo(44, 108);
-    ctx.lineTo(22, 108);
-    ctx.lineTo(50, 62);
-    ctx.lineTo(32, 62);
-    ctx.closePath();
-    ctx.fill();
-    ctx.strokeStyle = '#C9AE63';
-    ctx.lineWidth = 4;
-    ctx.stroke();
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 export function buildToothlessMesh(options?: {
   scale?: number;
   withLightCones?: boolean;
@@ -1152,13 +1127,13 @@ export function buildToothlessMesh(options?: {
   // --- Showroom Brand-New Obsidian Black & Trim Materials ---
   // Deep dielectric Obsidian Black base + controlled clearcoat (eliminates silver roof / grey bonnet glare!)
   const showroomBlackMat = new THREE.MeshPhysicalMaterial({
-    color: 0x020305,
-    metalness: 0.04,
-    roughness: 0.26,
-    clearcoat: 0.92,
-    clearcoatRoughness: 0.09,
-    reflectivity: 0.72,
-    envMapIntensity: 0.38,
+    color: 0x020204,
+    metalness: 0.03,
+    roughness: 0.22,
+    clearcoat: 0.90,
+    clearcoatRoughness: 0.07,
+    reflectivity: 0.65,
+    envMapIntensity: 0.22,
     side: THREE.DoubleSide,
   });
 
@@ -1226,13 +1201,15 @@ export function buildToothlessMesh(options?: {
   });
 
   const glassMat = new THREE.MeshPhysicalMaterial({
-    color: 0xc2d4e4,
-    metalness: 0.10,
-    roughness: 0.04,
+    color: 0x0d131c,
+    metalness: 0.08,
+    roughness: 0.05,
     transparent: true,
-    opacity: 0.40,
+    opacity: 0.68,
     clearcoat: 1.0,
-    reflectivity: 0.95,
+    clearcoatRoughness: 0.04,
+    reflectivity: 0.90,
+    envMapIntensity: 0.42,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
@@ -1260,15 +1237,15 @@ export function buildToothlessMesh(options?: {
   });
 
   const creamInteriorMat = new THREE.MeshStandardMaterial({
-    color: 0xc2b093,
-    roughness: 0.88,
+    color: 0xb7a280,
+    roughness: 0.90,
     metalness: 0.01,
     side: THREE.DoubleSide,
   });
 
   const creamBolsterMat = new THREE.MeshStandardMaterial({
-    color: 0xb19c7b,
-    roughness: 0.90,
+    color: 0xa18b6a,
+    roughness: 0.92,
     metalness: 0.01,
   });
 
@@ -1972,13 +1949,25 @@ export function buildToothlessMesh(options?: {
      6. WATERTIGHT SEDAN GREENHOUSE: ROOF, SOLID A/B/C PILLARS, ALL 4 WINDOWS SEALED 0MM
      -------------------------------------------------------------------------- */
   // Shared side A-pillar & C-pillar boundary evaluators so glass, pillars & roof share exact 0.0mm edges!
+  // Smooth continuous A-pillar slope (no S-bend kink) meeting beltline at z=0.84 and roof corner at z=0.34.
   const evalAPillarEdgePoint = (side: -1 | 1, iv: number): [number, number, number] => {
-    const z = THREE.MathUtils.lerp(0.81, 0.34, iv);
-    const tRoot = THREE.MathUtils.smoothstep(iv, 0, 0.18);
-    const y = THREE.MathUtils.lerp(evalBeltlineY(z) - 0.004, evalRoofY(z) - 0.042, tRoot);
+    const z = THREE.MathUtils.lerp(0.84, 0.34, iv);
+    const y = evalRoofY(z) - 0.042;
     const xBot = evalHalfWidth(z) * 0.916;
     const xTop = evalRoofHalfWidth(z) * 0.996;
     return [side * THREE.MathUtils.lerp(xBot, xTop, iv), y, z];
+  };
+
+  // Shared cabin tumblehome X position guaranteeing smooth glass-to-door and glass-to-roof transition.
+  const evalSideGlassXAbs = (z: number, y: number): number => {
+    const zClamped = Math.max(-1.46, Math.min(0.85, z));
+    const yBot = evalBeltlineY(zClamped) - 0.018;
+    const zRoof = Math.max(-0.92, Math.min(0.34, zClamped));
+    const yRoof = evalRoofY(zRoof) - 0.042;
+    const tH = THREE.MathUtils.clamp((y - yBot) / Math.max(0.05, yRoof - yBot), 0, 1);
+    const xBot = evalHalfWidth(zClamped) * 0.916;
+    const xTop = evalRoofHalfWidth(zRoof) * 0.996;
+    return THREE.MathUtils.lerp(xBot, xTop, tH);
   };
 
   const evalRearWinRearEdgePoint = (side: -1 | 1, iv: number): [number, number, number] => {
@@ -2020,14 +2009,14 @@ export function buildToothlessMesh(options?: {
   antenna.rotation.x = -0.28;
   carRoot.add(antenna);
 
-  // Windshield: top meets roof (z=0.34), sides tuck into solid A-pillars, bottom tucks cleanly into cowl trim!
+  // Windshield: top meets roof (z=0.34), sides bury deep inside solid A-pillars, bottom tucks cleanly into cowl trim!
   const windshieldGeo = buildLoftedGrid(22, 14, (iu, iv) => {
     const u = iu * 2 - 1;
-    const z = THREE.MathUtils.lerp(0.34, 0.84, iv);
-    const w = evalRoofHalfWidth(z) * 0.985;
+    const z = THREE.MathUtils.lerp(0.335, 0.850, iv);
+    const w = evalRoofHalfWidth(Math.min(0.85, z)) * 1.002;
     const archDrop = (u * u) * 0.042;
-    const yBase = evalRoofY(z) - archDrop - 0.002;
-    const cowlTuck = Math.pow(iv, 4.0) * 0.016;
+    const yBase = evalRoofY(Math.min(0.85, z)) - archDrop - 0.002;
+    const cowlTuck = Math.pow(iv, 4.0) * 0.014;
     const forwardBow = (1 - u * u) * 0.024 * Math.sin(iv * Math.PI);
     return [u * w, yBase - cowlTuck, z + forwardBow];
   });
@@ -2036,17 +2025,17 @@ export function buildToothlessMesh(options?: {
   // Flat black flush cowl & top windshield rubber seal (thin ribbon, zero floating pipes!)
   const wsTopSealGeo = buildLoftedGrid(20, 1, (iu, iv) => {
     const u = iu * 2 - 1;
-    const z = THREE.MathUtils.lerp(0.335, 0.360, iv);
-    const w = evalRoofHalfWidth(z) * 0.992;
-    const y = evalRoofY(z) - (u * u) * 0.042 + 0.001;
+    const z = THREE.MathUtils.lerp(0.330, 0.362, iv);
+    const w = evalRoofHalfWidth(z) * 1.005;
+    const y = evalRoofY(z) - (u * u) * 0.042 + 0.002;
     return [u * w, y, z];
   });
   carRoot.add(new THREE.Mesh(wsTopSealGeo, darkTrimMat));
   const wsBotCowlGeo = buildLoftedGrid(20, 2, (iu, iv) => {
     const u = iu * 2 - 1;
-    const z = THREE.MathUtils.lerp(0.815, 0.855, iv);
-    const w = evalRoofHalfWidth(Math.min(0.85, z)) * 0.985;
-    const y = evalBeltlineY(z) - (u * u) * 0.022 + 0.004;
+    const z = THREE.MathUtils.lerp(0.805, 0.865, iv);
+    const w = THREE.MathUtils.lerp(evalRoofHalfWidth(0.85) * 1.02, evalHalfWidth(0.84) * 0.922, Math.abs(u) * Math.abs(u));
+    const y = evalBeltlineY(Math.min(0.84, z)) - (u * u) * 0.014 + 0.004;
     return [u * w, y, z];
   });
   carRoot.add(new THREE.Mesh(wsBotCowlGeo, darkTrimMat));
@@ -2082,66 +2071,72 @@ export function buildToothlessMesh(options?: {
   carRoot.add(new THREE.Mesh(rgBotSealGeo, darkTrimMat));
 
   ([-1, 1] as const).forEach((side) => {
-    // A. SOLID A-PILLAR (outer body shell + inner cabin return bridging windshield edge to door glass 0mm!)
-    const aPillarOuterGeo = buildLoftedGrid(10, 4, (iu, iv) => {
-      const z = THREE.MathUtils.lerp(0.84, 0.34, iu);
-      const tRoot = THREE.MathUtils.smoothstep(iu, 0, 0.18);
-      const yGlass = THREE.MathUtils.lerp(evalBeltlineY(z) - 0.004, evalRoofY(z) - 0.042, tRoot);
-      const xWsEdge = side * evalRoofHalfWidth(z) * 0.935;
-      const xDoorEdge = side * THREE.MathUtils.lerp(evalHalfWidth(z) * 0.920, evalRoofHalfWidth(z) * 1.008, iu);
-      const xInner = xWsEdge - side * 0.014;
-      const yInner = yGlass - 0.022;
-      if (iv === 0) return [xInner, yInner, z];
-      if (iv === 1) return [xWsEdge, yGlass + 0.005, z];
-      if (iv === 2) return [xDoorEdge, yGlass + 0.006, z];
-      if (iv === 3) return [xDoorEdge, yGlass - 0.018, z];
-      return [xInner, yInner, z];
+    // A. SLIM SOLID A-PILLAR (flush, normal Obsidian Black pillar bridging windshield to front side window 0mm!)
+    const aPillarOuterGeo = buildLoftedGrid(18, 4, (iu, iv) => {
+      const k = Math.min(4, Math.round(iv * 4));
+      const z = THREE.MathUtils.lerp(0.848, 0.310, iu);
+      const zEval = Math.max(0.31, Math.min(0.85, z));
+      const zDoorEval = Math.max(0.34, Math.min(0.84, z));
+      const yWs = evalRoofY(zEval) - 0.042;
+      const yDoor = evalRoofY(zDoorEval) - 0.042;
+      const xWsInner = side * (evalRoofHalfWidth(zEval) * 0.962);
+      const xWsOuter = side * (evalRoofHalfWidth(zEval) * 0.972);
+      const xDoorOuter = side * (evalSideGlassXAbs(zDoorEval, yDoor) + 0.006);
+      if (k === 0) return [xWsInner, yWs - 0.022, z];
+      if (k === 1) return [xWsOuter, yWs + 0.005, z];
+      if (k === 2) return [xDoorOuter, yDoor + 0.005, z];
+      if (k === 3) return [xDoorOuter, yDoor - 0.020, z];
+      return [xWsInner, yWs - 0.022, z];
     });
     const aPillarMesh = new THREE.Mesh(aPillarOuterGeo, showroomBlackMat);
     aPillarMesh.castShadow = true;
     aPillarMesh.receiveShadow = true;
     carRoot.add(aPillarMesh);
 
-    // B. SOLID ROOF SIDE HEADER RAIL + THIN FLAT TOP RUBBER SEAL (z = 0.34 -> -0.92)
-    const roofHeaderGeo = buildLoftedGrid(18, 4, (iu, iv) => {
-      const z = THREE.MathUtils.lerp(-0.92, 0.34, iu);
-      const xRoof = side * evalRoofHalfWidth(z);
+    // B. SOLID CLOSED ROOF SIDE HEADER RAIL (properly indexed 4-face rail sealing roof to top of both side windows!)
+    const roofHeaderGeo = buildLoftedGrid(22, 4, (iu, iv) => {
+      const k = Math.min(4, Math.round(iv * 4));
+      const z = THREE.MathUtils.lerp(-0.95, 0.37, iu);
+      const zRoof = Math.max(-0.92, Math.min(0.34, z));
+      const xRoof = side * evalRoofHalfWidth(zRoof);
       const yRoof = evalRoofY(z) - 0.042;
-      if (iv === 0) return [xRoof - side * 0.026, yRoof - 0.018, z];
-      if (iv === 1) return [xRoof, yRoof + 0.001, z];
-      if (iv === 2) return [xRoof + side * 0.009, yRoof - 0.003, z];
-      if (iv === 3) return [xRoof + side * 0.007, yRoof - 0.015, z];
-      return [xRoof - side * 0.026, yRoof - 0.018, z];
+      if (k === 0) return [xRoof - side * 0.038, yRoof - 0.024, z];
+      if (k === 1) return [xRoof - side * 0.006, yRoof + 0.006, z];
+      if (k === 2) return [xRoof + side * 0.013, yRoof + 0.002, z];
+      if (k === 3) return [xRoof + side * 0.013, yRoof - 0.024, z];
+      return [xRoof - side * 0.038, yRoof - 0.024, z];
     });
     const roofHeaderMesh = new THREE.Mesh(roofHeaderGeo, showroomBlackMat);
     roofHeaderMesh.castShadow = true;
+    roofHeaderMesh.receiveShadow = true;
     carRoot.add(roofHeaderMesh);
 
-    // Thin flat flush black top weatherstrip hugging roof header above door windows (zero gap!)
-    const topWindowSealGeo = buildLoftedGrid(22, 1, (iu, iv) => {
-      const z = THREE.MathUtils.lerp(-0.86, 0.34, iu);
-      const xRoof = side * (evalRoofHalfWidth(z) + 0.006);
+    // Thin flat flush black top weatherstrip hugging roof header outer lip above door windows (zero gap!)
+    const topWindowSealGeo = buildLoftedGrid(24, 1, (iu, iv) => {
+      const z = THREE.MathUtils.lerp(-0.93, 0.36, iu);
+      const zRoof = Math.max(-0.92, Math.min(0.34, z));
+      const xRoof = side * (evalRoofHalfWidth(zRoof) + 0.014);
       const yRoof = evalRoofY(z) - 0.042;
-      return [xRoof, THREE.MathUtils.lerp(yRoof - 0.013, yRoof - 0.002, iv), z];
+      return [xRoof, THREE.MathUtils.lerp(yRoof - 0.023, yRoof + 0.003, iv), z];
     });
     carRoot.add(new THREE.Mesh(topWindowSealGeo, darkTrimMat));
 
-    // C. SOLID CONTOURED B-PILLAR (0mm flush weld from door beltline up to roof header, z in [-0.266, -0.174])
+    // C. SOLID CONTOURED B-PILLAR (0mm flush weld from door beltline up to roof header, z in [-0.275, -0.165])
     const bPillarGeo = buildLoftedGrid(4, 14, (iu, iv) => {
       const yFrac = iv;
       const zCenter = -0.22;
-      const halfSpan = 0.046;
+      const halfSpan = 0.055;
       const zRing = [zCenter - halfSpan, zCenter + halfSpan, zCenter + halfSpan, zCenter - halfSpan, zCenter - halfSpan][Math.min(4, Math.round(iu * 4))];
-      const xOff = [0.005, 0.005, -0.028, -0.028, 0.005][Math.min(4, Math.round(iu * 4))];
-      const yBot = evalBeltlineY(zRing) - 0.012;
-      const yTop = evalRoofY(zRing) - 0.039;
+      const xOff = [0.011, 0.011, -0.042, -0.042, 0.011][Math.min(4, Math.round(iu * 4))];
+      const yBot = evalBeltlineY(zRing) - 0.024;
+      const yTop = evalRoofY(zRing) - 0.036;
       const y = THREE.MathUtils.lerp(yBot, yTop, yFrac);
-      const xBot = evalHalfWidth(zRing) * 0.922;
+      const xBot = evalHalfWidth(zRing) * 0.920;
       const xTop = evalRoofHalfWidth(zRing) * 1.002;
       const x = side * (THREE.MathUtils.lerp(xBot, xTop, yFrac) + xOff);
       return [x, y, zRing];
     });
-    const bPillarMesh = new THREE.Mesh(bPillarGeo, darkTrimMat);
+    const bPillarMesh = new THREE.Mesh(bPillarGeo, showroomBlackMat);
     bPillarMesh.castShadow = true;
     bPillarMesh.receiveShadow = true;
     carRoot.add(bPillarMesh);
@@ -2150,13 +2145,10 @@ export function buildToothlessMesh(options?: {
     const cPillarOuterGeo = buildLoftedGrid(14, 14, (iu, iv) => {
       const zInner = THREE.MathUtils.lerp(-1.46, -0.92, iv);
       const yInner = evalRoofY(zInner) - 0.042 * Math.pow(iv, 0.7);
-      const xInnerAbs = THREE.MathUtils.lerp(
-        evalHalfWidth(-1.46) * 0.922,
-        evalRoofHalfWidth(zInner) * 0.942,
-        THREE.MathUtils.smoothstep(iv, 0.0, 0.14)
-      );
+      // Tucked continuously underneath rear glass outer edge (0.965) from bottom z=-1.46 all the way to roof z=-0.92!
+      const xInnerAbs = evalRoofHalfWidth(zInner) * 0.942;
       const [xFront, yFront, zFront] = evalRearWinRearEdgePoint(side, iv);
-      const xFrontOut = xFront + side * 0.006;
+      const xFrontOut = xFront + side * 0.008;
       return [
         THREE.MathUtils.lerp(side * xInnerAbs, xFrontOut, iu),
         THREE.MathUtils.lerp(yInner, yFront, iu),
@@ -2171,16 +2163,12 @@ export function buildToothlessMesh(options?: {
     // Solid inner C-pillar sail thickness & forward edge jamb closing C-pillar against rear window glass
     const cPillarInnerGeo = buildLoftedGrid(12, 12, (iu, iv) => {
       const zInner = THREE.MathUtils.lerp(-1.46, -0.92, iv);
-      const yInner = evalRoofY(zInner) - 0.042 * Math.pow(iv, 0.7) - 0.014;
-      const xInnerAbs = THREE.MathUtils.lerp(
-        evalHalfWidth(-1.46) * 0.896,
-        evalRoofHalfWidth(zInner) * 0.925 - 0.022,
-        THREE.MathUtils.smoothstep(iv, 0.0, 0.14)
-      );
+      const yInner = evalRoofY(zInner) - 0.042 * Math.pow(iv, 0.7) - 0.016;
+      const xInnerAbs = evalRoofHalfWidth(zInner) * 0.916 - 0.022;
       const [xFront, yFront, zFront] = evalRearWinRearEdgePoint(side, iv);
       return [
-        THREE.MathUtils.lerp(side * xInnerAbs, xFront - side * 0.024, iu),
-        THREE.MathUtils.lerp(yInner, yFront - 0.006, iu),
+        THREE.MathUtils.lerp(side * xInnerAbs, xFront - side * 0.026, iu),
+        THREE.MathUtils.lerp(yInner, yFront - 0.008, iu),
         THREE.MathUtils.lerp(zInner, zFront, iu),
       ];
     });
@@ -2188,45 +2176,53 @@ export function buildToothlessMesh(options?: {
 
     const cPillarFrontJambGeo = buildLoftedGrid(2, 12, (iu, iv) => {
       const [fx, fy, fz] = evalRearWinRearEdgePoint(side, iv);
-      return [fx + side * 0.004 - side * (iu * 0.028), fy, fz];
+      return [fx + side * 0.006 - side * (iu * 0.032), fy, fz];
     });
-    carRoot.add(new THREE.Mesh(cPillarFrontJambGeo, darkTrimMat));
+    carRoot.add(new THREE.Mesh(cPillarFrontJambGeo, showroomBlackMat));
 
-    // E. REAR SIDE DOOR WINDOW GLASS — All 4 edges sealed 0.0mm (Roof Top, B-Pillar Front, C-Pillar Rear, Door Bottom!)
-    const rearSideGlassGeo = buildLoftedGrid(16, 10, (iu, iv) => {
+    // E. REAR SIDE DOOR WINDOW GLASS — Overlaps cleanly into roof, B-pillar, C-pillar, and door (0.0mm gap!)
+    const rearSideGlassGeo = buildLoftedGrid(18, 12, (iu, iv) => {
       const [, yRearEdge, zRearEdge] = evalRearWinRearEdgePoint(side, iv);
-      const z = THREE.MathUtils.lerp(zRearEdge - 0.006, -0.215, iu);
-      const yFloor = evalBeltlineY(z) - 0.006;
-      const yCeil = evalRoofY(Math.max(-0.92, z)) - 0.042 + 0.002;
+      const z = THREE.MathUtils.lerp(zRearEdge - 0.022, -0.195, iu);
+      const yFloor = evalBeltlineY(z) - 0.018;
+      const yCeil = evalRoofY(Math.max(-0.92, z)) - 0.042;
       const cOffset =
         yRearEdge -
         THREE.MathUtils.lerp(
-          evalBeltlineY(zRearEdge) - 0.006,
-          evalRoofY(Math.max(-0.92, zRearEdge)) - 0.042 + 0.002,
+          evalBeltlineY(zRearEdge) - 0.018,
+          evalRoofY(Math.max(-0.92, zRearEdge)) - 0.042,
           iv
         );
       const y = THREE.MathUtils.lerp(yFloor, yCeil, iv) + cOffset * Math.pow(1 - iu, 1.8);
-      const xBot = evalHalfWidth(z) * 0.916;
-      const xTop = evalRoofHalfWidth(Math.max(-1.46, z)) * 0.996;
-      const x = side * THREE.MathUtils.lerp(xBot, xTop, iv);
+      const x = side * evalSideGlassXAbs(z, y);
       return [x, y, z];
     });
     carRoot.add(new THREE.Mesh(rearSideGlassGeo, glassMat));
 
-    // Thin flat flush black rubber trim around Rear Side Window (beltline sill + C-pillar edge)
-    const rearBeltSealGeo = buildLoftedGrid(14, 1, (iu, iv) => {
-      const z = THREE.MathUtils.lerp(-1.22, -0.22, iu);
-      const y = evalBeltlineY(z) + THREE.MathUtils.lerp(-0.005, 0.009, iv);
-      const x = side * (evalHalfWidth(z) * 0.922 + 0.002);
+    // Continuous 4-edge flush black rubber seal sash around Rear Side Window (zero light leaks!)
+    const rearBeltSealGeo = buildLoftedGrid(16, 1, (iu, iv) => {
+      const z = THREE.MathUtils.lerp(-1.24, -0.20, iu);
+      const y = evalBeltlineY(z) + THREE.MathUtils.lerp(-0.010, 0.012, iv);
+      const x = side * (evalHalfWidth(z) * 0.922 + 0.003);
       return [x, y, z];
     });
     carRoot.add(new THREE.Mesh(rearBeltSealGeo, darkTrimMat));
 
-    const rearCSealGeo = buildLoftedGrid(1, 12, (iu, iv) => {
+    const rearCSealGeo = buildLoftedGrid(2, 14, (iu, iv) => {
       const [rx, ry, rz] = evalRearWinRearEdgePoint(side, iv);
-      return [rx + side * 0.0025, ry, rz - iu * 0.015];
+      return [rx + side * 0.005, ry, rz - iu * 0.022 + 0.006];
     });
     carRoot.add(new THREE.Mesh(rearCSealGeo, darkTrimMat));
+
+    const rearBSealGeo = buildLoftedGrid(2, 12, (iu, iv) => {
+      const z = -0.232 + iu * 0.018;
+      const yFloor = evalBeltlineY(z) - 0.010;
+      const yCeil = evalRoofY(z) - 0.040;
+      const y = THREE.MathUtils.lerp(yFloor, yCeil, iv);
+      const x = side * (evalSideGlassXAbs(z, y) + 0.005);
+      return [x, y, z];
+    });
+    carRoot.add(new THREE.Mesh(rearBSealGeo, darkTrimMat));
   });
 
   /* --------------------------------------------------------------------------
@@ -2645,14 +2641,26 @@ export function buildToothlessMesh(options?: {
   });
   carRoot.add(new THREE.Mesh(dashUpperGeo, darkDashMat));
 
-  // Front dashboard face & dark lower knee bolster apron (replaces old cream slab!)
-  const dashBody = new THREE.Mesh(new THREE.BoxGeometry(1.40, 0.26, 0.26), darkDashMat);
-  dashBody.position.set(0, 0.715, 0.575);
+  // Solid front cabin firewall bulkhead sealing floor-to-cowl and door-to-door (zero hollow see-through!)
+  const firewallBulkhead = new THREE.Mesh(new THREE.BoxGeometry(1.50, 0.68, 0.08), linerMat);
+  firewallBulkhead.position.set(0, 0.56, 0.74);
+  carRoot.add(firewallBulkhead);
+
+  // Full solid dashboard body closing tightly to upper cowl, firewall, center console & both A-pillars/doors
+  const dashBody = new THREE.Mesh(new THREE.BoxGeometry(1.46, 0.30, 0.34), darkDashMat);
+  dashBody.position.set(0, 0.70, 0.60);
   carRoot.add(dashBody);
 
-  const lowerDashFootTrim = new THREE.Mesh(new THREE.BoxGeometry(1.36, 0.16, 0.18), linerMat);
-  lowerDashFootTrim.position.set(0, 0.535, 0.59);
+  const lowerDashFootTrim = new THREE.Mesh(new THREE.BoxGeometry(1.44, 0.24, 0.24), linerMat);
+  lowerDashFootTrim.position.set(0, 0.48, 0.62);
   carRoot.add(lowerDashFootTrim);
+
+  // Left & Right solid dashboard outer side cheeks sealing cleanly to doors/A-pillars
+  [-0.71, 0.71].forEach((dx) => {
+    const cheek = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.56, 0.30), darkDashMat);
+    cheek.position.set(dx, 0.59, 0.59);
+    carRoot.add(cheek);
+  });
 
   // Subtle matte titanium dash accent trim strip + Passenger Glove Box (Right side -X)
   const passengerAccent = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.016, 0.018), titaniumTrimMat);
@@ -2734,26 +2742,26 @@ export function buildToothlessMesh(options?: {
   });
   carRoot.add(centerStackGrp);
 
-  // C. LHD Black 3-Spoke Mazda Steering Wheel + Attached Column & Stalks (x = +0.34)
+  // C. LHD Black 3-Spoke Mazda Steering Wheel + Column Angled DOWN/FORWARD Firmly INTO Solid Dashboard (+X = driver)
   const wheelGroup = new THREE.Group();
-  wheelGroup.position.set(0.34, 0.818, 0.295);
-  wheelGroup.rotation.x = -0.34; // Tilts cleanly toward driver (-Z)
+  wheelGroup.position.set(0.34, 0.778, 0.285);
+  wheelGroup.rotation.x = 0.26; // Positive X tilts column (+Z) DOWN into dashBody & wheel face UP toward driver!
 
-  // Solid steering column sleeve + turn/wiper stalks extending directly into dash cowl!
-  const colShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.044, 0.21, 14), darkDashMat);
+  // Solid steering column sleeve extending firmly into dashBody (z ≈ 0.58, y ≈ 0.70)
+  const colShroud = new THREE.Mesh(new THREE.CylinderGeometry(0.038, 0.048, 0.31, 14), darkDashMat);
   colShroud.rotation.x = Math.PI / 2;
-  colShroud.position.z = 0.105;
+  colShroud.position.z = 0.155;
   wheelGroup.add(colShroud);
 
   [-1, 1].forEach((st) => {
-    const stalk = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.075, 4, 8), linerMat);
+    const stalk = new THREE.Mesh(new THREE.CapsuleGeometry(0.007, 0.072, 4, 8), linerMat);
     stalk.rotation.z = Math.PI / 2 - st * 0.14;
-    stalk.position.set(st * 0.075, 0.014, 0.048);
+    stalk.position.set(st * 0.072, 0.012, 0.052);
     wheelGroup.add(stalk);
   });
 
-  // Leather outer rim
-  const steeringRim = new THREE.Mesh(new THREE.TorusGeometry(0.155, 0.018, 12, 32), doorPanelMat);
+  // Compact ergonomic leather outer rim
+  const steeringRim = new THREE.Mesh(new THREE.TorusGeometry(0.138, 0.017, 12, 32), doorPanelMat);
   wheelGroup.add(steeringRim);
 
   // Sculpted center airbag horn pad + 3 sporty spokes with silver inlays
@@ -2801,6 +2809,16 @@ export function buildToothlessMesh(options?: {
   });
   wheelGroup.add(wheelEmblem);
   carRoot.add(wheelGroup);
+
+  // Solid dash-mounted steering column collar boot + lower steel support bracket anchoring column to dash/firewall
+  const columnDashCollar = new THREE.Mesh(new THREE.CylinderGeometry(0.064, 0.072, 0.075, 16), linerMat);
+  columnDashCollar.rotation.x = Math.PI / 2 + 0.26;
+  columnDashCollar.position.set(0.34, 0.736, 0.440);
+  carRoot.add(columnDashCollar);
+
+  const columnSupportBracket = new THREE.Mesh(new THREE.BoxGeometry(0.072, 0.20, 0.095), darkDashMat);
+  columnSupportBracket.position.set(0.34, 0.625, 0.495);
+  carRoot.add(columnSupportBracket);
 
   // D. Center Console Between Front Seats (Automatic Shifter, Handbrake, Cup Holders, Armrest Box)
   const centerConsoleBase = new THREE.Mesh(new THREE.BoxGeometry(0.225, 0.225, 0.82), darkDashMat);
@@ -2867,19 +2885,19 @@ export function buildToothlessMesh(options?: {
   armrestLatch.position.set(0, 0.542, -0.055);
   carRoot.add(armrestLatch);
 
-  // E. Front Contoured Beige Fabric Seats + Seatbelts + Full 60/40 Rear Bench + Rear Parcel Shelf
+  // E. Front Contoured Beige Fabric Seats (grounded solidly on carpet rails!) + Seatbelts + 60/40 Rear Bench
   [-0.35, 0.35].forEach((sx) => {
     const fSeat = buildSculptedCreamSeat(creamInteriorMat, creamBolsterMat, darkDashMat, chromeMat);
-    fSeat.position.set(sx, 0.295, -0.05);
+    fSeat.position.set(sx, 0.272, -0.05);
     carRoot.add(fSeat);
 
     // Shoulder Seatbelt Strap anchored on B-pillar & Receiver Buckle beside Console
     const side = Math.sign(sx);
     const beltCurve = new THREE.CatmullRomCurve3([
-      new THREE.Vector3(side * 0.65, 0.96, -0.21),
-      new THREE.Vector3(sx + side * 0.14, 0.85, -0.18),
-      new THREE.Vector3(sx + side * 0.04, 0.60, -0.06),
-      new THREE.Vector3(sx - side * 0.17, 0.44, -0.04),
+      new THREE.Vector3(side * 0.65, 0.90, -0.21),
+      new THREE.Vector3(sx + side * 0.14, 0.78, -0.18),
+      new THREE.Vector3(sx + side * 0.04, 0.56, -0.06),
+      new THREE.Vector3(sx - side * 0.17, 0.41, -0.04),
     ]);
     const beltStrap = new THREE.Mesh(
       new THREE.TubeGeometry(beltCurve, 14, 0.010, 6, false),
@@ -2887,20 +2905,20 @@ export function buildToothlessMesh(options?: {
     );
     carRoot.add(beltStrap);
 
-    const buckleStem = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.075, 0.036), linerMat);
-    buckleStem.position.set(sx - side * 0.20, 0.40, -0.05);
+    const buckleStem = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.070, 0.036), linerMat);
+    buckleStem.position.set(sx - side * 0.20, 0.38, -0.05);
     carRoot.add(buckleStem);
     const buckleBtn = new THREE.Mesh(
       new THREE.BoxGeometry(0.016, 0.016, 0.020),
       new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.4 })
     );
-    buckleBtn.position.set(sx - side * 0.20, 0.442, -0.05);
+    buckleBtn.position.set(sx - side * 0.20, 0.420, -0.05);
     carRoot.add(buckleBtn);
   });
 
-  // Full 60/40 Split Contoured Rear Bench Seat (with 2 rear headrests)
+  // Full 60/40 Split Contoured Rear Bench Seat (with plinth anchored solidly on carpet!)
   const rearBench = buildMazda6RearBenchSeat(creamInteriorMat, creamBolsterMat, darkDashMat, chromeMat);
-  rearBench.position.set(0, 0.305, -0.78);
+  rearBench.position.set(0, 0.278, -0.78);
   carRoot.add(rearBench);
 
   // Dark Charcoal Rear Parcel Shelf + Raised 3rd Brake Light Pod behind rear headrests
@@ -2947,43 +2965,31 @@ export function buildToothlessMesh(options?: {
   domeLens.position.set(0, 1.376, 0.12);
   carRoot.add(domeLens);
 
-  const mirrorStalk = new THREE.Mesh(new THREE.CylinderGeometry(0.008, 0.010, 0.085, 8), darkDashMat);
-  mirrorStalk.position.set(0, 1.295, 0.475);
-  mirrorStalk.rotation.x = 0.42;
+  // Interior rearview mirror mounted strictly INSIDE upper windshield (glass at u=0, iv=0.16 is y=1.323, z=0.429)
+  const mirrorMountBtn = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.008, 12), darkDashMat);
+  mirrorMountBtn.position.set(0, 1.312, 0.415);
+  mirrorMountBtn.rotation.x = 0.62;
+  carRoot.add(mirrorMountBtn);
+
+  const mirrorStart = new THREE.Vector3(0, 1.310, 0.413);
+  const mirrorEnd = new THREE.Vector3(0, 1.258, 0.390);
+  const mirrorDir = new THREE.Vector3().subVectors(mirrorEnd, mirrorStart);
+  const mirrorStalk = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.006, 0.008, mirrorDir.length(), 8),
+    darkDashMat
+  );
+  mirrorStalk.position.copy(mirrorStart).addScaledVector(mirrorDir, 0.5);
+  mirrorStalk.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), mirrorDir.clone().normalize());
   carRoot.add(mirrorStalk);
 
-  const rvMirror = new THREE.Mesh(new THREE.CapsuleGeometry(0.024, 0.135, 6, 10), darkDashMat);
+  const rvMirror = new THREE.Mesh(new THREE.CapsuleGeometry(0.022, 0.132, 6, 10), darkDashMat);
   rvMirror.rotation.z = Math.PI / 2;
-  rvMirror.position.set(0, 1.255, 0.445);
+  rvMirror.position.set(0, 1.254, 0.388);
   carRoot.add(rvMirror);
-  const rvGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.15, 0.036), reflectorMat);
+  const rvGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.146, 0.034), reflectorMat);
   rvGlass.rotation.y = Math.PI;
-  rvGlass.position.set(0, 1.255, 0.420);
+  rvGlass.position.set(0, 1.254, 0.365);
   carRoot.add(rvGlass);
-
-  const treeTex = trackTex(createTreeAirFreshenerTexture());
-  const airFreshenerGroup = new THREE.Group();
-  airFreshenerGroup.position.set(0, 1.225, 0.445);
-  const stringMesh = new THREE.Mesh(
-    new THREE.CylinderGeometry(0.002, 0.002, 0.075, 6),
-    new THREE.MeshBasicMaterial({ color: 0xffffff })
-  );
-  stringMesh.position.y = -0.038;
-  airFreshenerGroup.add(stringMesh);
-
-  const airFreshener = new THREE.Mesh(
-    new THREE.PlaneGeometry(0.088, 0.128),
-    new THREE.MeshStandardMaterial({
-      map: treeTex,
-      transparent: true,
-      alphaTest: 0.25,
-      side: THREE.DoubleSide,
-      roughness: 0.72,
-    })
-  );
-  airFreshener.position.y = -0.135;
-  airFreshenerGroup.add(airFreshener);
-  carRoot.add(airFreshenerGroup);
 
   /* --------------------------------------------------------------------------
      9. HINGED SMOOTH FRONT DOORS WITH WHITE HANDLES, DARK DOOR CARDS & MIRRORS
@@ -3045,51 +3051,47 @@ export function buildToothlessMesh(options?: {
     frontDoorCard.position.set(-side * 0.055, 0.55, -0.49);
     pivot.add(frontDoorCard);
 
-    // Sealed Front Door Window Glass — All 4 edges meet roof TOP, A-pillar FRONT, B-pillar REAR, door panel BOTTOM (0mm gap!)
-    const dGlassGeo = buildLoftedGrid(16, 12, (iu, iv) => {
-      const [, yA, zA] = evalAPillarEdgePoint(side, iv);
-      const zWorld = THREE.MathUtils.lerp(-0.225, zA + 0.004, iu);
-      const yFloor = evalBeltlineY(zWorld) - 0.006;
-      const yCeil = evalRoofY(Math.min(0.34, Math.max(-0.92, zWorld))) - 0.042 + 0.002;
-      const aPillarArchOffset =
-        yA - THREE.MathUtils.lerp(evalBeltlineY(0.81) - 0.004, evalRoofY(0.34) - 0.042, iv);
-      const y = THREE.MathUtils.lerp(yFloor, yCeil, iv) + aPillarArchOffset * Math.pow(iu, 1.8);
-      const xBot = evalHalfWidth(zWorld) * 0.916;
-      const xTop = evalRoofHalfWidth(Math.min(0.85, zWorld)) * 0.996;
-      const xWorld = side * THREE.MathUtils.lerp(xBot, xTop, iv);
+    // Sealed Front Door Window Glass — Smooth single-slope cabin plane overlapping A-pillar, roof header, B-pillar & door (0mm gap!)
+    const dGlassGeo = buildLoftedGrid(20, 12, (iu, iv) => {
+      const zWorld = THREE.MathUtils.lerp(-0.205, 0.842, iu);
+      const yFloor = evalBeltlineY(zWorld) - 0.018;
+      const yCeil = Math.max(yFloor + 0.004, evalRoofY(Math.min(0.84, Math.max(-0.92, zWorld))) - 0.042);
+      const y = THREE.MathUtils.lerp(yFloor, yCeil, iv);
+      const xWorld = side * evalSideGlassXAbs(zWorld, y);
       return [xWorld - hingeX, y, zWorld - hingeZ];
     });
     pivot.add(new THREE.Mesh(dGlassGeo, glassMat));
 
-    // Thin flat flush black door beltline weatherstrip + full 3-edge upper window sash frame (moves cleanly with open door!)
-    const fBeltSealGeo = buildLoftedGrid(14, 1, (iu, iv) => {
-      const zWorld = THREE.MathUtils.lerp(-0.22, 0.815, iu);
-      const y = evalBeltlineY(zWorld) + THREE.MathUtils.lerp(-0.005, 0.009, iv);
-      const xWorld = side * (evalHalfWidth(zWorld) * 0.922 + 0.002);
+    // Flush black door beltline weatherstrip + full 3-edge upper window sash frame (moves cleanly with open door!)
+    const fBeltSealGeo = buildLoftedGrid(16, 1, (iu, iv) => {
+      const zWorld = THREE.MathUtils.lerp(-0.205, 0.84, iu);
+      const y = evalBeltlineY(zWorld) + THREE.MathUtils.lerp(-0.010, 0.012, iv);
+      const xWorld = side * (evalHalfWidth(zWorld) * 0.922 + 0.003);
       return [xWorld - hingeX, y, zWorld - hingeZ];
     });
     pivot.add(new THREE.Mesh(fBeltSealGeo, darkTrimMat));
 
-    const fTopFrameGeo = buildLoftedGrid(14, 1, (iu, iv) => {
-      const zWorld = THREE.MathUtils.lerp(-0.22, 0.34, iu);
+    const fTopFrameGeo = buildLoftedGrid(16, 1, (iu, iv) => {
+      const zWorld = THREE.MathUtils.lerp(-0.205, 0.35, iu);
       const yBase = evalRoofY(zWorld) - 0.042;
-      const xWorld = side * (evalRoofHalfWidth(zWorld) * 0.996 + 0.002);
-      return [xWorld - hingeX, yBase + THREE.MathUtils.lerp(-0.011, 0.001, iv), zWorld - hingeZ];
+      const xWorld = side * (evalSideGlassXAbs(zWorld, yBase) + 0.006);
+      return [xWorld - hingeX, yBase + THREE.MathUtils.lerp(-0.018, 0.003, iv), zWorld - hingeZ];
     });
     pivot.add(new THREE.Mesh(fTopFrameGeo, darkTrimMat));
 
-    const fAFrameGeo = buildLoftedGrid(1, 12, (iu, iv) => {
-      const [ax, ay, az] = evalAPillarEdgePoint(side, iv);
-      return [ax + side * 0.002 - hingeX, ay, az - iu * 0.014 - hingeZ];
+    const fAFrameGeo = buildLoftedGrid(2, 14, (iu, iv) => {
+      const [, ay, az] = evalAPillarEdgePoint(side, iv);
+      const ax = side * evalSideGlassXAbs(az, ay);
+      return [ax + side * 0.005 - hingeX, ay, az - iu * 0.018 + 0.008 - hingeZ];
     });
     pivot.add(new THREE.Mesh(fAFrameGeo, darkTrimMat));
 
-    const fRearFrameGeo = buildLoftedGrid(1, 12, (iu, iv) => {
-      const zWorld = -0.22 + iu * 0.015;
-      const yFloor = evalBeltlineY(zWorld) - 0.004;
-      const yCeil = evalRoofY(zWorld) - 0.042;
+    const fRearFrameGeo = buildLoftedGrid(2, 12, (iu, iv) => {
+      const zWorld = -0.226 + iu * 0.022;
+      const yFloor = evalBeltlineY(zWorld) - 0.010;
+      const yCeil = evalRoofY(zWorld) - 0.040;
       const y = THREE.MathUtils.lerp(yFloor, yCeil, iv);
-      const xWorld = side * THREE.MathUtils.lerp(evalHalfWidth(zWorld) * 0.918, evalRoofHalfWidth(zWorld) * 0.998, iv);
+      const xWorld = side * (evalSideGlassXAbs(zWorld, y) + 0.005);
       return [xWorld - hingeX, y, zWorld - hingeZ];
     });
     pivot.add(new THREE.Mesh(fRearFrameGeo, darkTrimMat));
