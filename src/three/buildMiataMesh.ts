@@ -467,13 +467,71 @@ function miataHeadlightSpan(au: number): { t: number; vMin: number; vMax: number
   return { t, vMin: vCenter - vHalf, vMax: Math.min(0.915, vCenter + vHalf), vCenter };
 }
 
+/** Exact outward unit normal of the smooth outer front bumper reference surface */
+function evalFrontBumperNormal(u: number, v: number): THREE.Vector3 {
+  const epsU = 0.014;
+  const epsV = 0.016;
+  const pU1 = evalFrontBumperPoint(Math.min(0.99, Math.max(-0.99, u + epsU)), v);
+  const pU0 = evalFrontBumperPoint(Math.min(0.99, Math.max(-0.99, u - epsU)), v);
+  const pV1 = evalFrontBumperPoint(u, Math.min(0.99, v + epsV));
+  const pV0 = evalFrontBumperPoint(u, Math.max(0.01, v - epsV));
+  const du = new THREE.Vector3(pU1[0] - pU0[0], pU1[1] - pU0[1], pU1[2] - pU0[2]);
+  const dv = new THREE.Vector3(pV1[0] - pV0[0], pV1[1] - pV0[1], pV1[2] - pV0[2]);
+  const n = new THREE.Vector3().crossVectors(du, dv).normalize();
+  if (n.z < 0) n.negate();
+  return n;
+}
+
 /**
- * Builds the 100% smooth, unbroken, rounded front bumper shell (ZERO pinched recesses, ZERO crumples!).
+ * Signed shape mask for the real ND Mazda MX-5 center Kodo lower grille opening.
+ * Returns normalized distance inside opening: 0 outside, >0 smoothly ramped inside [0..1].
+ */
+function evalKodoGrilleMask(u: number, v: number): number {
+  const au = Math.abs(u);
+  // Real ND inverted pentagonal / smiling trapezoid sitting LOW beneath the bumper nose & emblem
+  const vTop = 0.625 - Math.pow(au / 0.56, 2.2) * 0.055;
+  const vBot = 0.085 + Math.pow(au / 0.56, 2.6) * 0.025;
+  const halfW = THREE.MathUtils.lerp(0.495, 0.555, THREE.MathUtils.clamp((v - vBot) / Math.max(0.05, vTop - vBot), 0, 1));
+  const uEdge = halfW - au;
+  const vTopEdge = vTop - v;
+  const vBotEdge = v - vBot;
+  const minDist = Math.min(uEdge, vTopEdge, vBotEdge);
+  if (minDist <= 0) return 0;
+  return THREE.MathUtils.smoothstep(minDist, 0, 0.052);
+}
+
+/**
+ * Sleek angled outer side air-curtain intake opening mask (symmetrical Left = Right).
+ * Positioned outboard of the main Kodo grille in the lower bumper cheeks.
+ */
+function evalSideIntakeBounds(au: number): { vMin: number; vMax: number } | null {
+  if (au < 0.635 || au > 0.905) return null;
+  const t = (au - 0.635) / (0.905 - 0.635); // 0 inner edge -> 1 outer fender corner
+  // Dynamic Kodo swept wedge opening: taller angled inner mouth tapering crisply outward
+  const vCenter = THREE.MathUtils.lerp(0.285, 0.365, t);
+  const halfH = THREE.MathUtils.lerp(0.118, 0.086, Math.pow(t, 0.95)) * Math.sin(Math.pow(t, 0.45) * Math.PI * 0.92 + 0.14);
+  return { vMin: Math.max(0.12, vCenter - halfH), vMax: Math.min(0.56, vCenter + halfH) };
+}
+
+function evalSideIntakeMask(u: number, v: number): number {
+  const au = Math.abs(u);
+  const sp = evalSideIntakeBounds(au);
+  if (!sp) return 0;
+  const uEdge = Math.min(au - 0.635, 0.905 - au);
+  const vEdge = Math.min(v - sp.vMin, sp.vMax - v);
+  const minDist = Math.min(uEdge, vEdge * 1.15);
+  if (minDist <= 0) return 0;
+  return THREE.MathUtils.smoothstep(minDist, 0, 0.036);
+}
+
+/**
+ * Smooth sculpted front bumper shell WITH genuinely recessed Kodo grille & side air-intake pockets.
+ * Leaves top seam (v=1), outer edges (|u|=1), and bottom chin (v=0) 100% flush with zero gaps!
  */
 function buildFrontBumperWrap(): THREE.BufferGeometry {
   const rows: THREE.Vector3[][] = [];
-  const uSteps = 44;
-  const vSteps = 18;
+  const uSteps = 72;
+  const vSteps = 26;
 
   for (let vi = 0; vi <= vSteps; vi++) {
     const v = vi / vSteps; // 0 bottom chin -> 1 top nose lip meeting hood shutline
@@ -481,7 +539,21 @@ function buildFrontBumperWrap(): THREE.BufferGeometry {
     for (let ui = 0; ui <= uSteps; ui++) {
       const u = (ui / uSteps) * 2 - 1; // -1 left .. +1 right
       const [x, y, z] = evalFrontBumperPoint(u, v);
-      row.push(new THREE.Vector3(x, y, z));
+      const n = evalFrontBumperNormal(u, v);
+
+      // Recess main Kodo grille pocket smoothly inward (-0.052m) & side air intakes (-0.036m)
+      const gMask = evalKodoGrilleMask(u, v);
+      const sMask = evalSideIntakeMask(u, v);
+      const recess = Math.max(gMask * 0.052, sMask * 0.036);
+
+      // Subtle molded Soul Red aero ridge framing the bumper cheeks beside the grille
+      const cheekRidge =
+        Math.exp(-Math.pow((Math.abs(u) - 0.60) / 0.045, 2)) *
+        Math.sin(THREE.MathUtils.clamp((v - 0.08) / 0.56, 0, 1) * Math.PI) *
+        0.008;
+
+      const offset = cheekRidge - recess;
+      row.push(new THREE.Vector3(x + n.x * offset, y + n.y * offset, z + n.z * offset));
     }
     rows.push(row);
   }
@@ -490,22 +562,27 @@ function buildFrontBumperWrap(): THREE.BufferGeometry {
 
 /**
  * Seals the vertical seam between the front bumper outer edge (u = ±1) and the curved
- * front fender leading edge (z = 1.61) with a smooth rounded Soul Red corner wrap.
+ * front fender leading edge (z = 1.61) with a smooth rounded Soul Red corner wrap (0mm gap).
  */
 function buildFrontCornerSeamBridge(side: -1 | 1): THREE.BufferGeometry {
-  const vSteps = 18;
-  const tSteps = 6;
+  const vSteps = 20;
+  const tSteps = 8;
   const fenderZ = 1.61;
   const hw = evalHalfWidth(fenderZ);
   const yBot = evalBottomY(fenderZ);
   const yTop = evalBeltlineY(fenderZ);
   const h = Math.max(0.06, yTop - yBot);
 
+  // Match exact archFlare term used inside buildCurvedSidePanel at z = 1.61!
+  const df = Math.abs(fenderZ - FRONT_AXLE_Z);
+  const archFlare =
+    0.022 * (df < ARCH_RADIUS + 0.08 ? Math.cos((Math.min(df, ARCH_RADIUS + 0.08) / (ARCH_RADIUS + 0.08)) * (Math.PI / 2)) : 0);
+
   const profile: ReadonlyArray<[number, number]> = [
     [0.00, -0.055],
-    [0.08, 0.008],
-    [0.28, 0.042],
-    [0.54, 0.056],
+    [0.08, 0.008 + archFlare * 0.85],
+    [0.28, 0.042 + archFlare * 0.7],
+    [0.54, 0.056 + archFlare * 0.35],
     [0.78, 0.032],
     [0.93, -0.012],
     [1.00, -0.072],
@@ -534,12 +611,12 @@ function buildFrontCornerSeamBridge(side: -1 | 1): THREE.BufferGeometry {
     for (let ti = 0; ti <= tSteps; ti++) {
       const t = ti / tSteps;
       const smooth = t * t * (3 - 2 * t);
-      const bulge = Math.sin(t * Math.PI) * 0.012;
+      const bulge = Math.sin(t * Math.PI) * 0.006;
       const x = THREE.MathUtils.lerp(bx, fx, smooth) + side * bulge;
       const y = THREE.MathUtils.lerp(by, fy, smooth);
-      // Slight backward tuck past z = 1.61 at the trailing edge so it overlaps cleanly inside the fender
-      const targetZ = fenderZ - (ti === tSteps ? 0.038 : 0.0);
-      const z = THREE.MathUtils.lerp(bz, targetZ, Math.pow(t, 1.35)) + bulge * 0.6;
+      // Slight backward tuck past z = 1.61 inside the fender so seam reads as 1 continuous panel
+      const targetZ = fenderZ - (ti === tSteps ? 0.045 : 0.0);
+      const z = THREE.MathUtils.lerp(bz, targetZ, Math.pow(t, 1.2)) + bulge * 0.35;
       row.push(new THREE.Vector3(x, y, z));
     }
     rows.push(row);
@@ -846,11 +923,6 @@ export function buildMiataMesh(options?: {
     roughness: 0.72,
     metalness: 0.12,
   });
-  const grilleMat = new THREE.MeshStandardMaterial({
-    map: grilleTex,
-    roughness: 0.55,
-    metalness: 0.35,
-  });
   const leatherMat = new THREE.MeshPhysicalMaterial({
     color: 0x1b1c22,
     roughness: 0.56,
@@ -1098,66 +1170,151 @@ export function buildMiataMesh(options?: {
   spoiler.castShadow = true;
   group.add(spoiler);
 
-  // --- 3. EXPOSED FRONT DETAILS: BIG LOWER KODO GRILLE, MAZDA BADGE, SLIM RECESSED ND HEADLIGHTS ---
-  // Big wide black lower Kodo grin grille matching real ND photo
-  const grilleShape = new THREE.Shape();
-  grilleShape.moveTo(-0.47, 0.095);
-  grilleShape.quadraticCurveTo(0, 0.115, 0.47, 0.095);
-  grilleShape.quadraticCurveTo(0.50, -0.005, 0.415, -0.105);
-  grilleShape.quadraticCurveTo(0, -0.122, -0.415, -0.105);
-  grilleShape.quadraticCurveTo(-0.50, -0.005, -0.47, 0.095);
-  const grilleMesh = new THREE.Mesh(new THREE.ShapeGeometry(grilleShape, 24), grilleMat);
-  grilleMesh.position.set(0, 0.292, 2.025);
-  grilleMesh.rotation.x = 0.05;
-  group.add(grilleMesh);
+  // --- 3. EXPOSED FRONT DETAILS: RECESSED KODO GRILLE, PROUD MAZDA LOGO, FLUSH HEADLIGHTS, DEFINED SIDE INTAKES ---
+  // Tight dark bonnet-to-bumper shutline flange backing so ZERO daylight gap appears at front seam
+  const noseBackingRows: THREE.Vector3[][] = [];
+  for (let vi = 0; vi <= 1; vi++) {
+    const row: THREE.Vector3[] = [];
+    for (let ui = 0; ui <= 24; ui++) {
+      const u = (ui / 24) * 2 - 1;
+      const [sx, sy, sz] = evalFrontSeamPoint(u);
+      row.push(new THREE.Vector3(sx * 0.992, sy - (vi === 0 ? 0.022 : 0.0), sz - (vi === 0 ? 0.028 : 0.008)));
+    }
+    noseBackingRows.push(row);
+  }
+  group.add(new THREE.Mesh(buildLoftedGrid(noseBackingRows, true), underbodyMat));
 
-  // Horizontal gloss-black aero slats across lower grille matching real ND photo
-  [0.34, 0.292, 0.244].forEach((sy, sIdx) => {
-    const slatW = sIdx === 2 ? 0.80 : 0.88;
-    const slat = new THREE.Mesh(new THREE.BoxGeometry(slatW, 0.012, 0.018), glossBlackMat);
-    slat.position.set(0, sy, 2.032);
-    group.add(slat);
+  // Front lower chin floor pan sealing bottom of front bumper solidly to main floorPan (0mm underside gap!)
+  const chinPanRows: THREE.Vector3[][] = [];
+  for (let vi = 0; vi <= 1; vi++) {
+    const row: THREE.Vector3[] = [];
+    for (let ui = 0; ui <= 24; ui++) {
+      const u = (ui / 24) * 2 - 1;
+      const [bx, by, bz] = evalFrontBumperPoint(u, 0.0);
+      row.push(new THREE.Vector3(bx, vi === 0 ? 0.168 : by + 0.004, vi === 0 ? 1.56 : bz - 0.005));
+    }
+    chinPanRows.push(row);
+  }
+  group.add(new THREE.Mesh(buildLoftedGrid(chinPanRows, false), underbodyMat));
+
+  // A. RECESSED CONTOUR-WRAPPED KODO HONEYCOMB GRILLE (sits INSIDE carved bumper pocket, BEHIND emblem & nose!)
+  const mainGrilleTex = grilleTex.clone();
+  mainGrilleTex.repeat.set(3.4, 1.8);
+  mainGrilleTex.needsUpdate = true;
+  const mainGrilleMat = new THREE.MeshStandardMaterial({
+    map: mainGrilleTex,
+    color: 0x3b3f4a,
+    roughness: 0.58,
+    metalness: 0.30,
+    side: THREE.DoubleSide,
   });
 
-  // Thin gloss-black outer frame lip hugging the smiling grille
-  const grilleRimPts = grilleShape.getPoints(32).map((pt) => new THREE.Vector3(pt.x, pt.y + 0.292, 2.026));
-  const grilleRim = new THREE.Mesh(
-    new THREE.TubeGeometry(new THREE.CatmullRomCurve3(grilleRimPts, true), 36, 0.014, 6, true),
-    glossBlackMat
-  );
-  group.add(grilleRim);
+  const kodoGrilleRows: THREE.Vector3[][] = [];
+  const kodoCols = 32;
+  const kodoRows = 12;
+  for (let r = 0; r <= kodoRows; r++) {
+    const vf = r / kodoRows;
+    const row: THREE.Vector3[] = [];
+    for (let c = 0; c <= kodoCols; c++) {
+      const u = THREE.MathUtils.lerp(-0.545, 0.545, c / kodoCols);
+      const au = Math.abs(u);
+      const vTop = 0.618 - Math.pow(au / 0.56, 2.2) * 0.055;
+      const vBot = 0.092 + Math.pow(au / 0.56, 2.6) * 0.025;
+      const v = THREE.MathUtils.lerp(vBot, vTop, vf);
+      const [bx, by, bz] = evalFrontBumperPoint(u, v);
+      const n = evalFrontBumperNormal(u, v);
+      // Recessed -0.036m BEHIND outer bumper surface & logo!
+      row.push(new THREE.Vector3(bx - n.x * 0.036, by - n.y * 0.036, bz - n.z * 0.036));
+    }
+    kodoGrilleRows.push(row);
+  }
+  const recessedGrilleMesh = new THREE.Mesh(buildLoftedGrid(kodoGrilleRows, true), mainGrilleMat);
+  group.add(recessedGrilleMesh);
 
-  // Low gloss-black front splitter lip curving around the chin
+  // 3 Curved horizontal gloss-black aero slats RECESSED inside the grille cavity (-0.026m, still BEHIND front face!)
+  [0.21, 0.35, 0.49].forEach((sv, sIdx) => {
+    const uSpan = sIdx === 0 ? 0.475 : 0.515;
+    const slatPts: THREE.Vector3[] = [];
+    for (let i = 0; i <= 20; i++) {
+      const u = THREE.MathUtils.lerp(-uSpan, uSpan, i / 20);
+      const [bx, by, bz] = evalFrontBumperPoint(u, sv);
+      const n = evalFrontBumperNormal(u, sv);
+      slatPts.push(new THREE.Vector3(bx - n.x * 0.025, by - n.y * 0.025, bz - n.z * 0.025));
+    }
+    group.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(slatPts), 24, 0.0068, 8, false),
+        glossBlackMat
+      )
+    );
+  });
+
+  // Thin flush gloss-black bezel lining the inner lip of the carved Kodo opening (recessed -0.006m)
+  const kodoBezelPts: THREE.Vector3[] = [];
+  for (let i = 0; i <= 18; i++) {
+    const u = THREE.MathUtils.lerp(-0.52, 0.52, i / 18);
+    const au = Math.abs(u);
+    const vTop = 0.620 - Math.pow(au / 0.56, 2.2) * 0.055;
+    const [bx, by, bz] = evalFrontBumperPoint(u, vTop);
+    const n = evalFrontBumperNormal(u, vTop);
+    kodoBezelPts.push(new THREE.Vector3(bx - n.x * 0.006, by - n.y * 0.006, bz - n.z * 0.006));
+  }
+  for (let i = 18; i >= 0; i--) {
+    const u = THREE.MathUtils.lerp(-0.48, 0.48, i / 18);
+    const au = Math.abs(u);
+    const vBot = 0.090 + Math.pow(au / 0.56, 2.6) * 0.025;
+    const [bx, by, bz] = evalFrontBumperPoint(u, vBot);
+    const n = evalFrontBumperNormal(u, vBot);
+    kodoBezelPts.push(new THREE.Vector3(bx - n.x * 0.006, by - n.y * 0.006, bz - n.z * 0.006));
+  }
+  group.add(
+    new THREE.Mesh(
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(kodoBezelPts, true), 48, 0.0075, 8, true),
+      glossBlackMat
+    )
+  );
+
+  // Low gloss-black front splitter lip hugging chin cleanly
   const splitterCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(-0.76, 0.155, 1.66),
-    new THREE.Vector3(-0.48, 0.155, 1.94),
-    new THREE.Vector3(0.0, 0.155, 2.03),
-    new THREE.Vector3(0.48, 0.155, 1.94),
-    new THREE.Vector3(0.76, 0.155, 1.66),
+    new THREE.Vector3(-0.76, 0.155, 1.64),
+    new THREE.Vector3(-0.48, 0.155, 1.92),
+    new THREE.Vector3(0.0, 0.155, 1.995),
+    new THREE.Vector3(0.48, 0.155, 1.92),
+    new THREE.Vector3(0.76, 0.155, 1.64),
   ]);
-  const frontSplitter = new THREE.Mesh(new THREE.TubeGeometry(splitterCurve, 26, 0.022, 8, false), glossBlackMat);
-  frontSplitter.scale.set(1, 0.58, 1.0);
+  const frontSplitter = new THREE.Mesh(new THREE.TubeGeometry(splitterCurve, 26, 0.021, 8, false), glossBlackMat);
+  frontSplitter.scale.set(1, 0.56, 1.0);
   frontSplitter.position.y = 0.072;
   group.add(frontSplitter);
 
-  // Centered Mazda winged chrome emblem sitting cleanly on smooth red nose above grille
+  // B. PROUD, UNOBSTRUCTED CHROME MAZDA FLYING-M EMBLEM on upper Soul Red nose (IN FRONT OF & ABOVE grille!)
   const makeEmblem = () => {
     const e = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.008, 8, 22), chromeMat);
-    ring.scale.set(1.24, 0.92, 0.72);
+    const backing = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.048, 0.006, 24), glossBlackMat);
+    backing.rotation.x = Math.PI / 2;
+    backing.scale.set(1.24, 0.92, 1.0);
+    e.add(backing);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.050, 0.0082, 10, 26), chromeMat);
+    ring.scale.set(1.24, 0.92, 0.78);
+    ring.position.z = 0.003;
     e.add(ring);
-    [-0.022, 0.022].forEach((wx) => {
-      const wing = new THREE.Mesh(new THREE.BoxGeometry(0.046, 0.0085, 0.01), chromeMat);
-      wing.position.set(wx, 0.004, 0.004);
-      wing.rotation.z = wx > 0 ? 0.34 : -0.34;
-      e.add(wing);
+    [-1, 1].forEach((s) => {
+      const outerWing = new THREE.Mesh(new THREE.CapsuleGeometry(0.0046, 0.030, 6, 8), chromeMat);
+      outerWing.position.set(s * 0.039, 0.003, 0.005);
+      outerWing.rotation.z = s * 0.34;
+      e.add(outerWing);
+      const innerV = new THREE.Mesh(new THREE.CapsuleGeometry(0.0046, 0.038, 6, 8), chromeMat);
+      innerV.position.set(s * 0.017, 0.004, 0.005);
+      innerV.rotation.z = -s * 0.78;
+      e.add(innerV);
     });
     return e;
   };
-  const [embX, embY, embZ] = evalFrontBumperPoint(0, 0.80);
+  const [embX, embY, embZ] = evalFrontBumperPoint(0, 0.825);
+  const embN = evalFrontBumperNormal(0, 0.825);
   const frontEmblem = makeEmblem();
-  frontEmblem.position.set(embX, embY, embZ + 0.007);
-  frontEmblem.rotation.x = 0.14;
+  frontEmblem.position.set(embX + embN.x * 0.009, embY + embN.y * 0.009, embZ + embN.z * 0.009);
+  frontEmblem.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), embN);
   group.add(frontEmblem);
 
   // Flush, slim, swept-back ND "glasses" clear glass lens headlights + glass-origin volumetric beams
@@ -1175,46 +1332,52 @@ export function buildMiataMesh(options?: {
     side: THREE.DoubleSide,
   });
 
-  // Clean triangular side air-curtain brake duct shape matching real ND photo
-  const sideDuctShape = new THREE.Shape();
-  sideDuctShape.moveTo(0.0, 0.042);
-  sideDuctShape.lineTo(0.115, -0.040);
-  sideDuctShape.lineTo(-0.045, -0.044);
-  sideDuctShape.closePath();
-  const sideDuctGeo = new THREE.ShapeGeometry(sideDuctShape);
+  // Dedicated honeycomb mesh material for recessed side air intakes
+  const sideIntakeTex = grilleTex.clone();
+  sideIntakeTex.repeat.set(1.6, 1.3);
+  sideIntakeTex.needsUpdate = true;
+  const sideIntakeMeshMat = new THREE.MeshStandardMaterial({
+    map: sideIntakeTex,
+    color: 0x454b58,
+    roughness: 0.56,
+    metalness: 0.34,
+    side: THREE.DoubleSide,
+  });
 
   ([-1, 1] as const).forEach((side) => {
     const podGroup = new THREE.Group();
     podGroup.name = side === -1 ? 'miata-headlight-left' : 'miata-headlight-right';
     group.add(podGroup);
 
-    // 1. Bright satin brushed-chrome reflector backing sitting PROUD on top of smooth solid red body (ZERO overlap!)
+    // 1. Bright satin brushed-chrome reflector backing seated TIGHT & FLUSH onto curved Soul Red body (0mm gap!)
     const backing = new THREE.Mesh(
-      buildMiataHeadlightPatch(side, 0.016, 0, 0.002),
+      buildMiataHeadlightPatch(side, 0.002, 0, 0.002),
       headlightReflectorMat
     );
     backing.renderOrder = 1;
     podGroup.add(backing);
 
-    // 2. Ultra-slim satin gunmetal gasket seal frame tracing the swept-back ND glass lens cleanly
+    // 2. Ultra-slim satin gunmetal gasket seal frame sealing headlight perimeter flush to bumper + fender
     const trimPts: THREE.Vector3[] = [];
     for (let i = 0; i <= 14; i++) {
       const au = THREE.MathUtils.lerp(0.40, 0.90, i / 14);
       const sp = miataHeadlightSpan(au);
       if (!sp) continue;
       const [bx, by, bz] = evalFrontBumperPoint(side * au, sp.vMax);
-      trimPts.push(new THREE.Vector3(bx + side * 0.006 * au, by, bz + 0.018));
+      const bn = evalFrontBumperNormal(side * au, sp.vMax);
+      trimPts.push(new THREE.Vector3(bx + bn.x * 0.004, by + bn.y * 0.004, bz + bn.z * 0.004));
     }
     for (let i = 14; i >= 0; i--) {
       const au = THREE.MathUtils.lerp(0.40, 0.90, i / 14);
       const sp = miataHeadlightSpan(au);
       if (!sp) continue;
       const [bx, by, bz] = evalFrontBumperPoint(side * au, sp.vMin);
-      trimPts.push(new THREE.Vector3(bx + side * 0.006 * au, by, bz + 0.018));
+      const bn = evalFrontBumperNormal(side * au, sp.vMin);
+      trimPts.push(new THREE.Vector3(bx + bn.x * 0.004, by + bn.y * 0.004, bz + bn.z * 0.004));
     }
     if (trimPts.length >= 4) {
       const trimRim = new THREE.Mesh(
-        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trimPts, true), 40, 0.0038, 8, true),
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trimPts, true), 40, 0.0042, 8, true),
         headlightHousingMat
       );
       trimRim.renderOrder = 2;
@@ -1225,10 +1388,10 @@ export function buildMiataMesh(options?: {
     const projAu = 0.64;
     const projSpan = miataHeadlightSpan(projAu)!;
     const [px, py, pz] = evalFrontBumperPoint(side * projAu, projSpan.vCenter + 0.005);
+    const pn = evalFrontBumperNormal(side * projAu, projSpan.vCenter + 0.005);
     const projectorGroup = new THREE.Group();
-    projectorGroup.position.set(px + side * 0.008, py, pz + 0.023);
-    projectorGroup.rotation.y = side * 0.36;
-    projectorGroup.rotation.x = 0.04;
+    projectorGroup.position.set(px + pn.x * 0.009, py + pn.y * 0.009, pz + pn.z * 0.009);
+    projectorGroup.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), pn);
 
     const projShroud = new THREE.Mesh(
       new THREE.TorusGeometry(0.029, 0.0055, 10, 24),
@@ -1281,36 +1444,114 @@ export function buildMiataMesh(options?: {
     [0.86, 0.54, 0.22].forEach((vf) => {
       const v = THREE.MathUtils.lerp(outerSp.vMin, outerSp.vMax, vf);
       const [dx, dy, dz] = evalFrontBumperPoint(side * outerAu, v);
-      drlPts.push(new THREE.Vector3(dx + side * 0.008, dy, dz + 0.023));
+      const dn = evalFrontBumperNormal(side * outerAu, v);
+      drlPts.push(new THREE.Vector3(dx + dn.x * 0.009, dy + dn.y * 0.009, dz + dn.z * 0.009));
     });
     [0.77, 0.67, 0.56, 0.46].forEach((au) => {
       const sp = miataHeadlightSpan(au)!;
       const v = THREE.MathUtils.lerp(sp.vMin, sp.vMax, 0.20);
       const [dx, dy, dz] = evalFrontBumperPoint(side * au, v);
-      drlPts.push(new THREE.Vector3(dx + side * 0.008, dy, dz + 0.023));
+      const dn = evalFrontBumperNormal(side * au, v);
+      drlPts.push(new THREE.Vector3(dx + dn.x * 0.009, dy + dn.y * 0.009, dz + dn.z * 0.009));
     });
     const drlStrip = new THREE.Mesh(
-      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlPts), 24, 0.0070, 8, false),
+      new THREE.TubeGeometry(new THREE.CatmullRomCurve3(drlPts), 24, 0.0068, 8, false),
       drlMat
     );
     drlStrip.renderOrder = 3;
     podGroup.add(drlStrip);
 
-    // 5. Clear, curved, glossy optical GLASS lens cover ("glasses lens") enclosing the bulb & DRL proudly above body!
+    // 5. Clear, curved, glossy optical GLASS lens cover enclosing the bulb & DRL flush against gasket!
     const lensCover = new THREE.Mesh(
-      buildMiataHeadlightPatch(side, 0.020, 0.005, 0.024),
+      buildMiataHeadlightPatch(side, 0.005, 0.004, 0.021),
       headlightLensMat
     );
     lensCover.renderOrder = 6;
     podGroup.add(lensCover);
 
-    // 6. Clean dark triangular side brake-duct intake matching real Red Miata ND photo
-    const [dx, dy, dz] = evalFrontBumperPoint(side * 0.77, 0.31);
-    const sideDuct = new THREE.Mesh(sideDuctGeo, glossBlackMat);
-    sideDuct.position.set(dx, dy, dz + 0.006);
-    sideDuct.rotation.y = side * 0.48;
-    if (side === -1) sideDuct.scale.x = -1;
-    group.add(sideDuct);
+    // 6. DEFINED SYMMETRICAL RECESSED SIDE AIR INTAKES (Real ND Mesh + Molded Rim + Horizontal Fin + DRL Accent!)
+    const intakeMeshRows: THREE.Vector3[][] = [];
+    const intakeBackRows: THREE.Vector3[][] = [];
+    const intakeFinPts: THREE.Vector3[] = [];
+    const rimLoopPts: THREE.Vector3[] = [];
+
+    for (let vi = 0; vi <= 8; vi++) {
+      const vf = vi / 8;
+      const mRow: THREE.Vector3[] = [];
+      const bRow: THREE.Vector3[] = [];
+      for (let ti = 0; ti <= 12; ti++) {
+        const tf = ti / 12;
+        const au = THREE.MathUtils.lerp(0.642, 0.898, tf);
+        const sp = evalSideIntakeBounds(au)!;
+        const v = THREE.MathUtils.lerp(sp.vMin + 0.006, sp.vMax - 0.006, vf);
+        const [ix, iy, iz] = evalFrontBumperPoint(side * au, v);
+        const inrm = evalFrontBumperNormal(side * au, v);
+        // Honeycomb mesh recessed inside pocket (-0.018m); solid dark cavity behind mesh (-0.028m)
+        mRow.push(new THREE.Vector3(ix - inrm.x * 0.018, iy - inrm.y * 0.018, iz - inrm.z * 0.018));
+        bRow.push(new THREE.Vector3(ix - inrm.x * 0.028, iy - inrm.y * 0.028, iz - inrm.z * 0.028));
+      }
+      intakeMeshRows.push(mRow);
+      intakeBackRows.push(bRow);
+    }
+
+    // Add solid dark backing cavity & visible textured honeycomb mesh
+    group.add(new THREE.Mesh(buildLoftedGrid(intakeBackRows, side === 1), underbodyMat));
+    group.add(new THREE.Mesh(buildLoftedGrid(intakeMeshRows, side === 1), sideIntakeMeshMat));
+
+    // Sculpted horizontal aero splitter vane bisecting the intake with 3D depth!
+    for (let i = 0; i <= 10; i++) {
+      const au = THREE.MathUtils.lerp(0.648, 0.890, i / 10);
+      const sp = evalSideIntakeBounds(au)!;
+      const vMid = (sp.vMin + sp.vMax) * 0.48;
+      const [fx, fy, fz] = evalFrontBumperPoint(side * au, vMid);
+      const fn = evalFrontBumperNormal(side * au, vMid);
+      intakeFinPts.push(new THREE.Vector3(fx - fn.x * 0.010, fy - fn.y * 0.010, fz - fn.z * 0.010));
+    }
+    group.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(intakeFinPts), 16, 0.0055, 8, false),
+        glossBlackMat
+      )
+    );
+
+    // Subtle vertical outer-corner ND accent LED DRL bar tucked cleanly inside intake pocket
+    const dBarPts: THREE.Vector3[] = [];
+    [0.24, 0.52, 0.78].forEach((vf) => {
+      const au = 0.838;
+      const sp = evalSideIntakeBounds(au)!;
+      const v = THREE.MathUtils.lerp(sp.vMin, sp.vMax, vf);
+      const [dx, dy, dz] = evalFrontBumperPoint(side * au, v);
+      const dn = evalFrontBumperNormal(side * au, v);
+      dBarPts.push(new THREE.Vector3(dx - dn.x * 0.009, dy - dn.y * 0.009, dz - dn.z * 0.009));
+    });
+    group.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(dBarPts), 8, 0.0046, 8, false),
+        drlMat
+      )
+    );
+
+    // Crisp gloss-black outer intake housing rim uniting mesh recess cleanly to Soul Red bumper border!
+    for (let i = 0; i <= 12; i++) {
+      const au = THREE.MathUtils.lerp(0.640, 0.900, i / 12);
+      const sp = evalSideIntakeBounds(au)!;
+      const [rx, ry, rz] = evalFrontBumperPoint(side * au, sp.vMax);
+      const rn = evalFrontBumperNormal(side * au, sp.vMax);
+      rimLoopPts.push(new THREE.Vector3(rx - rn.x * 0.002, ry - rn.y * 0.002, rz - rn.z * 0.002));
+    }
+    for (let i = 12; i >= 0; i--) {
+      const au = THREE.MathUtils.lerp(0.640, 0.900, i / 12);
+      const sp = evalSideIntakeBounds(au)!;
+      const [rx, ry, rz] = evalFrontBumperPoint(side * au, sp.vMin);
+      const rn = evalFrontBumperNormal(side * au, sp.vMin);
+      rimLoopPts.push(new THREE.Vector3(rx - rn.x * 0.002, ry - rn.y * 0.002, rz - rn.z * 0.002));
+    }
+    group.add(
+      new THREE.Mesh(
+        new THREE.TubeGeometry(new THREE.CatmullRomCurve3(rimLoopPts, true), 36, 0.0055, 8, true),
+        glossBlackMat
+      )
+    );
 
     // 7. Tight separated clickable hitbox strictly covering this glass headlight lens
     const hit = new THREE.Mesh(
@@ -1957,12 +2198,12 @@ export function buildMiataMesh(options?: {
     edgeGlowLights.push(pl);
   });
 
-  // --- 10. FRONT & REAR UMESH 61566 LICENSE PLATES (Miata only!) ---
+  // --- 10. FRONT & REAR UMESH 61566 LICENSE PLATES (Miata only — flat, flush, centered BELOW logo!) ---
   attachUmeshPlatesToVehicle(
     group,
-    [0, 0.295, 2.054],
+    [0, 0.252, 1.988],
     [0, 0.39, -2.004],
-    { width: 0.42, height: 0.19 }
+    { width: 0.36, height: 0.138, frontTiltX: -0.05 }
   );
 
   // Main generous raycast hitbox for opening Miata Inspector
@@ -2097,6 +2338,8 @@ export function buildMiataMesh(options?: {
   const dispose = () => {
     canvasRoofTex.dispose();
     grilleTex.dispose();
+    mainGrilleTex.dispose();
+    sideIntakeTex.dispose();
     gaugeTex.dispose();
     mx5BadgeTex.dispose();
     floorGlowTex.dispose();

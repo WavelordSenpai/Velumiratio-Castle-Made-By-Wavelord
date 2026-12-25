@@ -124,6 +124,125 @@ async function resolveValidVideoSrc(candidates: string[]): Promise<string | null
   return null;
 }
 
+const YT_VIDEO_ID_RE = /^[A-Za-z0-9_-]{11}$/;
+
+const CLIENT_PIPED_ENDPOINTS = [
+  'https://pipedapi.kavin.rocks',
+  'https://pipedapi.adminforge.de',
+  'https://api.piped.yt',
+];
+
+const CLIENT_INVIDIOUS_ENDPOINTS = [
+  'https://inv.nadeko.net',
+  'https://invidious.nerdvpn.de',
+  'https://iv.datura.network',
+];
+
+function formatDurationSeconds(sec: unknown): string {
+  const n = Number(sec);
+  if (!Number.isFinite(n) || n <= 0) return '';
+  const total = Math.floor(n);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}:${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function safeYouTubeThumb(raw: unknown, videoId: string): string {
+  const fallback = `https://i.ytimg.com/vi/${videoId}/hqdefault.jpg`;
+  if (typeof raw !== 'string' || !raw) return fallback;
+  if (raw.startsWith('//')) return `https:${raw}`;
+  if (raw.startsWith('https://')) return raw;
+  return fallback;
+}
+
+async function fetchJsonWithTimeout(url: string, timeoutMs = 4500): Promise<unknown> {
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(url, { signal: controller.signal });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const ct = (res.headers.get('content-type') || '').toLowerCase();
+    if (!ct.includes('application/json')) throw new Error('non-JSON response');
+    return await res.json();
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
+async function searchYouTubeClientFallback(
+  query: string
+): Promise<{ results: YouTubeSearchItem[]; error?: string }> {
+  const errs: string[] = [];
+
+  for (const base of CLIENT_PIPED_ENDPOINTS) {
+    try {
+      const data = (await fetchJsonWithTimeout(
+        `${base}/search?q=${encodeURIComponent(query)}&filter=videos`,
+        4500
+      )) as { items?: Array<Record<string, unknown>> };
+      const items = Array.isArray(data?.items) ? data.items : [];
+      const seen = new Set<string>();
+      const results: YouTubeSearchItem[] = [];
+      for (const item of items) {
+        if (item?.type && item.type !== 'stream') continue;
+        const urlStr = String(item?.url || '');
+        const match =
+          urlStr.match(/[?&]v=([A-Za-z0-9_-]{11})/) || urlStr.match(/\/([A-Za-z0-9_-]{11})$/);
+        const videoId = match ? match[1] : '';
+        if (!YT_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+        seen.add(videoId);
+        results.push({
+          videoId,
+          title: String(item?.title || 'YouTube Video'),
+          channel: String(item?.uploaderName || 'YouTube'),
+          duration: formatDurationSeconds(item?.duration),
+          thumbnail: safeYouTubeThumb(item?.thumbnail, videoId),
+        });
+        if (results.length >= 12) break;
+      }
+      if (results.length > 0) return { results };
+    } catch (err) {
+      errs.push(err instanceof Error ? err.message : 'mirror error');
+    }
+  }
+
+  for (const base of CLIENT_INVIDIOUS_ENDPOINTS) {
+    try {
+      const items = (await fetchJsonWithTimeout(
+        `${base}/api/v1/search?q=${encodeURIComponent(query)}&type=video`,
+        4500
+      )) as Array<Record<string, unknown>>;
+      if (!Array.isArray(items)) continue;
+      const seen = new Set<string>();
+      const results: YouTubeSearchItem[] = [];
+      for (const item of items) {
+        const videoId = String(item?.videoId || '');
+        if (!YT_VIDEO_ID_RE.test(videoId) || seen.has(videoId)) continue;
+        seen.add(videoId);
+        const thumbs = Array.isArray(item?.videoThumbnails)
+          ? (item.videoThumbnails as Array<{ quality?: string; url?: string }>)
+          : [];
+        const thumb = thumbs.find((t) => t?.quality === 'medium')?.url || thumbs[0]?.url;
+        results.push({
+          videoId,
+          title: String(item?.title || 'YouTube Video'),
+          channel: String(item?.author || 'YouTube'),
+          duration: formatDurationSeconds(item?.lengthSeconds),
+          thumbnail: safeYouTubeThumb(thumb, videoId),
+        });
+        if (results.length >= 12) break;
+      }
+      if (results.length > 0) return { results };
+    } catch (err) {
+      errs.push(err instanceof Error ? err.message : 'mirror error');
+    }
+  }
+
+  return { results: [], error: errs[0] || 'No public search mirror responded' };
+}
+
 /** Extracts an 11-character YouTube video ID if the input is a URL or raw ID; otherwise returns null. */
 function extractYouTubeVideoId(rawInput: string): string | null {
   const input = rawInput.trim();
@@ -628,43 +747,72 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
       return;
     }
 
-    // Search via backend /api/youtube/search for real embeddable videoId (listType:'search' is broken!)
+    // 1) Try backend /api/youtube/search (Express in dev, Netlify Function in prod)
+    // 2) Fall back to client-side public Piped/Invidious search APIs if unavailable on host
     const reqId = ++ytSearchIdRef.current;
     setYtStatus('searching');
+    setYtCandidates([]);
     setYtActiveLabel(trimmed);
     setYtActiveVideoId(null);
+
+    let list: YouTubeSearchItem[] = [];
+    let failReason = '';
 
     try {
       const res = await fetch(`/api/youtube/search?q=${encodeURIComponent(trimmed)}`);
       if (reqId !== ytSearchIdRef.current) return;
       const ct = (res.headers.get('content-type') || '').toLowerCase();
-      if (!res.ok || !ct.includes('application/json')) {
-        throw new Error('search_unavailable');
+      if (!ct.includes('application/json')) {
+        failReason = res.ok ? 'Search endpoint returned HTML instead of JSON' : `HTTP ${res.status}`;
+      } else {
+        const data = (await res.json()) as { results?: YouTubeSearchItem[]; error?: string };
+        if (reqId !== ytSearchIdRef.current) return;
+        if (!res.ok) {
+          failReason = data.error || `HTTP ${res.status}`;
+        } else {
+          list = Array.isArray(data.results)
+            ? data.results
+                .filter((r) => YT_VIDEO_ID_RE.test(r.videoId))
+                .map((r) => ({
+                  ...r,
+                  channel: r.channel || 'YouTube',
+                  duration: r.duration || '',
+                  thumbnail: safeYouTubeThumb(r.thumbnail, r.videoId),
+                }))
+            : [];
+          if (list.length === 0) {
+            failReason = data.error || '0 videos matched';
+          }
+        }
       }
-      const data = (await res.json()) as { results?: YouTubeSearchItem[] };
+    } catch (err) {
       if (reqId !== ytSearchIdRef.current) return;
-
-      const list = Array.isArray(data.results) ? data.results.filter((r) => /^[a-zA-Z0-9_-]{11}$/.test(r.videoId)) : [];
-      if (list.length === 0) {
-        setYtStatus('error');
-        setYtError(
-          'No embeddable video found for that search. Paste a direct YouTube link or 11-character Video ID above.'
-        );
-        return;
-      }
-
-      const ranked = [...list].sort((a, b) => scoreEmbedFriendly(b.title) - scoreEmbedFriendly(a.title));
-      setYtCandidates(ranked);
-      setYtTriedIds([ranked[0].videoId]);
-      setYtActiveLabel(ranked[0].title);
-      setYtActiveVideoId(ranked[0].videoId);
-    } catch {
-      if (reqId !== ytSearchIdRef.current) return;
-      setYtStatus('error');
-      setYtError(
-        'YouTube search is unavailable on this connection/host. Paste a direct YouTube video link or ID above to play inside the car screen.'
-      );
+      failReason = err instanceof Error ? err.message : 'Network error';
     }
+
+    if (list.length === 0) {
+      const fallback = await searchYouTubeClientFallback(trimmed);
+      if (reqId !== ytSearchIdRef.current) return;
+      if (fallback.results.length > 0) {
+        list = fallback.results;
+      } else if (!failReason) {
+        failReason = fallback.error || 'No search results returned';
+      } else if (fallback.error) {
+        failReason = `${failReason} (${fallback.error})`;
+      }
+    }
+
+    if (list.length === 0) {
+      setYtStatus('error');
+      setYtError(`Search failed: ${failReason || 'no results'} - paste link works`);
+      return;
+    }
+
+    const ranked = [...list].sort((a, b) => scoreEmbedFriendly(b.title) - scoreEmbedFriendly(a.title));
+    setYtCandidates(ranked);
+    setYtTriedIds([ranked[0].videoId]);
+    setYtActiveLabel(ranked[0].title);
+    setYtActiveVideoId(ranked[0].videoId);
   };
 
   const handleToggleMp4Play = () => {
@@ -1160,28 +1308,63 @@ export const CarCinemaPanel: React.FC<CarCinemaPanelProps> = ({ carId, isAdmin, 
                 </div>
               )}
 
-              {ytCandidates.length > 1 && (
-                <div className="px-2.5 py-2 bg-[#0F0C0A] border-t border-white/10 flex gap-1.5 overflow-x-auto">
-                  {ytCandidates.slice(0, 6).map((cand) => (
-                    <button
-                      key={cand.videoId}
-                      type="button"
-                      onClick={() => {
-                        setYtError(null);
-                        setYtUseDirectIframe(false);
-                        setYtActiveLabel(cand.title);
-                        setYtActiveVideoId(cand.videoId);
-                      }}
-                      className={`shrink-0 max-w-[180px] px-2.5 py-1 rounded-lg text-[10px] border truncate ${
-                        ytActiveVideoId === cand.videoId
-                          ? 'bg-[#D4AF37] border-[#D4AF37] text-[#0A0A0A] font-semibold'
-                          : 'bg-[#171310] border-white/10 text-[#CFC5B6] hover:border-[#D4AF37]/50'
-                      }`}
-                      title={cand.title}
-                    >
-                      {cand.title}
-                    </button>
-                  ))}
+              {ytCandidates.length > 0 && (
+                <div className="bg-[#0F0C0A] border-t border-white/10 max-h-[210px] overflow-y-auto divide-y divide-white/5">
+                  {ytCandidates.slice(0, 12).map((cand) => {
+                    const isActive = ytActiveVideoId === cand.videoId;
+                    return (
+                      <button
+                        key={cand.videoId}
+                        type="button"
+                        onClick={() => {
+                          setYtError(null);
+                          setYtUseDirectIframe(false);
+                          setYtTriedIds((prev) =>
+                            prev.includes(cand.videoId) ? prev : [...prev, cand.videoId]
+                          );
+                          setYtActiveLabel(cand.title);
+                          setYtActiveVideoId(cand.videoId);
+                        }}
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 text-left transition-colors ${
+                          isActive
+                            ? 'bg-[#D4AF37]/20 border-l-2 border-l-[#D4AF37]'
+                            : 'hover:bg-white/5 border-l-2 border-l-transparent'
+                        }`}
+                        title={cand.title}
+                      >
+                        <div className="relative w-20 h-[45px] shrink-0 rounded overflow-hidden bg-black border border-white/10">
+                          <img
+                            src={safeYouTubeThumb(cand.thumbnail, cand.videoId)}
+                            alt=""
+                            loading="lazy"
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              const fallback = `https://i.ytimg.com/vi/${cand.videoId}/hqdefault.jpg`;
+                              if (img.src !== fallback) img.src = fallback;
+                            }}
+                            className="w-full h-full object-cover"
+                          />
+                          {cand.duration && (
+                            <span className="absolute bottom-0.5 right-0.5 px-1 rounded bg-black/85 text-[9px] font-medium text-[#F5EFE4] leading-tight">
+                              {cand.duration}
+                            </span>
+                          )}
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`text-[11px] font-medium line-clamp-2 leading-snug ${
+                              isActive ? 'text-[#EBD078]' : 'text-[#F5EFE4]'
+                            }`}
+                          >
+                            {cand.title}
+                          </p>
+                          <p className="text-[10px] text-[#9A8E7E] truncate mt-0.5">
+                            {cand.channel || 'YouTube'}
+                          </p>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
