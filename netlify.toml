@@ -14,6 +14,11 @@
   status = 200
 
 [[redirects]]
+  from = "/api/gemini/transcribe"
+  to = "/.netlify/functions/transcribe"
+  status = 200
+
+[[redirects]]
   from = "/api/gemini/*"
   to = "/.netlify/functions/gemini"
   status = 200

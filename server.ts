@@ -519,39 +519,44 @@ app.post('/api/gemini/transcribe', async (req, res) => {
     }
 
     const cleanBase64 = audioBase64.includes(',') ? audioBase64.split(',')[1] : audioBase64;
-    const cleanMime = String(mimeType).split(';')[0] || 'audio/webm';
+    const rawMime = String(mimeType || 'audio/webm').split(';')[0].trim().toLowerCase();
+    const cleanMime =
+      rawMime === 'audio/x-m4a' || rawMime === 'audio/m4a'
+        ? 'audio/mp4'
+        : rawMime === 'video/webm'
+          ? 'audio/webm'
+          : rawMime || 'audio/webm';
 
-    const audioPart = {
-      inlineData: {
-        mimeType: cleanMime,
-        data: cleanBase64,
-      },
-    };
-    const promptPart = {
-      text: `Transcribe the spoken words accurately into clean text. Language hint: ${language}.${
-        triniMode ? ' Note speaker may use Trinidadian English cadence or local terms like Velumiratio, Ombre Claire, TTD.' : ''
-      } Return only the verbatim transcript without timestamps or markdown. If no speech is audible, return an empty string.`,
-    };
+    const promptText = `Transcribe the spoken words accurately into clean text. Language hint: ${language}.${
+      triniMode ? ' Note speaker may use Trinidadian English cadence or local terms like Velumiratio, Ombre Claire, TTD.' : ''
+    } Return only the verbatim transcript without timestamps or markdown. If no speech is audible, return an empty string.`;
 
-    let response;
+    let transcript = '';
     try {
-      response = await aiBeta.models.generateContent({
+      const interaction = await aiBeta.interactions.create({
         model: 'gemini-3.5-transcribe',
-        contents: { parts: [audioPart, promptPart] },
+        input: [
+          { type: 'audio', data: cleanBase64, mime_type: cleanMime },
+          { type: 'text', text: promptText },
+        ],
+        store: false,
       });
+      transcript = String(interaction?.output_text ?? '').trim();
     } catch (primaryErr) {
       const pMsg = primaryErr instanceof Error ? primaryErr.message : String(primaryErr);
-      if (/404|NOT_FOUND|not found|not supported/i.test(pMsg)) {
-        response = await aiDefault.models.generateContent({
-          model: 'gemini-4-hydrogen',
-          contents: { parts: [audioPart, promptPart] },
-        });
-      } else {
-        throw primaryErr;
-      }
+      console.warn('Primary transcribe failed, falling back:', pMsg);
+      const response = await aiDefault.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: {
+          parts: [
+            { inlineData: { mimeType: cleanMime, data: cleanBase64 } },
+            { text: promptText },
+          ],
+        },
+      });
+      transcript = (response.text ?? '').trim();
     }
 
-    const transcript = (response.text ?? '').trim();
     res.json({ transcript });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Audio transcription failed';

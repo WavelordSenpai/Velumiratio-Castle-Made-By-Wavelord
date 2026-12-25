@@ -1,6 +1,7 @@
 // Netlify Serverless Function for production deploys on Netlify
 // Reads GEMINI_API_KEY exclusively from Netlify Site Settings > Environment Variables.
 import { GoogleGenAI, Type } from '@google/genai';
+import { runTranscribe } from './transcribe.js';
 
 export const handler = async (event) => {
   if (event.httpMethod !== 'POST') {
@@ -17,7 +18,17 @@ export const handler = async (event) => {
 
   try {
     const body = JSON.parse(event.body || '{}');
-    const ai = new GoogleGenAI({ apiKey });
+    const reqPath = String(event.path || event.rawUrl || '');
+    if (reqPath.includes('/transcribe') || (typeof body.audioBase64 === 'string' && !body.imageBase64)) {
+      const result = await runTranscribe(body, apiKey);
+      return {
+        statusCode: result.statusCode,
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(result.body),
+      };
+    }
+
+    const ai = new GoogleGenAI({ apiKey, httpOptions: { headers: { 'User-Agent': 'aistudio-build' } } });
 
     if (body.mode === 'analyze-pen' && body.imageBase64) {
       const cleanBase64 = body.imageBase64.includes(',') ? body.imageBase64.split(',')[1] : body.imageBase64;

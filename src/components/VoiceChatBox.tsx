@@ -167,6 +167,10 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
     setMicState('transcribing');
     setVoiceNotice('Transcribing your voice...');
     try {
+      if (blob.size > 3_800_000) {
+        throw new Error('Recording is too long — keep clips under ~45 seconds.');
+      }
+
       const dataUrl = await new Promise<string>((resolve, reject) => {
         const reader = new FileReader();
         reader.onload = () => resolve(String(reader.result));
@@ -179,16 +183,39 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           audioBase64: dataUrl,
-          mimeType: mimeType || blob.type || 'audio/webm',
+          mimeType: (mimeType || blob.type || 'audio/webm').split(';')[0].trim(),
           language: voiceSettings.language,
           triniMode,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || 'Transcription error');
+
+      const rawText = await res.text();
+      let data: { transcript?: string; error?: string; reply?: string } = {};
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(
+            res.ok
+              ? 'Invalid response from transcription service.'
+              : `Server error (${res.status}). Check Netlify function deploy or GEMINI_API_KEY.`
+          );
+        }
       }
-      const transcript = String(data.transcript || '').trim();
+
+      if (!res.ok) {
+        throw new Error(data.error || `Transcription failed (HTTP ${res.status})`);
+      }
+
+      if (typeof data.transcript !== 'string') {
+        throw new Error(
+          data.reply
+            ? 'Transcribe endpoint returned chat reply instead of transcript — redeploy Netlify functions.'
+            : 'Missing transcript from server.'
+        );
+      }
+
+      const transcript = data.transcript.trim();
       if (transcript) {
         setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
         setVoiceStatusLog(true, transcript);
@@ -199,7 +226,7 @@ export const VoiceChatBox: React.FC<VoiceChatBoxProps> = ({
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Transcription failed';
       addDebugLog('warn', 'VoiceTranscribe', msg);
-      setVoiceNotice(`Voice transcription unavailable (${msg}). You can type below.`);
+      setVoiceNotice(`Voice transcription failed (${msg}). You can type below.`);
     } finally {
       setMicState('idle');
     }
